@@ -1,0 +1,7 @@
+[workspace]
+resolver = "2"
+members = ["core", "platform", "server", "client"]
+
+[workspace.package]
+version = "3.0.0"
+edition = "2021"
