@@ -444,5 +444,5 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 ### 已知缺口（不声称已验收）
 
 - 干净 Windows 虚拟机端到端复测本轮跳过；`{root}/app` 布局已在本机静默安装/卸载实测，但未在干净 VM 上做同项复测。
-- 第三方插件"安装 → 重启 → 出现导航/路由"未做 GUI 级实测；由 `loadable()`（15 项 kernel 测试，含篡改/缺失/超限/越界/禁用）与 `plugin_dynamic`（3 项前端测试）覆盖到注册调用层，属上述 VM 缺口的一部分。
+- 第三方插件"安装 → 重启 → 出现导航/路由"已在本机做 GUI 级实测：用 `pack-schedpkg` 生成 `demo-nav-1.0.0.plugin.schedpkg`，装进新安装的 `data\plugins\demo-nav\1.0.0` 并登记为 `enabled`，重启客户端后 UI Automation 找到左侧导航"演示插件"，点击后主区渲染"演示插件已加载"（截图 `.work/phase6-plugin-dynamic.png`）。安装前的内容哈希、入口越界/缺失/超限/非 `.js` 拒绝仍由 kernel 测试覆盖。
 - 云上每日备份的 7 份保留只验证了同日多次运行不覆盖与启动即备份，未等满自然日。
