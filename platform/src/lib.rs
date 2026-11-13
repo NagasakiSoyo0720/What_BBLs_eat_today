@@ -1,0 +1,1 @@
+// Platform trait 与 windows/linux 实现在阶段三落地（ADR-11）；此处先占位保证 workspace 编译。

@@ -54,7 +54,7 @@
 - **ADR-MAIN-1 core 模块划分**：`types`（数据类型）、`validate`（schema 校验器）、`time`（时间与课表）、`governance`（治理）、`discussion`（讨论）、`identity`（用户名）、`compare`（比对）。`lib.rs` 由主 Agent 维护，子 Agent 各拥有独立模块文件，避免并行写冲突。
 - **ADR-MAIN-2 测试布局**：core 单元测试一律放 `core/tests/*.rs`（集成测试目录）；`core/src` 内禁止 `#[cfg(test)]`——满足验收 13「core 无平台 API 与 #[cfg]（grep 验证）」。
 - **ADR-MAIN-3 JSON 约定**：记录 payload 字段名 snake_case 与表列名一致；布尔在 JSON 为 true/false（SQLite 存储层映射 INTEGER 0/1）；时间戳 ISO 8601 UTC 文本；ID 为 UUID 文本；钟点 `HH:mm` 文本；计算一律分钟整数，禁止浮点小时。
-- **ADR-MAIN-4 core 依赖**：仅 `serde` + `serde_json`；无 chrono/rand/uuid/平台 crate；当前时间与随机源作参数注入（3.3、8.1）。
+- **ADR-MAIN-4 core 依赖**：`serde` + `serde_json` + `unicode-normalization`（用户名 NFC）+ `chrono`（default-features=false，仅 std，无 clock——纯日期计算）；均为纯计算 crate，无平台 API；无 rand/uuid；当前时间与随机源作参数注入（3.3、8.1）。
 - **ADR-MAIN-5 阶段一工具链 target**：`stable-x86_64-pc-windows-gnu`（自带链接器，免 VS 依赖，便携）；后续阶段如需 MSVC/VS Build Tools 在阶段门禁另行决策。
 
 ---
