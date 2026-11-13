@@ -114,19 +114,21 @@
 
 ---
 
-## 阶段二：服务器模式（进行中）
+## 阶段二：服务器模式（完成，门禁待用户确认）
 
 任务对照（spec 第 10 节阶段二）：
 
 | # | 任务 | 执行者 | 状态 |
 |---|---|---|---|
-| 1 | server 基座：axum + rustls + rusqlite、迁移、.env | 主 | 进行中 |
-| 2 | 身份端点 | 子 A | 待委派（依赖基座） |
-| 3 | 课表写路径 | 子 B | 待委派（依赖基座） |
-| 4 | 讨论写路径 | 子 C | 待委派（依赖基座） |
-| 5 | 治理写路径 | 子 D | 待委派（依赖基座） |
-| 6 | 同步读路径 | 子 E | 待委派（依赖基座） |
-| 7 | dev-guide + 每日备份 + systemd + 端到端集成 | 主 | 待执行 |
+| 1 | server 基座：axum + rustls + rusqlite、迁移、.env | 主 | 完成 4d5872b |
+| 2 | 身份端点 | 子 A | 完成 34293e3（17 测试） |
+| 3 | 课表写路径 | 子 B | 完成 92b5444（17 测试） |
+| 4 | 讨论写路径 | 子 C | 完成 5cb9d1c（21 测试） |
+| 5 | 治理写路径 | 子 D | 完成 61c0abb（13 测试） |
+| 6 | 同步读路径 | 子 E | 完成 cef873a（13 测试） |
+| 7 | dev-guide + 每日备份 + systemd + 端到端集成 | 主 | 完成（基座含 dev-guide/备份/unit/部署文档；e2e 2 测试） |
+
+子代理模型：A/D 继承主会话；B/C/E 按用户指令改用 dfmodel（DeepSeek-V4.1-Flash）+ effort medium（用户设置 agents.overrides.general-purpose）。
 
 ### 主 Agent 架构决策（阶段二）
 
@@ -137,6 +139,39 @@
 - ADR-MAIN-14：布尔列存储 INTEGER 0/1，同步 payload 经 db 层映射为 JSON true/false（sessions.revoked、schedules.is_current）；change_log.payload 列按 JSON 解析。
 - ADR-MAIN-15：requestId 由中间件生成 UUID，错误响应统一注入；成功响应不强制。
 - ADR-MAIN-16：便携 GNU 工具链 C 编译方案（Windows 开发机，经两轮 download agent 获取并验证）：rust 自带 mingw gcc/dlltool 均为残包装；zig 0.17.1 方案多轮失败（UBSan 插桩、CRT/线程模型与 rust self-contained mingw 混链启动崩溃、zig 链接器 sysroot 不兼容），放弃。最终采用 **MSYS2 官方 mingw-w64 GCC 16.2.0**（repo.msys2.org 直连 ~55KB/s，按官方镜像列表改用 TUNA 镜像 5.3MB/s；19 包依赖闭包由官方 mingw64.db DEPENDS 递归解析；**SHA256 19/19 与官方 db 匹配 + GPG 签名 19/19 GOODSIG**，msys2-keyring 验证）：CC/AR 指向 `.toolchain/mingw64/bin/gcc.exe|ar.exe`，dlltool 经 `-C dlltool` 显式指定；gcc/ar/dlltool/hello 编译运行实测通过。关键 quirk：mingw64/bin 必须以反斜杠 Windows 形式入 PATH（cc1 依赖同目录 DLL，缺失时 gcc 静默 exit 1）。TLS 加密栈统一 ring：rcgen `default-features=false, features=["ring","pem"]`；axum-server `tls-rustls-no-provider` + main 安装 ring provider，避免 aws-lc-rs 的 cmake/NASM 依赖。全部经 `scripts/dev-env.sh` 注入，零全局环境改动。
+- ADR-MAIN-17（修订）：/time-configs 修改一律克隆新版本（无论是否被引用）——配置创建即同步，原地节次换集需 change_log delete，违反 §5.5；不提供 DELETE 端点。
+- ADR-MAIN-19：change_log delete op 仅限草稿场景（草稿放弃、草稿条目教学周换集/移除）；公共实体永不 delete。
+- ADR-MAIN-20：新草稿 version = 同 (owner, term_name) 最大版本 + 1（避免与既有发布版本并列）。
+- ADR-MAIN-21：删留言治理权限限于可访问课表（已发布或本人草稿）；他人草稿 404 防枚举。
+- ADR-MAIN-22：schema 修正——schedule_messages.logical_entry_id 外键指向 schedule_entry_identities（逻辑身份），与 reflections 一致（原误指 schedule_entries）。
+- ADR-MAIN-23：/sync/stats 采用客户端镜像口径（非草稿 = published + archived，排除他人草稿）；vote_events 按插入序（rowid）排序，保证只追加流水的确定性（秒级时间戳同秒不稳定）。
+- 批准单元级选择：A（列表裸数组/{ok:true} 响应形；停用即吊销会话→AUTH_REQUIRED，ACCOUNT_DISABLED 用于旁路场景）；D（联合主键表 change_log entity_id="{proposal_id}:{user_id}"；终态关闭投票，approved 回 voting 仅 core 层性质）；E（草稿可见性按服务器当前状态；父记录不可解析保守隐藏；identities 以存在非草稿修订为公开判据；v1 无归档故无 410）；C（服务器返回扁平线程+depth，双板块/视觉 3 层属阶段四 ViewModel；幂等重放不比对请求体指纹，spec 未要求）。
+
+### 阶段二门禁报告
+
+**已实现内容**
+
+- 基座：axum 0.8 + rustls（ring，rcgen 自签长期证书，指纹日志）+ rusqlite（bundled SQLite WAL/busy_timeout/外键）；完整 DDL（§4.2 全表 + 部分唯一索引 + idempotency_keys）；.env 配置；统一错误 {code,message,fields?,requestId}；HttpOnly Cookie 会话（Argon2id 密码哈希、令牌 SHA-256 存储）；gzip 全局压缩；每日在线备份保留 7 份；systemd unit + 部署文档；GET /api/dev-guide 免认证公开两份规范。
+- 身份（A）：login/logout、users/me（GET/PATCH）、users/me/logins（最近 20）、users 列表、admin 建号/启停/角色/吊销会话；统一登录错误防枚举；最后管理员与自停用保护；停用即吊销全部会话；登录审计含来源 IP。
+- 课表（B）：time-configs CRUD（修改一律克隆）；schedules 草稿/发布/归档/修订历史；expectedBaseVersion 乐观锁 409；发布前影响分析（歧义阻断）+ link_status 联动；草稿内条目 CRUD（逻辑身份稳定）；幂等键全覆盖。
+- 讨论（C）：感想唯一 upsert/软删/重建；根留言/感想回复/无限层级回复（同课程同日期强制）；权限矩阵服务器端经 core 强制；软删保留结构；线程排序与根线程分页。
+- 治理（D）：提案创建快照选民 + threshold 冻结；记名投票/改票只追加流水；core 计票达到即过/数学否决；提案人撤回；列表全公开；无自动部署钩子。
+- 同步（E）：hello 握手声明版本区间；sync 游标分页（limit≤500）+ 白名单 + password_hash 纵深剥离 + 草稿四象限隔离 + 空响应极小化；stats 镜像口径。
+- 端到端（主）：建号→登录→配置→草稿→发布→跨用户同步→感想留言回复→治理投票→409 重放→stats 全链路 2 测试。
+
+**测试结果**
+
+- `cargo test --workspace`：**249 passed / 0 failed**（core 160 + identity 17 + schedules 17 + discussion 21 + governance 13 + sync 13 + foundation 6 + e2e 2）。
+- 环境：Windows x86_64，rustc 1.100.0 GNU + MSYS2 mingw-w64 GCC 16.2.0（SHA256+GPG 验证），debug profile。
+- 集成修复：schema FK（ADR-MAIN-22）、配置一律克隆（17 修订）、草稿版本推导（20）、删留言可访问性（21）、事件插入序（23）、e2e stats 口径修正。
+
+**下一阶段要点（阶段三：客户端内核与同步引擎）**
+
+- 主：Tauri 2 骨架（窗口、前端 dist 接入、command 桥）。
+- 子 A 本地镜像（rusqlite 客户端库、镜像表、sync_state、幂等应用）；子 B 同步引擎（指纹校验自定义 rustls verifier、30s/120s 轮询、游标持久化、重新同步）；子 C 会话管理 command；子 D data_dir 与内核配置（相对路径键、整体迁移与回退）；主：主机 API command 全套 + 插件加载器。
+- 预先决策点：Tauri 2 Windows 构建需 WebView2（安装包 bootstrapper 处理）与 NSIS/MSI 打包工具；阶段三先以 command 层集成测试为主，UI 属阶段四。
+
+**门禁状态：暂停。经用户确认后再进入阶段三（spec 0.3）。**
 
 ---
 
@@ -144,3 +179,8 @@
 
 - 第 12 项（部分）：Rust 侧纯函数测试与黄金夹具全过（160 测试 + 5 夹具）；前端侧跑同一批夹具待阶段四。
 - 第 13 项（部分）：core 无平台 API 与 #[cfg] grep 验证通过；平台能力清单驱动 UI 显隐待阶段三。
+- 第 2 项（服务器侧）：管理员建号/NFC 唯一/Argon2id/最近登录/最后管理员保护——identity 17 测试覆盖；客户端侧待阶段三/四。
+- 第 3 项（服务器侧）：同步读路径 + 草稿隔离 + 写在线直连——sync 13 + e2e 覆盖；客户端断网缓存待阶段三。
+- 第 8 项（服务器侧）：感想唯一/权限矩阵强制/409——discussion 21 + schedules 17 + e2e 覆盖；双板块视觉与变更联动展示待阶段四。
+- 第 9 项：/api/dev-guide 免认证 DEV-GUIDE-3.0——foundation + e2e 覆盖。
+- 第 11 项（服务器侧）：提案/快照/记名/2/3/数学否决/撤回/只追加/无自动部署——governance 13 + e2e 覆盖；客户端本地重算待阶段四。

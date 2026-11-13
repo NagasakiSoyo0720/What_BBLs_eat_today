@@ -354,7 +354,7 @@ async fn list_proposals(
         let votes: Vec<Vote> = load_votes(&db, &p.id)?;
         let vote_events: Vec<Value> = ie(db::rows_to_json(
             &db,
-            "SELECT id, proposal_id, user_id, previous_ballot, new_ballot, created_at, schema_version FROM vote_events WHERE proposal_id = ?1 ORDER BY created_at, id",
+            "SELECT id, proposal_id, user_id, previous_ballot, new_ballot, created_at, schema_version FROM vote_events WHERE proposal_id = ?1 ORDER BY rowid",
             params![p.id],
         ))?;
 

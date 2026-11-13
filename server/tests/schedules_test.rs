@@ -301,7 +301,7 @@ async fn config_validation_all_error_categories() {
 }
 
 #[tokio::test]
-async fn config_put_owner_only_inplace_and_no_delete_route() {
+async fn config_put_owner_only_always_clone_and_no_delete_route() {
     let (app, state) = test_app();
     let (_ua, ta) = new_user(&state, "alice");
     let (_ub, tb) = new_user(&state, "bob");
@@ -322,7 +322,7 @@ async fn config_put_owner_only_inplace_and_no_delete_route() {
     let (s, _) = call(&app, "DELETE", &format!("/api/v1/time-configs/{cid}"), Some(&ta), None).await;
     assert_eq!(s, 405);
 
-    // 未被已发布课表引用 → 原地更新：同 id、version 不变、节次换集
+    // ADR-MAIN-17（修订）：未被引用也克隆新版本——旧配置与节次原样保留
     let (s, body) = call(
         &app,
         "PUT",
@@ -332,19 +332,21 @@ async fn config_put_owner_only_inplace_and_no_delete_route() {
     )
     .await;
     assert_eq!(s, 200, "{body}");
-    assert_eq!(body["cloned"], json!(false));
-    assert_eq!(body["config"]["id"], json!(cid));
-    assert_eq!(body["config"]["version"], json!(1));
+    assert_eq!(body["cloned"], json!(true));
+    let new_cid = body["config"]["id"].as_str().unwrap().to_string();
+    assert_ne!(new_cid, cid);
+    assert_eq!(body["config"]["version"], json!(2));
     assert_eq!(body["slots"].as_array().unwrap().len(), 1);
-    let rows = db_rows(&state, "SELECT * FROM time_slots WHERE config_id = ?1", &[&cid]);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["start_time"], json!("08:30"));
+    let old_rows = db_rows(&state, "SELECT * FROM time_slots WHERE config_id = ?1", &[&cid]);
+    assert_eq!(old_rows.len(), base_slots().len());
+    let new_rows = db_rows(&state, "SELECT * FROM time_slots WHERE config_id = ?1", &[&new_cid]);
+    assert_eq!(new_rows.len(), 1);
+    assert_eq!(new_rows[0]["start_time"], json!("08:30"));
 
-    // change_log：配置行 2 次 upsert；旧节次 delete、新节次 upsert
-    assert_eq!(changelog_count(&state, "time_configs", &cid, "upsert"), 2);
-    let new_slot_id = body["slots"][0]["id"].as_str().unwrap().to_string();
-    assert_eq!(changelog_count(&state, "time_slots", &new_slot_id, "upsert"), 1);
-    assert_eq!(count_where(&state, "change_log", "entity = 'time_slots' AND op = 'delete'", &[]), 2);
+    // change_log：公共实体永不 delete（§5.5 / ADR-MAIN-19）
+    assert_eq!(count_where(&state, "change_log", "entity = 'time_slots' AND op = 'delete'", &[]), 0);
+    assert_eq!(changelog_count(&state, "time_configs", &new_cid, "upsert"), 1);
+    assert_eq!(changelog_count(&state, "time_configs", &cid, "upsert"), 1);
 }
 
 #[tokio::test]

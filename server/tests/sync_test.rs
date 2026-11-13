@@ -147,7 +147,7 @@ fn seed_reflection(state: &AppState, author: &str, logical_id: &str, schedule_id
     id
 }
 
-fn seed_message(state: &AppState, author: &str, schedule_id: &str, entry_id: &str) -> String {
+fn seed_message(state: &AppState, author: &str, schedule_id: &str, logical_id: &str) -> String {
     let id = uuid::Uuid::new_v4().to_string();
     let now = sched_server::db::now_utc();
     let db = state.db.lock().unwrap();
@@ -155,7 +155,7 @@ fn seed_message(state: &AppState, author: &str, schedule_id: &str, entry_id: &st
         "INSERT INTO schedule_messages (id, schedule_id, logical_entry_id, entry_date, author_id, target_type,
                                        link_status, content, created_at, depth, schema_version)
          VALUES (?1, ?2, ?3, '2026-03-02', ?4, 'entry', 'active', '时间冲突吗', ?5, 0, 1)",
-        rusqlite::params![id, schedule_id, entry_id, author, now],
+        rusqlite::params![id, schedule_id, logical_id, author, now],
     )
     .unwrap();
     id
@@ -224,7 +224,7 @@ fn seed_full(state: &AppState) -> FullFixture {
 
     let reflection_id = seed_reflection(state, &other, &public.identity_id, &public.schedule_id, &public.entry_id);
     log_row(state, "reflections", &reflection_id, &other);
-    let message_id = seed_message(state, &owner, &public.schedule_id, &public.entry_id);
+    let message_id = seed_message(state, &owner, &public.schedule_id, &public.identity_id);
     log_row(state, "schedule_messages", &message_id, &owner);
 
     let proposal_id = seed_proposal(state, &admin, &[owner.clone(), other.clone()]);

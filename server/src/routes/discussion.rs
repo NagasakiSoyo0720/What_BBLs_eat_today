@@ -764,6 +764,11 @@ async fn delete_message(
     .ok_or_else(ApiError::not_found)?;
     let owner_id = sched["owner_id"].as_str().unwrap_or_default().to_string();
 
+    // ADR-MAIN-21：治理删除限于可访问课表（已发布或本人草稿）；他人草稿 404 防枚举
+    if sched["status"].as_str() != Some("published") && owner_id != user.id {
+        return Err(ApiError::not_found());
+    }
+
     // 权限矩阵：删自己的留言（双方）OR 删本课表下他人留言（所有者治理；
     // 管理员按治理授权，来源 role == 'admin'，ADR-MAIN-18）
     let ctx = auth_ctx(&user, owner_id, Some(msg.author_id.clone()), true);

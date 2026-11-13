@@ -131,7 +131,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_reflections_unique
 CREATE TABLE IF NOT EXISTS schedule_messages (
   id TEXT PRIMARY KEY,
   schedule_id TEXT NOT NULL REFERENCES schedules(id),
-  logical_entry_id TEXT NOT NULL REFERENCES schedule_entries(id),
+  logical_entry_id TEXT NOT NULL REFERENCES schedule_entry_identities(id),
   entry_date TEXT NOT NULL,
   author_id TEXT NOT NULL REFERENCES users(id),
   target_type TEXT NOT NULL CHECK(target_type IN ('entry','reflection','message')),

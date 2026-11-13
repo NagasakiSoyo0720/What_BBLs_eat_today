@@ -7,10 +7,10 @@
 //! resolve_entry_interval、validate::validate_record、discussion::
 //! analyze_discussion_impact / propose_entry_mappings）。
 //!
-//! ADR-MAIN-17：/time-configs 不提供 DELETE；配置创建即同步、物理删除破坏
-//! 不变量，未引用配置留置。change_log 中的 delete op 仅出现在草稿行集替换
-//! 的最小必要场景（未被引用配置的节次换集、草稿条目教学周换集/移除）——
-//! 草稿只同步所有者本人（§5.5），已在单元报告中说明。
+//! ADR-MAIN-17（修订）：/time-configs 不提供 DELETE，修改一律克隆新版本
+//! （配置创建即同步，原地换集需 change_log delete，违反 §5.5）。
+//! ADR-MAIN-19：change_log delete op 仅限草稿场景（草稿放弃、草稿条目
+//! 教学周换集/移除）——草稿只同步所有者本人，公共实体永不 delete。
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -636,24 +636,19 @@ async fn update_config(
         if cfg["user_id"].as_str() != Some(user.id.as_str()) {
             return Err(ApiError::permission_denied());
         }
-        let name = match body.get("name") {
+        let name: String = match body.get("name") {
             Some(v) => v.as_str().filter(|s| !s.is_empty()).ok_or_else(|| {
                 ApiError::validation(vec![vfield("name", "TYPE_ERROR", "name must be a non-empty string")])
-            })?,
-            None => cfg["name"].as_str().unwrap_or_default(),
+            })?.to_string(),
+            None => cfg["name"].as_str().unwrap_or_default().to_string(),
         };
         let mut slots = parse_slots(body.get("slots"))?;
         validate_slots(&slots)?;
 
-        // §6.2：被已发布课表引用的配置修改 → cloneTimeConfig 新版本。
-        // 归档版本同样曾发布并引用本配置（历史课表不受影响是复制的动因），
-        // 故 published 与 archived 引用都触发复制；仅 draft 引用可原地改。
-        let refs: i64 = q_count(
-            conn,
-            "SELECT COUNT(*) FROM schedules WHERE time_config_id = ?1 AND status IN ('published','archived')",
-            &[&id],
-        )?;
-        if refs > 0 {
+        // ADR-MAIN-17（修订）：配置修改一律克隆新版本（无论是否被引用）——
+        // 配置创建即同步，原地节次换集需要 change_log delete，违反 §5.5
+        // （delete 仅限草稿场景）。克隆同时落实 §6.2 历史课表不受影响。
+        {
             let new_config_id = uid();
             let mut new_version: i64 = fi(&cfg, "version") + 1;
             loop {
@@ -673,8 +668,9 @@ async fn update_config(
             }
             let old_tc: TimeConfig = typed(cfg)?;
             let slot_ids: Vec<String> = slots.iter().map(|s| s.id.clone()).collect();
-            let (ncfg, nslots) =
+            let (mut ncfg, nslots) =
                 clone_time_config(&old_tc, &slots, &new_config_id, new_version, &slot_ids, &now());
+            ncfg.name = name.to_string();
             let ncrec = json!({
                 "id": ncfg.id, "user_id": ncfg.user_id, "name": ncfg.name,
                 "version": ncfg.version, "created_at": ncfg.created_at,
@@ -701,40 +697,6 @@ async fn update_config(
             }
             return Ok((200, json!({ "config": ncrec, "slots": srecs, "cloned": true })));
         }
-
-        // 未被已发布课表引用 → 原地更新（已全量校验）。配置行永不删除；
-        // 节次行集替换为最小必要 delete+upsert（草稿只同步所有者，§5.5）。
-        let old_slot_ids: Vec<String> = slots_of_config(conn, &id)?
-            .into_iter()
-            .map(|r| fs(&r, "id"))
-            .collect();
-        conn.execute("DELETE FROM time_slots WHERE config_id = ?1", params![id])
-            .map_err(sql_err)?;
-        conn.execute("UPDATE time_configs SET name = ?2 WHERE id = ?1", params![id, name])
-            .map_err(sql_err)?;
-        let crec = config_row(conn, &id)?;
-        check_record("time_configs", &crec)?;
-        log_upsert(conn, "time_configs", &crec, &user.id)?;
-        for oid in &old_slot_ids {
-            log_delete(conn, "time_slots", oid, &json!({ "id": oid }), &user.id)?;
-        }
-        for s in &mut slots {
-            s.config_id = id.clone();
-            s.id = uid();
-        }
-        let mut srecs = Vec::new();
-        for s in &slots {
-            let srec = slot_record(s);
-            check_record("time_slots", &srec)?;
-            conn.execute(
-                "INSERT INTO time_slots (id, config_id, weekday, slot_no, label, start_time, end_time, schema_version) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![s.id, s.config_id, s.weekday, s.slot_no, s.label, s.start_time, s.end_time, SCHEMA_VERSION],
-            )
-            .map_err(sql_err)?;
-            log_upsert(conn, "time_slots", &srec, &user.id)?;
-            srecs.push(srec);
-        }
-        Ok((200, json!({ "config": crec, "slots": srecs, "cloned": false })))
     })
 }
 
@@ -798,21 +760,31 @@ async fn create_schedule(
         config_row(conn, time_config_id)?;
         let cfg_slots = slots_typed(conn, time_config_id)?;
 
+        // ADR-MAIN-20：新草稿版本 = 同 (owner, term_name) 最大版本 + 1，
+        // 避免与既有发布版本并列（revisions 排序与乐观锁基线唯一）。
+        let base_version: i64 = conn
+            .query_row(
+                "SELECT COALESCE(MAX(version), 0) FROM schedules WHERE owner_id = ?1 AND term_name = ?2",
+                params![user.id, term_name],
+                |r| r.get(0),
+            )
+            .map_err(sql_err)?;
+        let draft_version = base_version + 1;
         let schedule_id = uid();
         let ts = now();
         let srec = json!({
             "id": schedule_id, "owner_id": user.id, "term_name": term_name,
             "term_start_date": term_start_date, "term_end_date": term_end_date,
             "total_weeks": total_weeks, "time_config_id": time_config_id,
-            "status": "draft", "is_current": false, "version": 1,
+            "status": "draft", "is_current": false, "version": draft_version,
             "published_at": Value::Null,
             "created_at": ts, "updated_at": ts, "schema_version": SCHEMA_VERSION
         });
         check_record("schedules", &srec)?;
         conn.execute(
             "INSERT INTO schedules (id, owner_id, term_name, term_start_date, term_end_date, total_weeks, time_config_id, status, is_current, version, created_at, updated_at, schema_version)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,'draft',0,1,?8,?8,?9)",
-            params![schedule_id, user.id, term_name, term_start_date, term_end_date, total_weeks, time_config_id, ts, SCHEMA_VERSION],
+             VALUES (?1,?2,?3,?4,?5,?6,?7,'draft',0,?8,?9,?9,?10)",
+            params![schedule_id, user.id, term_name, term_start_date, term_end_date, total_weeks, time_config_id, draft_version, ts, SCHEMA_VERSION],
         )
         .map_err(sql_err)?;
         log_upsert(conn, "schedules", &srec, &user.id)?;
