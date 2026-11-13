@@ -220,7 +220,44 @@
 - 子 A onboarding-admin / 子 B schedule-view / 子 C pdf-import（vendored pdfjs-dist）/ 子 D compare / 子 E discussion；主：插件间集成与降级验证。
 - 预先决策点：pdfjs-dist vendored 构建产物经官方 npm registry 获取；UI 门禁须附截图（6.7/8.4）。
 
-**门禁状态：暂停。经用户确认后再进入阶段四（spec 0.3）。**
+**门禁状态：用户已确认（2026-11-13），进入阶段四。**
+
+---
+
+## 阶段四：前端框架与五个内置插件（进行中）
+
+任务对照（spec 第 10 节阶段四）：
+
+| # | 任务 | 执行者 | 状态 |
+|---|---|---|---|
+| 1 | 前端骨架：设计研究 + token、TS/esbuild、hash 路由、导航壳、四态组件、Shadow Root、响应式基座、host.has | 主 | 进行中 |
+| 2 | onboarding-admin | 子 A | 待委派 |
+| 3 | schedule-view | 子 B | 待委派 |
+| 4 | pdf-import | 子 C | 待委派 |
+| 5 | compare | 子 D | 待委派 |
+| 6 | discussion | 子 E | 待委派 |
+| 7 | 插件间集成与降级验证 | 主 | 待执行 |
+
+### 主 Agent 架构决策（阶段四）
+
+- ADR-MAIN-31：全部子代理统一 dfmodel（DeepSeek-V4.1-Flash）+ effort medium（用户指令）：general-purpose/Explore/Plan 覆盖与 reference-researcher/field-collector/evidence-verifier/module-implementer agent 文件均已更新。
+- ADR-MAIN-32：设计研究委派 reference-researcher（纪律 0.3：学方法不抄代码、许可证分级阅读——专有产品只读公开文档/设计站）；主 Agent 提炼 token 与密度基调，连同来源与理由写入阶段四报告；UI 门禁附截图。
+- ADR-MAIN-33：设计裁决——v1 仅浅色主题（深色不在 spec，Carbon 深色台阶留作未来系统级更新）；课程块不做最小高度钳制（§6.2 保真实比例；热区=透明 outline+列表等价；pxPerMinute=0.8 时 45min≈36px，格内一行课程名+一行 12px 元信息、溢出省略，完整信息在列表/hover，UI 门禁实测）；身份色 oklch 六对，UI 门禁按对比矩阵终选；加载=骨架屏（替换转圈）。
+
+### 设计研究与 token 定稿（§6.7）
+
+研究执行：reference-researcher（dfmodel/medium）；报告 `.work/design-research.md`。对象与来源：
+
+| 对象 | 许可证 | 阅读层级 | 来源 |
+|---|---|---|---|
+| GitHub Primer | MIT（已核实） | 官方文档 | primer.style/product（color/typography/empty-states/notification-messaging） |
+| IBM Carbon | Apache-2.0（已核实） | 官方文档 | carbondesignsystem.com/building-blocks/foundations/{color,spacing,typography} |
+| Linear | 专有 | 仅公开资料 | linear.app 官方站 + 公开访谈/拆解（二手数值仅作参考） |
+| Stripe Dashboard | 专有 | 仅公开资料 | mattstromawn.com/projects/stripe-dashboard（一手复盘） |
+
+提炼方法（学方法不抄代码）：语义角色命名 + 状态三件套（深文字/浅底/同族边框）+ 图标颜色成对状态 + 空态/错误文案结构（Primer）；层级=背景台阶、交互态纳入台阶数学、色板自带对比校验表、12px 基准小步字号、13 档间距刻度（Carbon）；OKLCH 感知等亮身份色、hairline 网格、单 accent 克制（Linear）；token 角色化架构先行、tabular-nums、4–8px 圆角纪律（Stripe）。
+token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4px 基数 8px 节奏；圆角 4/6/full；productive 密度格内 1.3/线程 1.5；显式 CJK 字体栈；状态三件套与六身份色对）。
+弃选理由：Notion（无公开设计文档）、Things 3（触屏取向）、Spectrum（与 Carbon 重叠，备选）、AntD（默认蓝与圆润卡片同反 slop 冲突）、M3（触摸密度与桌面指针场景相反）。
 
 ---
 

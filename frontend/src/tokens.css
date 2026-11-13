@@ -1,31 +1,91 @@
-/* 设计 token（provisional —— 设计研究完成后由主 Agent 替换，ADR-MAIN-32）。
-   插件样式只能消费这些变量，不得自造色板与字号阶梯（§8.4）。
-   字号层级 ≤4 级；中文字体栈显式声明；正文对比度 WCAG AA（§6.7）。 */
+/* 设计 token v1（阶段四设计研究定稿，ADR-MAIN-32/33；来源与理由见 IMPLEMENTATION_REPORT 阶段四）。
+   三层：primitive → semantic → component；插件只能消费，不得自造色板与字号阶梯（§8.4）。
+   参考方法：GitHub Primer（MIT）语义角色/状态三件套/空态文案；IBM Carbon（Apache-2.0）刻度数学/层级台阶/对比校验；
+   Linear（仅公开资料）OKLCH 感知等亮身份色/hairline/单 accent 克制；Stripe（公开复盘）tnum/token 架构先行。 */
 :root {
-  --color-bg: #f7f8f9;
-  --color-surface: #ffffff;
-  --color-border: #d8dde3;
-  --color-text: #1c2430;
-  --color-text-muted: #5b6673;
-  --color-accent: #1a5276;
+  /* primitive：中性族（Primer 摘录值） */
+  --gray-0: #ffffff;
+  --gray-5: #f6f8fa;
+  --gray-10: #eef1f4;
+  --gray-20: #d1d9e0;
+  --gray-25: #e3e8ee;
+  --gray-60: #59636e;
+  --gray-90: #1f2328;
+  /* primitive：状态三件套（强调文字 / 配对浅底 / 配对边框） */
+  --blue-60: #0969da;
+  --blue-10: #ddf4ff;
+  --blue-30: #b6e3ff;
+  --red-60: #cf222e;
+  --red-10: #ffebe9;
+  --red-30: #ffcecb;
+  --green-60: #1a7f37;
+  --green-10: #dafbe1;
+  --green-30: #b4e1c0;
+  --yellow-60: #9a6700;
+  --yellow-10: #fff8c5;
+  --yellow-30: #f0e08a;
+  /* semantic */
+  --color-bg: var(--gray-5);
+  --color-surface: var(--gray-0);
+  --color-surface-inset: var(--gray-10);
+  --color-border: var(--gray-20);
+  --color-border-subtle: var(--gray-25);
+  --color-text: var(--gray-90);
+  --color-text-muted: var(--gray-60);
+  --color-accent: var(--blue-60);
+  --color-accent-bg: var(--blue-10);
   --color-accent-contrast: #ffffff;
-  --color-danger: #a93226;
-  --color-warning: #9c640c;
-  --color-success: #1e7e46;
-  --color-busy: #a93226;
-  --color-free: #1e7e46;
-  --font-stack: "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  --color-danger: var(--red-60);
+  --color-danger-bg: var(--red-10);
+  --color-danger-border: var(--red-30);
+  --color-warning: var(--yellow-60);
+  --color-warning-bg: var(--yellow-10);
+  --color-success: var(--green-60);
+  --color-success-bg: var(--green-10);
+  --color-busy: var(--red-60);
+  --color-busy-bg: var(--red-10);
+  --color-free: var(--green-60);
+  --color-free-bg: var(--green-10);
+  /* 身份色：6 组感知等亮色相对（oklch，Linear 方法）；文字保持中性，身份色只做边框与底色 */
+  --person-1-fg: oklch(0.55 0.15 250);
+  --person-1-bg: oklch(0.95 0.04 250);
+  --person-2-fg: oklch(0.55 0.15 150);
+  --person-2-bg: oklch(0.95 0.04 150);
+  --person-3-fg: oklch(0.55 0.15 300);
+  --person-3-bg: oklch(0.95 0.04 300);
+  --person-4-fg: oklch(0.55 0.15 350);
+  --person-4-bg: oklch(0.95 0.04 350);
+  --person-5-fg: oklch(0.55 0.15 60);
+  --person-5-bg: oklch(0.95 0.04 60);
+  --person-6-fg: oklch(0.55 0.15 200);
+  --person-6-bg: oklch(0.95 0.04 200);
+  /* 排版：≤4 级（Carbon 小台阶区 + Primer 14px 正文）；中文 12px 仅限元信息 */
+  --font-stack: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
   --text-1: 12px;
   --text-2: 14px;
-  --text-3: 18px;
-  --text-4: 24px;
+  --text-3: 16px;
+  --text-4: 20px;
+  --weight-body: 400;
+  --weight-emph: 500;
+  --weight-title: 600;
+  --line-height: 1.5;
+  --line-height-grid: 1.3;
+  --measure: 72ch;
+  /* 间距：4px 基数 8px 节奏（Carbon 刻度子集）；强关联 4–8，同组 12–16，跨区块 24–32 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
+  --space-6: 32px;
+  /* 圆角三档锁死；full 仅头像/圆点 */
   --radius-1: 4px;
-  --radius-2: 8px;
-  --line-height: 1.5;
-  --measure: 72ch;
+  --radius-2: 6px;
+  --radius-full: 999px;
+  /* 唯一允许的阴影：弹层双层浅阴影（Stripe 方法减淡）；网格用 hairline 不用阴影 */
+  --shadow-overlay: 0 1px 3px rgba(50, 50, 93, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --focus-ring: 2px solid var(--color-accent);
+}
+.tnum {
+  font-variant-numeric: tabular-nums;
 }

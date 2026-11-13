@@ -3,34 +3,9 @@
 import styles from "./styles.css";
 import { host } from "./host";
 import { registerRoute, startRouter, navigate, setNotFound, currentPath } from "./router";
-import { createPluginSurface, type PluginSurface } from "./shadow";
+import { createPluginSurface } from "./shadow";
 import * as states from "./ui/states";
-
-export interface NavItem {
-  label: string;
-  path: string;
-}
-
-export interface PluginContext {
-  host: typeof host;
-  registerRoute(pattern: string, handler: (root: HTMLElement, params: Record<string, string>) => void | Promise<void>): void;
-  registerNav(item: NavItem): void;
-  createSurface(hostEl: HTMLElement): PluginSurface;
-  states: typeof states;
-  navigate(path: string): void;
-}
-
-export interface PluginModule {
-  pluginId: string;
-  register(ctx: PluginContext): void | Promise<void>;
-}
-
-const pluginModules: PluginModule[] = [];
-const pluginNav: NavItem[] = [];
-
-export function registerPlugin(m: PluginModule): void {
-  pluginModules.push(m);
-}
+import { pluginModules, pluginNav, registerNav, type NavItem, type PluginContext } from "./registry";
 
 function el(tag: string, cls = "", text = ""): HTMLElement {
   const n = document.createElement(tag);
@@ -196,7 +171,7 @@ async function boot(): Promise<void> {
     const ctx: PluginContext = {
       host,
       registerRoute,
-      registerNav: (item) => pluginNav.push(item),
+      registerNav,
       createSurface: (h) => createPluginSurface(h, m.pluginId),
       states,
       navigate,

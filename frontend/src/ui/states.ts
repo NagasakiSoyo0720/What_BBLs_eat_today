@@ -13,7 +13,13 @@ export function renderLoading(root: HTMLElement, label = "加载中"): void {
   const el = document.createElement("div");
   el.className = "state state-loading";
   el.setAttribute("role", "status");
-  el.textContent = label;
+  el.setAttribute("aria-label", label);
+  for (let i = 0; i < 3; i++) {
+    const bar = document.createElement("div");
+    bar.className = "skeleton-bar";
+    bar.style.width = i === 2 ? "60%" : "100%";
+    el.appendChild(bar);
+  }
   root.appendChild(el);
 }
 
