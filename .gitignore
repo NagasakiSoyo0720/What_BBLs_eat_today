@@ -1,5 +1,6 @@
 /target
 /.toolchain
+/.worktrees
 node_modules/
 dist/
 *.db

@@ -302,8 +302,12 @@ pub fn find_pairwise_conflicts(
     let mut out = Vec::new();
     for i in 0..busy_by_user.len() {
         for j in (i + 1)..busy_by_user.len() {
-            let (user_a, a) = &busy_by_user[i];
-            let (user_b, b) = &busy_by_user[j];
+            // 字典序小者为 user_a：输出与输入顺序无关（跨语言夹具一致性，ADR-MAIN-9）
+            let ((user_a, a), (user_b, b)) = if busy_by_user[i].0 <= busy_by_user[j].0 {
+                (&busy_by_user[i], &busy_by_user[j])
+            } else {
+                (&busy_by_user[j], &busy_by_user[i])
+            };
             // merge_intervals 规范化结构同时保留 source_entry_ids（供回溯）
             let na = merge_intervals(a);
             let nb = merge_intervals(b);

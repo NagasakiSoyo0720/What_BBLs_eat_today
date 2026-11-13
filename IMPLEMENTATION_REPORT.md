@@ -59,28 +59,62 @@
 
 ---
 
-## 阶段一：骨架与 core 纯函数库（进行中）
+## 阶段一：骨架与 core 纯函数库（完成，门禁待用户确认）
 
 任务对照（spec 第 10 节阶段一）：
 
 | # | 任务 | 执行者 | 状态 |
 |---|---|---|---|
-| 1 | cargo workspace 初始化 | 主 | 完成（骨架已建，Git 已初始化） |
-| 2 | core 数据类型与 schema 校验器 | 子 A | 待委派 |
-| 3 | core 时间与课表纯函数 | 子 B | 待委派（依赖子 A 类型） |
-| 4 | core 治理纯函数 | 子 C | 待委派（依赖子 A 类型） |
-| 5 | core 讨论纯函数 | 子 D | 待委派（依赖子 A 类型） |
-| 6 | 用户名 + 比对纯函数 + 黄金夹具 | 子 E | 待委派（依赖子 A 类型） |
-| 7 | 集成：全部测试 + 夹具通过 | 主 | 待执行 |
-
-委派顺序说明：子 A 的类型是 B～E 的接口契约，按 0.2「不依赖其他未完成任务单元的内部状态」，先完成 A 并公开类型签名，再并行委派 B～E。
+| 1 | cargo workspace 初始化 | 主 | 完成 8835ee5 |
+| 2 | core 数据类型与 schema 校验器 | 子 A | 完成 900013e（general-purpose 子代理；module-implementer 被配置禁用） |
+| 3 | core 时间与课表纯函数 | 子 B | 完成 e961aff（worktree phase1/unit-b） |
+| 4 | core 治理纯函数 | 子 C | 完成 e588f0d（worktree phase1/unit-c） |
+| 5 | core 讨论纯函数 | 子 D | 完成 2322d63（worktree phase1/unit-d） |
+| 6 | 用户名 + 比对纯函数 + 黄金夹具 | 子 E | 完成 5068d74（worktree phase1/unit-e） |
+| 7 | 集成：全部测试 + 夹具通过 | 主 | 完成 c78ff65（octopus 合并）+ 门禁提交 |
 
 ### 阶段一门禁报告
 
-（阶段完成后填写：已实现内容、测试结果、下一阶段要点；经用户确认再进入阶段二）
+**已实现内容**
+
+- 工程骨架：cargo workspace（core/platform/server/client）、frontend、plugins/builtin（5 插件）、fixtures、scripts、docs、tests；真实 Git；便携工具链 `.toolchain/`（rustc/cargo 1.100.0，x86_64-pc-windows-gnu，--no-modify-path）；`scripts/dev-env.sh`。
+- `core/src/types.rs`：SCHEMA_VERSION=1；18 实体类型 + 8 CHECK 枚举；snake_case JSON；未知字段忽略（ADR-7）。
+- `core/src/validate.rs`：validate_record(entity, payload) 18 实体结构级校验，全量收集错误，稳定错误码。
+- `core/src/time.rs`：parse_hhmm、validate_time_config、resolve_entry_interval、calculate_durations（elapsed 含课间 / teaching 为覆盖节次之和）、clone_time_config。
+- `core/src/governance.rs`：compute_threshold（ceil 2n/3）、tally_votes、can_transition_proposal、validate_vote、validate_proposal_mutation。
+- `core/src/discussion.rs`：resolve_entry_date、validate_reflection_target、upsert_reflection_for_entry、authorize_discussion_action（权限矩阵全覆盖）、build_message_threads（循环/跨课程/孤儿报告）、project_message_for_viewer、build_discussion_view_model（双板块 + 视觉 3 层扁平）、analyze_discussion_impact（影响矩阵 7 行 + 歧义阻断）、propose_entry_mappings、retarget_reflection。
+- `core/src/identity.rs`：normalize_username（控制字符过滤 + NFC）、validate_username（1..=64）。
+- `core/src/compare.rs`：to_minute_intervals、merge_intervals、find_pairwise_conflicts、find_common_busy、find_common_free、build_timeline_segments；半开区间、正时长交集、source_entry_ids 可回溯。
+- `fixtures/compare/`：5 个黄金夹具（三人异构配置 / 08:45 边界相邻 / 补集+阈值过滤 / 无数据 vs 当天无课 / 重叠合并回溯），阶段四前端 TS 将跑同一批。
+
+**测试结果**
+
+- `cargo test --workspace`：**160 passed / 0 failed**（types 22、validate 19、time 24、governance 26、discussion 51、compare 12、identity 6）。
+- 5 个黄金夹具全过（include_str! 编译期嵌入，零运行时 IO）。
+- 验收 13 grep：core/src 无 `#[cfg]`、std::fs/net/env、SystemTime/Utc::now、绝对路径——零命中。
+- 环境：Windows x86_64，rustc 1.100.0 GNU，debug profile；性能预算（9.6）本阶段不适用（无 UI）。
+
+**主 Agent 裁决记录（子代理上报事项）**
+
+- ADR-MAIN-6：plugin_records JSON 键 `devGuideVersion`（spec §4.2 字面优先于通用 snake_case 约定；该表为 manifest §7.3 的本地镜像）。
+- ADR-MAIN-7：schedule_entries start/end_slot_no 收紧 1..=30（与 time_slots.slot_no CHECK 一致）。
+- ADR-MAIN-8：无数据参与者不参与比对计算；no_data_user_ids 由上层记录并在 UI 标"无数据"；有课表当天无课 = 真实空闲。
+- ADR-MAIN-9：两两冲突 user_a/user_b 按 user_id 字典序归一；合并 source_entry_ids 字典序去重——输出与输入顺序无关，保证跨语言夹具确定性。
+- 批准实现选择：B（weekday 越界报错、同日序号断档只报首个断点）；C（threshold 整数式 (2n+2)/3、治理复用 CONSTRAINT_VIOLATION 错误码）；D（governance_granted 注入位——授权产生属阶段二服务器；相似度常量仅建议不自动决定；retarget 置空 current_entry_revision_id 由写路径回填；歧义映射 → Detached + blocks_auto_publish）；E（NFC 而非 NFKC——spec §4.1 字面；空参与者列表防御语义）。
+- DEFAULT 列（revoked/is_current/depth/cursor）在 v1 payload 必填：服务器恒发完整记录。
+
+**下一阶段要点（阶段二：服务器模式）**
+
+- 主：axum + rustls（rcgen 自签证书）+ rusqlite（WAL、busy_timeout）；迁移脚本；`.env` 加载。
+- 子 A 身份端点（login/logout、会话令牌哈希、login_events、管理员建号/启停/吊销会话）；子 B 课表写路径（事务内校验 + change_log + 幂等键 + 乐观锁 409）；子 C 讨论写路径（权限矩阵服务器端强制）；子 D 治理写路径（选民快照）；子 E 同步读路径（hello/sync gzip 极小响应/sync/stats、草稿例外）。
+- 主：`GET /api/dev-guide` 免认证 + 每日备份 + systemd unit 与部署文档 + 端到端集成测试。
+- 预先决策点：服务器新依赖经官方 crates.io 引入；Linux x86_64 正式产物需交叉编译工具链（阶段二在 Windows GNU 上开发测试，交叉编译方案在阶段五门禁另行报告）。
+
+**门禁状态：暂停。经用户确认后再进入阶段二（spec 0.3）。**
 
 ---
 
 ## 第 11 节验收自检累计
 
-（随阶段逐项记录）
+- 第 12 项（部分）：Rust 侧纯函数测试与黄金夹具全过（160 测试 + 5 夹具）；前端侧跑同一批夹具待阶段四。
+- 第 13 项（部分）：core 无平台 API 与 #[cfg] grep 验证通过；平台能力清单驱动 UI 显隐待阶段三。

@@ -425,7 +425,7 @@ fn free_threshold_zero_and_60() {
 
 #[test]
 fn pairwise_conflicts_sorted_and_traceable() {
-    // 输入列表中靠前的用户充当 user_a，输出按 (user_a, user_b, start) 稳定排序；
+    // ADR-MAIN-9：user_id 字典序小者为 user_a，输出与输入顺序无关；
     // 未合并的输入区间在函数内部先规范化。
     let busy = vec![
         ("u-zhao".to_string(), vec![iv(500, 560, &["e-z1"]), iv(650, 700, &["e-z2"])]),
@@ -438,14 +438,14 @@ fn pairwise_conflicts_sorted_and_traceable() {
     assert_eq!(
         conflicts,
         vec![
-            // u-zhao 在输入中靠前充当 user_a；u-qian 侧基于合并后区间 480..600
+            // u-qian 字典序小充当 user_a；其侧基于合并后区间 480..600
             PairwiseConflict {
-                user_a: "u-zhao".to_string(),
-                user_b: "u-qian".to_string(),
+                user_a: "u-qian".to_string(),
+                user_b: "u-zhao".to_string(),
                 start: 500,
                 end: 560,
-                source_entry_ids_a: vec!["e-z1".to_string()],
-                source_entry_ids_b: vec!["e-q1".to_string(), "e-q2".to_string()],
+                source_entry_ids_a: vec!["e-q1".to_string(), "e-q2".to_string()],
+                source_entry_ids_b: vec!["e-z1".to_string()],
             },
             // 650..700 与 u-qian 无交集 → 不出现
         ]
