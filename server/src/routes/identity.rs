@@ -1,6 +1,534 @@
+//! SPEC-3.0 §4.5 身份端点（unit A）。
+//!
+//! 原则：服务器是壳，规则调 core 纯函数（identity::validate_username /
+//! normalize_username）；写路径按 §5.4 单事务 core 校验→写入→append_change_log；
+//! users 的 change_log payload 与一切响应永不包含 password_hash（§5.1）；
+//! sessions / login_events 不同步，不写 change_log（ADR-10）。
+
+use crate::auth;
+use crate::db;
+use crate::error::ApiError;
 use crate::state::AppState;
+use axum::extract::{ConnectInfo, Json, Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Router;
+use rusqlite::params;
+use sched_core::validate::ValidationError;
+use serde_json::{json, Value};
+use std::net::SocketAddr;
+
+type Result<T> = std::result::Result<T, ApiError>;
+
+/// 对外响应/审计视图的用户列（永不含 password_hash，§5.1）。
+const USER_PUBLIC_COLS: &str =
+    "id, username, display_name, role, status, avatar_text, created_at";
+/// change_log payload 用列（额外带 schema_version，满足 core change_log 校验）。
+const USER_PAYLOAD_COLS: &str =
+    "id, username, display_name, role, status, avatar_text, created_at, schema_version";
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/auth/login", axum::routing::post(login))
+        .route("/auth/logout", axum::routing::post(logout))
+        .route("/users/me", axum::routing::get(get_me).patch(patch_me))
+        .route("/users/me/logins", axum::routing::get(get_my_logins))
+        .route("/users", axum::routing::get(list_users))
+        .route("/admin/users", axum::routing::post(create_user))
+        .route("/admin/users/{id}", axum::routing::patch(patch_user))
+        .route(
+            "/admin/sessions/{id}/revoke",
+            axum::routing::post(revoke_session),
+        )
+}
+
+fn internal() -> ApiError {
+    ApiError::internal()
+}
+
+fn idem_key(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string())
+}
+
+fn req_validation(field: &str, message: &str) -> ApiError {
+    ApiError::validation(vec![ValidationError {
+        field: field.to_string(),
+        code: "MISSING_FIELD".to_string(),
+        message: message.to_string(),
+    }])
+}
+
+fn type_validation(field: &str, message: &str) -> ApiError {
+    ApiError::validation(vec![ValidationError {
+        field: field.to_string(),
+        code: "TYPE_ERROR".to_string(),
+        message: message.to_string(),
+    }])
+}
+
+fn user_public_json(row: &Value) -> Value {
+    let mut obj = serde_json::Map::new();
+    for k in ["id", "username", "display_name", "role", "status", "avatar_text", "created_at"] {
+        if let Some(v) = row.get(k) {
+            obj.insert(k.to_string(), v.clone());
+        }
+    }
+    Value::Object(obj)
+}
+
+fn user_payload_json(row: &Value) -> Value {
+    // change_log users payload：完整记录但剔除 password_hash（本函数输入本就无该列）。
+    let mut obj = row.as_object().cloned().unwrap_or_default();
+    obj.remove("password_hash");
+    if !obj.contains_key("schema_version") {
+        obj.insert(
+            "schema_version".to_string(),
+            json!(sched_core::types::SCHEMA_VERSION),
+        );
+    }
+    Value::Object(obj)
+}
+
+/// 按列读取单用户（cols 永不含 password_hash）。
+fn query_user(conn: &rusqlite::Connection, id: &str, cols: &str) -> Result<Option<Value>> {
+    db::row_to_json_opt(
+        conn,
+        &format!("SELECT {cols} FROM users WHERE id = ?1"),
+        params![id],
+    )
+    .map_err(|_| internal())
+}
+
+// ---------------------------------------------------------------------------
+// POST /auth/login
+// ---------------------------------------------------------------------------
+
+async fn login(
+    State(state): State<AppState>,
+    parts: axum::http::request::Parts,
+    Json(body): Json<Value>,
+) -> Result<Response> {
+    // Option<ConnectInfo<SocketAddr>> 语义：未挂 ConnectInfo 层时视为缺失，source_ip 存 NULL。
+    let source_ip: Option<String> = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0.ip().to_string());
+    // ADR-10：任何失败（缺字段/用户名不存在/密码错/停用）统一 AUTH_REQUIRED，
+    // 不暴露用户名是否存在。
+    let raw_username = body
+        .get("username")
+        .and_then(Value::as_str)
+        .ok_or_else(ApiError::auth_required)?;
+    let password = body
+        .get("password")
+        .and_then(Value::as_str)
+        .ok_or_else(ApiError::auth_required)?;
+    let username = sched_core::identity::normalize_username(raw_username);
+
+    let user = {
+        let conn = state.db.lock().map_err(|_| internal())?;
+        db::row_to_json_opt(
+            &conn,
+            "SELECT id, username, display_name, password_hash, role, status, avatar_text, created_at
+             FROM users WHERE username = ?1",
+            params![username],
+        )
+        .map_err(|_| internal())?
+    };
+    let row = user.ok_or_else(ApiError::auth_required)?;
+    let hash = row.get("password_hash").and_then(Value::as_str).unwrap_or_default();
+    if !auth::verify_password(password, hash) {
+        return Err(ApiError::auth_required());
+    }
+    if row.get("status").and_then(Value::as_str) != Some("active") {
+        return Err(ApiError::auth_required());
+    }
+
+    let now = db::now_utc();
+    let token = auth::generate_token();
+    {
+        let conn = state.db.lock().map_err(|_| internal())?;
+        conn.execute(
+            "INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, revoked, schema_version)
+             VALUES (?1, ?2, ?3, ?4, ?4, 0, 1)",
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                row["id"].as_str().unwrap_or_default(),
+                auth::hash_token(&token),
+                now
+            ],
+        )
+        .map_err(|_| internal())?;
+        conn.execute(
+            "INSERT INTO login_events (id, user_id, created_at, source_ip, schema_version)
+             VALUES (?1, ?2, ?3, ?4, 1)",
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                row["id"].as_str().unwrap_or_default(),
+                now,
+                source_ip
+            ],
+        )
+        .map_err(|_| internal())?;
+    }
+
+    let body = json!({ "user": user_public_json(&row) });
+    let mut resp = (StatusCode::OK, Json(body)).into_response();
+    resp.headers_mut()
+        .insert(header::SET_COOKIE, auth::session_cookie(&token).to_string().parse().unwrap());
+    Ok(resp)
+}
+
+// ---------------------------------------------------------------------------
+// POST /auth/logout
+// ---------------------------------------------------------------------------
+
+async fn logout(user: auth::AuthUser, State(state): State<AppState>) -> Result<Json<Value>> {
+    let conn = state.db.lock().map_err(|_| internal())?;
+    conn.execute(
+        "UPDATE sessions SET revoked = 1 WHERE id = ?1",
+        params![user.session_id],
+    )
+    .map_err(|_| internal())?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------------------
+// GET /users/me · PATCH /users/me
+// ---------------------------------------------------------------------------
+
+async fn get_me(user: auth::AuthUser, State(state): State<AppState>) -> Result<Json<Value>> {
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let row = db::row_to_json_opt(
+        &conn,
+        &format!("SELECT {USER_PUBLIC_COLS} FROM users WHERE id = ?1"),
+        params![user.id],
+    )
+    .map_err(|_| internal())?
+    .ok_or_else(ApiError::not_found)?;
+    Ok(Json(row))
+}
+
+async fn patch_me(
+    user: auth::AuthUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>> {
+    // 仅 display_name / avatar_text 可改，其余字段忽略（不得超编）。
+    let mut errors: Vec<ValidationError> = Vec::new();
+    let display_name = match body.get("display_name") {
+        None => None,
+        Some(v) => match v.as_str() {
+            Some(s) => Some(s.to_string()),
+            None => {
+                errors.push(ValidationError {
+                    field: "display_name".into(),
+                    code: "TYPE_ERROR".into(),
+                    message: "display_name must be a string".into(),
+                });
+                None
+            }
+        },
+    };
+    let avatar_text = match body.get("avatar_text") {
+        None => None,
+        Some(v) if v.is_null() => Some(None),
+        Some(v) => match v.as_str() {
+            Some(s) => Some(Some(s.to_string())),
+            None => {
+                errors.push(ValidationError {
+                    field: "avatar_text".into(),
+                    code: "TYPE_ERROR".into(),
+                    message: "avatar_text must be a string or null".into(),
+                });
+                None
+            }
+        },
+    };
+    if !errors.is_empty() {
+        return Err(ApiError::validation(errors));
+    }
+
+    let key = idem_key(&headers);
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let tx = conn.unchecked_transaction().map_err(|_| internal())?;
+    if let Some(k) = &key {
+        if let Some(hit) = db::idempotency_lookup(&tx, &user.id, k).map_err(|_| internal())? {
+            return Ok(Json(serde_json::from_str(&hit).map_err(|_| internal())?));
+        }
+    }
+
+    let mut row = query_user(&tx, &user.id, USER_PAYLOAD_COLS)?
+        .ok_or_else(ApiError::not_found)?;
+    if let Some(dn) = &display_name {
+        row["display_name"] = json!(dn);
+    }
+    if let Some(av) = &avatar_text {
+        row["avatar_text"] = match av {
+            Some(s) => json!(s),
+            None => Value::Null,
+        };
+    }
+    tx.execute(
+        "UPDATE users SET display_name = ?2, avatar_text = ?3 WHERE id = ?1",
+        params![
+            user.id,
+            row["display_name"].as_str().unwrap_or_default(),
+            row["avatar_text"].as_str().map(|s| s.to_string())
+        ],
+    )
+    .map_err(|_| internal())?;
+    let payload = user_payload_json(&row);
+    db::append_change_log(&tx, "users", &user.id, "upsert", &payload, Some(&user.id))
+        .map_err(|_| internal())?;
+    let response = user_public_json(&row);
+    if let Some(k) = &key {
+        db::idempotency_store(&tx, &user.id, k, &response.to_string())
+            .map_err(|_| internal())?;
+    }
+    tx.commit().map_err(|_| internal())?;
+    Ok(Json(response))
+}
+
+// ---------------------------------------------------------------------------
+// GET /users/me/logins
+// ---------------------------------------------------------------------------
+
+async fn get_my_logins(
+    user: auth::AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Value>> {
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let items = db::rows_to_json(
+        &conn,
+        "SELECT id, user_id, created_at, source_ip FROM login_events
+         WHERE user_id = ?1 ORDER BY created_at DESC LIMIT 20",
+        params![user.id],
+    )
+    .map_err(|_| internal())?;
+    Ok(Json(Value::Array(items)))
+}
+
+// ---------------------------------------------------------------------------
+// GET /users
+// ---------------------------------------------------------------------------
+
+async fn list_users(
+    _user: auth::AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Value>> {
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let items = db::rows_to_json(
+        &conn,
+        &format!("SELECT {USER_PUBLIC_COLS} FROM users ORDER BY created_at"),
+        &[],
+    )
+    .map_err(|_| internal())?;
+    Ok(Json(Value::Array(items)))
+}
+
+// ---------------------------------------------------------------------------
+// POST /admin/users
+// ---------------------------------------------------------------------------
+
+async fn create_user(
+    admin: auth::AdminUser,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>> {
+    let raw_username = body
+        .get("username")
+        .and_then(Value::as_str)
+        .ok_or_else(|| req_validation("username", "username is required and must be a string"))?;
+    let display_name = match body.get("display_name") {
+        None => None,
+        Some(v) => Some(
+            v.as_str()
+                .ok_or_else(|| type_validation("display_name", "display_name must be a string"))?
+                .to_string(),
+        ),
+    };
+
+    // core 纯函数校验（§4.1：控制字符过滤 + NFC + 长度 1..=64）。
+    let username =
+        sched_core::identity::validate_username(raw_username).map_err(ApiError::validation)?;
+
+    let key = idem_key(&headers);
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let tx = conn.unchecked_transaction().map_err(|_| internal())?;
+    if let Some(k) = &key {
+        if let Some(hit) = db::idempotency_lookup(&tx, &admin.0.id, k).map_err(|_| internal())? {
+            return Ok(Json(serde_json::from_str(&hit).map_err(|_| internal())?));
+        }
+    }
+
+    // NFC 规范化后精确比较的全局唯一性。
+    let taken: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE username = ?1)",
+            params![username],
+            |r| r.get(0),
+        )
+        .map_err(|_| internal())?;
+    if taken {
+        return Err(ApiError::username_taken());
+    }
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = db::now_utc();
+    let display = display_name.unwrap_or_else(|| username.clone());
+    let hash = auth::hash_password(&state.config.fixed_password);
+    tx.execute(
+        "INSERT INTO users (id, username, display_name, password_hash, role, status, avatar_text, created_at, schema_version)
+         VALUES (?1, ?2, ?3, ?4, 'user', 'active', NULL, ?5, 1)",
+        params![id, username, display, hash, now],
+    )
+    .map_err(|_| internal())?;
+
+    let payload = json!({
+        "id": id, "username": username, "display_name": display,
+        "role": "user", "status": "active", "avatar_text": Value::Null,
+        "created_at": now, "schema_version": sched_core::types::SCHEMA_VERSION,
+    });
+    db::append_change_log(&tx, "users", &id, "upsert", &payload, Some(&admin.0.id))
+        .map_err(|_| internal())?;
+    let response = user_public_json(&payload);
+    if let Some(k) = &key {
+        db::idempotency_store(&tx, &admin.0.id, k, &response.to_string())
+            .map_err(|_| internal())?;
+    }
+    tx.commit().map_err(|_| internal())?;
+    Ok(Json(response))
+}
+
+// ---------------------------------------------------------------------------
+// PATCH /admin/users/{id}
+// ---------------------------------------------------------------------------
+
+async fn patch_user(
+    admin: auth::AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>> {
+    let new_status = match body.get("status") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_str() {
+            Some(s @ ("active" | "disabled")) => Some(s.to_string()),
+            _ => {
+                return Err(ApiError::validation(vec![ValidationError {
+                    field: "status".into(),
+                    code: "INVALID_ENUM".into(),
+                    message: "status must be 'active' or 'disabled'".into(),
+                }]))
+            }
+        },
+    };
+    let new_role = match body.get("role") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_str() {
+            Some(s @ ("user" | "admin")) => Some(s.to_string()),
+            _ => {
+                return Err(ApiError::validation(vec![ValidationError {
+                    field: "role".into(),
+                    code: "INVALID_ENUM".into(),
+                    message: "role must be 'user' or 'admin'".into(),
+                }]))
+            }
+        },
+    };
+
+    let key = idem_key(&headers);
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let tx = conn.unchecked_transaction().map_err(|_| internal())?;
+    if let Some(k) = &key {
+        if let Some(hit) = db::idempotency_lookup(&tx, &admin.0.id, k).map_err(|_| internal())? {
+            return Ok(Json(serde_json::from_str(&hit).map_err(|_| internal())?));
+        }
+    }
+
+    let target = query_user(&tx, &id, USER_PAYLOAD_COLS)?.ok_or_else(ApiError::not_found)?;
+    let cur_role = target.get("role").and_then(Value::as_str).unwrap_or("");
+    let cur_status = target.get("status").and_then(Value::as_str).unwrap_or("");
+
+    // ADR-10：不得停用自己。
+    if id == admin.0.id && new_status.as_deref() == Some("disabled") {
+        return Err(ApiError::permission_denied());
+    }
+    // ADR-10：不得移除最后一名有效管理员（停用或降级导致 active 管理员减一）。
+    let removes_active_admin = cur_role == "admin"
+        && cur_status == "active"
+        && (new_status.as_deref() == Some("disabled") || new_role.as_deref() == Some("user"));
+    if removes_active_admin {
+        let others: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND id != ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .map_err(|_| internal())?;
+        if others == 0 {
+            return Err(ApiError::permission_denied());
+        }
+    }
+
+    let mut row = target.clone();
+    if let Some(s) = &new_status {
+        row["status"] = json!(s);
+    }
+    if let Some(r) = &new_role {
+        row["role"] = json!(r);
+    }
+    tx.execute(
+        "UPDATE users SET role = ?2, status = ?3 WHERE id = ?1",
+        params![
+            id,
+            row["role"].as_str().unwrap_or_default(),
+            row["status"].as_str().unwrap_or_default()
+        ],
+    )
+    .map_err(|_| internal())?;
+    // 停用立即失效该用户全部会话（§4.1）。
+    if new_status.as_deref() == Some("disabled") {
+        tx.execute(
+            "UPDATE sessions SET revoked = 1 WHERE user_id = ?1 AND revoked = 0",
+            params![id],
+        )
+        .map_err(|_| internal())?;
+    }
+    let payload = user_payload_json(&row);
+    db::append_change_log(&tx, "users", &id, "upsert", &payload, Some(&admin.0.id))
+        .map_err(|_| internal())?;
+    let response = user_public_json(&payload);
+    if let Some(k) = &key {
+        db::idempotency_store(&tx, &admin.0.id, k, &response.to_string())
+            .map_err(|_| internal())?;
+    }
+    tx.commit().map_err(|_| internal())?;
+    Ok(Json(response))
+}
+
+// ---------------------------------------------------------------------------
+// POST /admin/sessions/{id}/revoke
+// ---------------------------------------------------------------------------
+
+async fn revoke_session(
+    _admin: auth::AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let n = conn
+        .execute("UPDATE sessions SET revoked = 1 WHERE id = ?1", params![id])
+        .map_err(|_| internal())?;
+    if n == 0 {
+        return Err(ApiError::not_found());
+    }
+    Ok(Json(json!({ "ok": true })))
 }
