@@ -234,8 +234,55 @@ pub const HOST_API_GROUPS: &[&str] = &[
     "platform.capabilities",
 ];
 
+/// CR-01 动态加载边界：入口模块上限 4 MiB（超过即拒绝加载）。
+pub const MAX_ENTRY_BYTES: u64 = 4 * 1024 * 1024;
+
+/// CR-08 ZIP 资源边界：条目数、单文件、总解压量、压缩比。
+const MAX_ZIP_ENTRIES: usize = 10_000;
+const MAX_ZIP_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_ZIP_RATIO: u64 = 200;
+/// 压缩比只在文件足够大时才可信（小文本天然可压到几百倍）。
+const RATIO_CHECK_MIN_BYTES: u64 = 1024 * 1024;
+
+/// 解析并校验 manifest `entry`：必须是版本目录内的普通文件。
+/// 相对路径、拒绝绝对路径与 `..`；canonicalize 后再做前缀复核（防符号链接逃逸）。
+pub fn resolve_entry(root: &Path, entry: &str) -> Result<PathBuf, String> {
+    if entry.trim().is_empty() {
+        return Err("manifest entry is empty".to_string());
+    }
+    let rel = Path::new(entry);
+    if rel.is_absolute() {
+        return Err(format!("entry must be relative: {entry}"));
+    }
+    if rel.components().any(|c| {
+        matches!(
+            c,
+            std::path::Component::ParentDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    }) {
+        return Err(format!("entry escapes plugin directory: {entry}"));
+    }
+    let root_canon = std::fs::canonicalize(root)
+        .map_err(|e| format!("canonicalize plugin dir {}: {e}", root.display()))?;
+    let candidate = root.join(rel);
+    let target = std::fs::canonicalize(&candidate)
+        .map_err(|_| format!("entry not found: {entry}"))?;
+    if !target.starts_with(&root_canon) {
+        return Err(format!("entry escapes plugin directory: {entry}"));
+    }
+    let meta = std::fs::metadata(&target).map_err(|e| format!("stat entry {entry}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("entry is not a regular file: {entry}"));
+    }
+    Ok(target)
+}
+
 /// §4.6/§6：内置插件与第三方走同一生命周期；首次打开注册表时登记为已启用。
-/// 只在该 pluginId 没有任何记录时写入，保留用户后续的禁用/卸载选择。
+/// 按 `(pluginId, version)` 登记：新版本会补登并接管启用状态；用户显式禁用过的
+/// 插件（无 enabled 记录）只登记为 installed，不擅自恢复启用。
 pub const BUILTIN_PLUGINS: &[(&str, &str)] = &[
     ("onboarding-admin", "3.0.0"),
     ("schedule-view", "0.1.0"),
@@ -246,25 +293,53 @@ pub const BUILTIN_PLUGINS: &[(&str, &str)] = &[
 
 fn seed_builtins(db: &rusqlite::Connection) -> Result<(), String> {
     for (id, version) in BUILTIN_PLUGINS {
-        let existing: i64 = db
+        let same_version: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM plugin_records WHERE plugin_id = ?1 AND version = ?2",
+                rusqlite::params![id, version],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if same_version > 0 {
+            continue;
+        }
+        let total: i64 = db
             .query_row(
                 "SELECT COUNT(*) FROM plugin_records WHERE plugin_id = ?1",
                 rusqlite::params![id],
                 |r| r.get(0),
             )
             .map_err(|e| e.to_string())?;
-        if existing > 0 {
-            continue;
-        }
+        let has_enabled: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM plugin_records WHERE plugin_id = ?1 AND status = 'enabled'",
+                rusqlite::params![id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        // 全新安装 → enabled；升级内置版本 → 新版本接管启用；用户主动禁用 → installed。
+        let status = if total == 0 || has_enabled > 0 {
+            if total > 0 {
+                db.execute(
+                    "UPDATE plugin_records SET status = 'disabled' WHERE plugin_id = ?1 AND status = 'enabled'",
+                    rusqlite::params![id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            "enabled"
+        } else {
+            "installed"
+        };
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         db.execute(
             "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
-             VALUES (?1, ?2, ?3, 'system', ?4, 'enabled', ?5)",
+             VALUES (?1, ?2, ?3, 'system', ?4, ?5, ?6)",
             rusqlite::params![
                 uuid::Uuid::new_v4().to_string(),
                 id,
                 version,
                 sched_core::version::DEV_GUIDE_VERSION,
+                status,
                 now
             ],
         )
@@ -303,25 +378,47 @@ impl PluginRegistry {
 
     /// 安装：校验过的 manifest + 源目录 → plugins/{id}/{version}/。
     /// 已发布的 (id, version) 不可覆盖（§7.3）。
+    /// 目录与 DB 原子提交：先复制到同级暂存目录，再 rename 到最终目录；
+    /// DB 写入失败时回滚目录，保证可立即重装（审计 CR-07）。
     pub fn install(&mut self, src_dir: &Path, m: &Manifest) -> Result<Value, String> {
         check_host_api(&m.requires_host_api, HOST_API_GROUPS)?;
-        let dest = self.plugins_dir.join(&m.id).join(&m.version);
+        // CR-08：入口必须是包内普通文件；缺失/越界在复制前拒绝。
+        if m.kind == "plugin" {
+            let entry = m
+                .entry
+                .as_deref()
+                .ok_or_else(|| "plugin manifest must declare entry (CR-01)".to_string())?;
+            resolve_entry(src_dir, entry)?;
+        }
+        let plugin_root = self.plugins_dir.join(&m.id);
+        let dest = plugin_root.join(&m.version);
         if dest.exists() {
             return Err(format!(
                 "({}, {}) already published; corrections must ship a new version (7.3)",
                 m.id, m.version
             ));
         }
-        copy_tree(src_dir, &dest)?;
+        let staging = plugin_root.join(format!(".staging-{}", uuid::Uuid::new_v4()));
+        let copied = copy_tree(src_dir, &staging);
+        if let Err(e) = copied {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+        if let Err(e) = std::fs::rename(&staging, &dest) {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(format!("install: commit directory failed: {e}"));
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        self.db
-            .execute(
-                "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'installed', ?6)",
-                rusqlite::params![id, m.id, m.version, m.author, m.dev_guide_version, now],
-            )
-            .map_err(|e| e.to_string())?;
+        let inserted = self.db.execute(
+            "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'installed', ?6)",
+            rusqlite::params![id, m.id, m.version, m.author, m.dev_guide_version, now],
+        );
+        if let Err(e) = inserted {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(format!("install: record failed, directory rolled back: {e}"));
+        }
         Ok(json!({ "id": id, "pluginId": m.id, "version": m.version, "status": "installed" }))
     }
 
@@ -422,6 +519,89 @@ impl PluginRegistry {
         Ok(out)
     }
 
+    /// CR-01：返回可动态加载的第三方插件（仅 `enabled` 且非内置）。
+    /// 返回 `(loadable, rejected)`：被拒项带 `{pluginId, version, error}`，
+    /// 供界面显示"已启用但加载失败"，不静默忽略。
+    /// 每项校验：版本目录内容 SHA-256 == manifest `sha256`；entry 位于版本目录内、
+    /// 是普通文件、`.js/.mjs`、≤ [`MAX_ENTRY_BYTES`]。
+    pub fn loadable(&self) -> Result<(Vec<Value>, Vec<Value>), String> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT plugin_id, version FROM plugin_records WHERE status = 'enabled' ORDER BY plugin_id")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut loadable = Vec::new();
+        let mut rejected = Vec::new();
+        for row in rows {
+            let (plugin_id, version) = row.map_err(|e| e.to_string())?;
+            if BUILTIN_PLUGINS.iter().any(|(id, _)| *id == plugin_id) {
+                continue;
+            }
+            match self.load_one(&plugin_id, &version) {
+                Ok(v) => loadable.push(v),
+                Err(error) => rejected.push(json!({
+                    "pluginId": plugin_id,
+                    "version": version,
+                    "error": error,
+                })),
+            }
+        }
+        Ok((loadable, rejected))
+    }
+
+    fn load_one(&self, plugin_id: &str, version: &str) -> Result<Value, String> {
+        let dir = self.plugins_dir.join(plugin_id).join(version);
+        if !dir.is_dir() {
+            return Err("installed version directory is missing".to_string());
+        }
+        let manifest_text = std::fs::read_to_string(dir.join("manifest.json"))
+            .map_err(|e| format!("manifest.json unreadable: {e}"))?;
+        let manifest: Value = serde_json::from_str(&manifest_text)
+            .map_err(|e| format!("manifest.json invalid: {e}"))?;
+        if manifest.get("pluginId").and_then(Value::as_str) != Some(plugin_id)
+            || manifest.get("version").and_then(Value::as_str) != Some(version)
+        {
+            return Err("manifest id/version does not match install record".to_string());
+        }
+        let declared = manifest
+            .get("sha256")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "manifest sha256 missing".to_string())?;
+        let actual = content_sha256(&dir)?;
+        if declared != actual {
+            return Err("installed content SHA-256 does not match manifest".to_string());
+        }
+        let entry = manifest
+            .get("entry")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "manifest entry missing".to_string())?;
+        let path = resolve_entry(&dir, entry)?;
+        let ext_ok = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.eq_ignore_ascii_case("js") || s.eq_ignore_ascii_case("mjs"))
+            .unwrap_or(false);
+        if !ext_ok {
+            return Err(format!("entry must be .js or .mjs: {entry}"));
+        }
+        let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+        if size > MAX_ENTRY_BYTES {
+            return Err(format!(
+                "entry too large: {size} bytes (limit {MAX_ENTRY_BYTES})"
+            ));
+        }
+        let code = std::fs::read_to_string(&path)
+            .map_err(|e| format!("entry is not valid UTF-8 text: {e}"))?;
+        Ok(json!({
+            "pluginId": plugin_id,
+            "version": version,
+            "entry": entry,
+            "code": code,
+        }))
+    }
+
     fn require_record(&self, plugin_id: &str, version: &str) -> Result<(), String> {
         let n: i64 = self
             .db
@@ -478,12 +658,43 @@ pub fn install_package_zip(
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     let cursor = std::io::Cursor::new(bytes);
     let mut archive = zip::ZipArchive::new(cursor).map_err(|e| format!("zip: {e}"))?;
+    // CR-08：解压前先检查条目数与声明大小，写入时再累计实际字节。
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "zip has {} entries (limit {MAX_ZIP_ENTRIES})",
+            archive.len()
+        ));
+    }
+    let mut total: u64 = 0;
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
         let rel = match file.enclosed_name() {
             Some(p) => p.to_path_buf(),
             None => return Err("zip entry path unsafe".into()),
         };
+        if !file.is_dir() {
+            let declared = file.size();
+            if declared > MAX_ZIP_ENTRY_BYTES {
+                return Err(format!(
+                    "zip entry too large: {} declares {declared} bytes (limit {MAX_ZIP_ENTRY_BYTES})",
+                    rel.display()
+                ));
+            }
+            let compressed = file.compressed_size().max(1);
+            if declared >= RATIO_CHECK_MIN_BYTES && declared / compressed > MAX_ZIP_RATIO {
+                return Err(format!(
+                    "zip entry compression ratio too high: {} ({}:1)",
+                    rel.display(),
+                    declared / compressed
+                ));
+            }
+            total = total.saturating_add(declared);
+            if total > MAX_ZIP_TOTAL_BYTES {
+                return Err(format!(
+                    "zip uncompressed size exceeds {MAX_ZIP_TOTAL_BYTES} bytes"
+                ));
+            }
+        }
         let out = tmp.join(&rel);
         if file.is_dir() {
             std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
@@ -492,7 +703,14 @@ pub fn install_package_zip(
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
             let mut buf = Vec::new();
-            std::io::Read::read_to_end(&mut file, &mut buf).map_err(|e| e.to_string())?;
+            let mut limited = std::io::Read::take(&mut file, MAX_ZIP_ENTRY_BYTES + 1);
+            std::io::Read::read_to_end(&mut limited, &mut buf).map_err(|e| e.to_string())?;
+            if buf.len() as u64 > MAX_ZIP_ENTRY_BYTES {
+                return Err(format!(
+                    "zip entry exceeds {MAX_ZIP_ENTRY_BYTES} bytes after decompression: {}",
+                    rel.display()
+                ));
+            }
             std::fs::write(&out, buf).map_err(|e| e.to_string())?;
         }
     }

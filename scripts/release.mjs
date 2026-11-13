@@ -9,6 +9,7 @@
 // 缺失制品默认报错退出；--allow-missing 仅用于本地演练（会列出缺失清单）。
 
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +32,14 @@ function arg(name) {
 
 function sha256(file) {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+function gitCommit() {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT }).toString().trim();
+  } catch {
+    return "unknown";
+  }
 }
 
 function walk(dir, base = "") {
@@ -71,12 +80,32 @@ rmSync(outDir, { recursive: true, force: true });
 mkdirSync(path.join(outDir, "docs"), { recursive: true });
 for (const name of binaries) {
   const src = path.join(artifacts, name);
-  if (existsSync(src)) copyFileSync(src, path.join(outDir, name));
+  if (!existsSync(src)) continue;
+  const dst = path.join(outDir, name);
+  copyFileSync(src, dst);
+  // CR-03：正式目录与 artifacts 必须字节一致，防止分发与构建脱节。
+  const [a, b] = [sha256(src), sha256(dst)];
+  if (a !== b) {
+    throw new Error(`发布制品哈希不一致：${name}\n  artifacts=${a}\n  release=${b}`);
+  }
 }
 for (const [rel, src] of docs) {
   if (!existsSync(src)) throw new Error(`缺少文档：${src}`);
   copyFileSync(src, path.join(outDir, rel));
 }
+
+// CR-03：记录版本与 commit，作为"安装包来自哪次提交"的凭据。
+const buildInfo = {
+  version,
+  commit: gitCommit(),
+  generatedAt: new Date().toISOString(),
+  artifacts: Object.fromEntries(
+    binaries
+      .filter((name) => existsSync(path.join(outDir, name)))
+      .map((name) => [name, sha256(path.join(outDir, name))]),
+  ),
+};
+writeFileSync(path.join(outDir, "BUILD_INFO.json"), JSON.stringify(buildInfo, null, 2) + "\n");
 
 const files = walk(outDir);
 const lines = files.map((rel) => `${sha256(path.join(outDir, rel))}  ${rel}`);

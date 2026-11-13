@@ -5,7 +5,8 @@ use sched_client::config::Config;
 use sched_client::host_api::{validate_plugin_id, HostApi};
 use sched_client::plugin_loader::{
     check_host_api, content_sha256, install_package_zip, kernel_range_accepts, parse_filename,
-    validate_manifest, validate_package_layout, PluginRegistry, HOST_API_GROUPS,
+    resolve_entry, validate_manifest, validate_package_layout, PluginRegistry, HOST_API_GROUPS,
+    MAX_ENTRY_BYTES,
 };
 use sched_client::state::KernelState;
 use sched_platform::WindowsPlatform;
@@ -176,8 +177,8 @@ fn plugin_lifecycle_install_enable_switch_delete_uninstall() {
     let mut m2 = m.clone();
     m2.version = "1.1.0".into();
     let src2 = tmp.path().join("src-pkg2");
-    std::fs::create_dir_all(&src2).unwrap();
-    std::fs::write(src2.join("index.js"), "// v1.1\n").unwrap();
+    std::fs::create_dir_all(src2.join("dist")).unwrap();
+    std::fs::write(src2.join("dist/index.js"), "// v1.1\n").unwrap();
     let sha2 = content_sha256(&src2).unwrap();
     let mut manifest2 = manifest.clone();
     manifest2["version"] = json!("1.1.0");
@@ -348,6 +349,459 @@ fn install_package_zip_checks_layout_sha_and_rejects_system() {
     )
     .unwrap_err();
     assert!(err.contains("system"), "{err}");
+}
+
+/// 构造第三方插件源目录（manifest 之外的字节先落盘，再算 sha256）。
+fn make_third_party_src(
+    root: &std::path::Path,
+    id: &str,
+    version: &str,
+    entry: &str,
+    files: &[(&str, &str)],
+) -> sched_client::plugin_loader::Manifest {
+    std::fs::create_dir_all(root).unwrap();
+    for (rel, body) in files {
+        let p = root.join(rel);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(p, body).unwrap();
+    }
+    let sha = content_sha256(root).unwrap();
+    let manifest = json!({
+        "kind": "plugin", "pluginId": id, "name": id, "version": version,
+        "author": "测试作者", "description": "集成测试", "devGuideVersion": "DEV-GUIDE-3.0",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0",
+        "maxKernelVersion": "3.x", "entry": entry, "sha256": sha,
+        "requiresHostApi": ["data.query"], "provides": {}
+    });
+    std::fs::write(root.join("manifest.json"), manifest.to_string()).unwrap();
+    validate_manifest(&manifest, &sha).unwrap()
+}
+
+fn test_config() -> Config {
+    Config {
+        server_url: "https://127.0.0.1:1".into(),
+        cert_fingerprint: "ab".repeat(32),
+        paths: Default::default(),
+    }
+}
+
+#[test]
+fn loadable_returns_enabled_third_party_plugin_code() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+
+    let src = tmp.path().join("pkg");
+    let m = make_third_party_src(
+        &src,
+        "demo-plugin",
+        "1.0.0",
+        "dist/index.js",
+        &[("dist/index.js", "export function register(ctx) { ctx.registerNav({label:'演示',path:'/plugins/demo-plugin'}); }\n")],
+    );
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    reg.install(&src, &m).unwrap();
+
+    // 已安装但未启用：不加载
+    let (ok, rejected) = reg.loadable().unwrap();
+    assert!(ok.is_empty(), "{ok:?}");
+    assert!(rejected.is_empty(), "未启用不应算加载失败：{rejected:?}");
+
+    reg.enable("demo-plugin", "1.0.0").unwrap();
+    let (ok, rejected) = reg.loadable().unwrap();
+    assert!(rejected.is_empty(), "{rejected:?}");
+    assert_eq!(ok.len(), 1, "内置插件不得进入动态加载列表：{ok:?}");
+    assert_eq!(ok[0]["pluginId"], json!("demo-plugin"));
+    assert_eq!(ok[0]["version"], json!("1.0.0"));
+    assert_eq!(ok[0]["entry"], json!("dist/index.js"));
+    assert!(ok[0]["code"].as_str().unwrap().contains("registerNav"));
+
+    // 禁用后模块消失（切换/卸载同理）
+    reg.disable("demo-plugin", "1.0.0").unwrap();
+    let (ok, _) = reg.loadable().unwrap();
+    assert!(ok.is_empty());
+}
+
+#[test]
+fn loadable_rejects_tampered_missing_oversized_and_non_js_entries() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+
+    // 安装后篡改内容 → 哈希不符
+    let tampered_src = tmp.path().join("tampered");
+    let m = make_third_party_src(
+        &tampered_src,
+        "tampered",
+        "1.0.0",
+        "dist/index.js",
+        &[("dist/index.js", "export default {};\n")],
+    );
+    reg.install(&tampered_src, &m).unwrap();
+    reg.enable("tampered", "1.0.0").unwrap();
+    std::fs::write(
+        tmp.path().join("plugins/tampered/1.0.0/dist/extra.js"),
+        "// injected\n",
+    )
+    .unwrap();
+    let (ok, rejected) = reg.loadable().unwrap();
+    assert!(!ok.iter().any(|v| v["pluginId"] == json!("tampered")));
+    let why = rejected.iter().find(|v| v["pluginId"] == json!("tampered")).unwrap();
+    assert!(why["error"].as_str().unwrap().contains("SHA-256"), "{why}");
+
+    // 安装后入口文件被删 → 缺失
+    let missing_src = tmp.path().join("missing");
+    let m = make_third_party_src(
+        &missing_src,
+        "missing-entry",
+        "1.0.0",
+        "dist/index.js",
+        &[("dist/index.js", "export default {};\n")],
+    );
+    reg.install(&missing_src, &m).unwrap();
+    reg.enable("missing-entry", "1.0.0").unwrap();
+    std::fs::remove_file(tmp.path().join("plugins/missing-entry/1.0.0/dist/index.js")).unwrap();
+    let (_, rejected) = reg.loadable().unwrap();
+    let why = rejected
+        .iter()
+        .find(|v| v["pluginId"] == json!("missing-entry"))
+        .unwrap();
+    assert!(why["error"].as_str().unwrap().contains("SHA-256"), "先被哈希拦下：{why}");
+
+    // 入口超 4 MiB → 拒绝（安装期不限制字节数，加载期限制）
+    let big_src = tmp.path().join("big");
+    let big = "a".repeat((MAX_ENTRY_BYTES + 1) as usize);
+    let m = make_third_party_src(
+        &big_src,
+        "big-entry",
+        "1.0.0",
+        "dist/index.js",
+        &[("dist/index.js", &big)],
+    );
+    reg.install(&big_src, &m).unwrap();
+    reg.enable("big-entry", "1.0.0").unwrap();
+    let (_, rejected) = reg.loadable().unwrap();
+    let why = rejected.iter().find(|v| v["pluginId"] == json!("big-entry")).unwrap();
+    assert!(why["error"].as_str().unwrap().contains("too large"), "{why}");
+
+    // 入口不是 .js/.mjs → 拒绝
+    let ts_src = tmp.path().join("ts");
+    let m = make_third_party_src(
+        &ts_src,
+        "ts-entry",
+        "1.0.0",
+        "src/index.ts",
+        &[("src/index.ts", "export default {};\n")],
+    );
+    reg.install(&ts_src, &m).unwrap();
+    reg.enable("ts-entry", "1.0.0").unwrap();
+    let (_, rejected) = reg.loadable().unwrap();
+    let why = rejected.iter().find(|v| v["pluginId"] == json!("ts-entry")).unwrap();
+    assert!(why["error"].as_str().unwrap().contains(".js"), "{why}");
+}
+
+#[test]
+fn install_rejects_entry_outside_package_or_absent() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+
+    // ../ 越界
+    let escape_src = tmp.path().join("escape");
+    let m = make_third_party_src(
+        &escape_src,
+        "escape",
+        "1.0.0",
+        "../outside.js",
+        &[("index.js", "export default {};\n")],
+    );
+    let err = reg.install(&escape_src, &m).unwrap_err();
+    assert!(err.contains("escapes"), "{err}");
+    assert!(!tmp.path().join("plugins/escape").exists());
+
+    // 绝对路径
+    let abs_src = tmp.path().join("abs");
+    let m = make_third_party_src(
+        &abs_src,
+        "abs-entry",
+        "1.0.0",
+        "C:/Windows/System32/evil.js",
+        &[("index.js", "export default {};\n")],
+    );
+    let err = reg.install(&abs_src, &m).unwrap_err();
+    assert!(err.contains("relative") || err.contains("escapes"), "{err}");
+
+    // 入口不存在
+    let absent_src = tmp.path().join("absent");
+    let m = make_third_party_src(
+        &absent_src,
+        "absent",
+        "1.0.0",
+        "dist/none.js",
+        &[("dist/index.js", "export default {};\n")],
+    );
+    let err = reg.install(&absent_src, &m).unwrap_err();
+    assert!(err.contains("not found"), "{err}");
+
+    // manifest 未声明 entry
+    let no_entry_src = tmp.path().join("no-entry");
+    std::fs::create_dir_all(no_entry_src.join("dist")).unwrap();
+    std::fs::write(no_entry_src.join("dist/index.js"), "export default {};\n").unwrap();
+    let sha = content_sha256(&no_entry_src).unwrap();
+    let manifest = json!({
+        "kind": "plugin", "pluginId": "no-entry", "name": "n", "version": "1.0.0",
+        "author": "a", "devGuideVersion": "DEV-GUIDE-3.0",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0",
+        "maxKernelVersion": "3.x", "sha256": sha
+    });
+    std::fs::write(no_entry_src.join("manifest.json"), manifest.to_string()).unwrap();
+    let m = validate_manifest(&manifest, &sha).unwrap();
+    let err = reg.install(&no_entry_src, &m).unwrap_err();
+    assert!(err.contains("entry"), "{err}");
+
+    // resolve_entry 对合法入口返回包内路径
+    let ok = resolve_entry(&no_entry_src, "dist/index.js").unwrap();
+    assert!(ok.ends_with("dist/index.js") || ok.ends_with("dist\\index.js"), "{ok:?}");
+}
+
+#[test]
+fn install_rolls_back_directory_when_db_record_fails() {
+    // CR-07：DB 登记失败后目录必须回滚，且可立即重装。
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+
+    let src = tmp.path().join("rollback");
+    let m = make_third_party_src(
+        &src,
+        "rollback",
+        "1.0.0",
+        "dist/index.js",
+        &[("dist/index.js", "export default {};\n")],
+    );
+
+    // 用第二条连接预置同 (plugin_id, version) 记录，制造 UNIQUE 冲突。
+    let db_path = tmp.path().join("data").join("local.db");
+    let raw = rusqlite::Connection::open(&db_path).unwrap();
+    let blocker = uuid::Uuid::new_v4().to_string();
+    raw.execute(
+        "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
+         VALUES (?1, 'rollback', '1.0.0', 'x', 'DEV-GUIDE-3.0', 'installed', '2026-01-01T00:00:00Z')",
+        rusqlite::params![blocker],
+    )
+    .unwrap();
+
+    let err = reg.install(&src, &m).unwrap_err();
+    assert!(err.contains("record failed"), "{err}");
+    assert!(
+        !tmp.path().join("plugins/rollback/1.0.0").exists(),
+        "DB 失败后不得留下未登记目录"
+    );
+
+    // 清除冲突后可立即重装（证明没有残留目录阻塞）
+    raw.execute("DELETE FROM plugin_records WHERE id = ?1", rusqlite::params![blocker])
+        .unwrap();
+    reg.install(&src, &m).unwrap();
+    assert!(tmp.path().join("plugins/rollback/1.0.0/dist/index.js").exists());
+}
+
+#[test]
+fn builtin_upgrade_registers_new_version_without_reviving_disabled() {
+    // CR-11：按 (pluginId, version) 登记；启用中的旧版由新版接管，主动禁用不擅自恢复。
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+
+    let db_path = tmp.path().join("data").join("local.db");
+    let _ = PluginRegistry::open(tmp.path(), &config).unwrap();
+    {
+        let raw = rusqlite::Connection::open(&db_path).unwrap();
+        raw.execute("DELETE FROM plugin_records WHERE plugin_id = 'compare'", []).unwrap();
+        raw.execute(
+            "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
+             VALUES (?1, 'compare', '0.0.9', 'system', 'DEV-GUIDE-3.0', 'enabled', '2026-01-01T00:00:00Z')",
+            rusqlite::params![uuid::Uuid::new_v4().to_string()],
+        )
+        .unwrap();
+    }
+    let reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    let rows: Vec<Value> = reg
+        .list()
+        .unwrap()
+        .into_iter()
+        .filter(|r| r["pluginId"] == json!("compare"))
+        .collect();
+    assert_eq!(rows.len(), 2, "旧版保留、新版补登：{rows:?}");
+    let old = rows.iter().find(|r| r["version"] == json!("0.0.9")).unwrap();
+    let new = rows.iter().find(|r| r["version"] == json!("1.0.0")).unwrap();
+    assert_eq!(new["status"], json!("enabled"), "启用中的旧版由新版接管");
+    assert_eq!(old["status"], json!("disabled"));
+
+    // 用户主动禁用（无 enabled 记录）→ 新版本只登记为 installed
+    {
+        let raw = rusqlite::Connection::open(&db_path).unwrap();
+        raw.execute("DELETE FROM plugin_records WHERE plugin_id = 'compare'", []).unwrap();
+        raw.execute(
+            "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
+             VALUES (?1, 'compare', '0.0.9', 'system', 'DEV-GUIDE-3.0', 'disabled', '2026-01-01T00:00:00Z')",
+            rusqlite::params![uuid::Uuid::new_v4().to_string()],
+        )
+        .unwrap();
+    }
+    let reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    let row = reg
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|r| r["pluginId"] == json!("compare") && r["version"] == json!("1.0.0"))
+        .unwrap();
+    assert_eq!(row["status"], json!("installed"), "不擅自恢复用户禁用");
+}
+
+#[test]
+fn plugin_store_concurrent_writes_do_not_lose_keys_and_corruption_is_reported() {
+    // CR-12：每插件互斥 + 原子 rename；损坏 JSON 备份后报错，不静默当空。
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+    let state = KernelState::boot(tmp.path(), Box::new(WindowsPlatform)).unwrap();
+    let api = Arc::new(HostApi::new(state));
+
+    let mut handles = Vec::new();
+    for writer in 0..8 {
+        let api = api.clone();
+        handles.push(std::thread::spawn(move || {
+            for round in 0..10 {
+                let key = format!("k-{writer}-{round}");
+                api.data_store_set("kv-plugin", &key, &json!(round)).unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    for writer in 0..8 {
+        for round in 0..10 {
+            let key = format!("k-{writer}-{round}");
+            assert_eq!(
+                api.data_store_get("kv-plugin", &key).unwrap(),
+                Some(json!(round)),
+                "并发写在 {key} 上互相覆盖了"
+            );
+        }
+    }
+
+    let dir = tmp.path().join("plugin-data").join("kv-plugin");
+    let store = dir.join("store.json");
+    std::fs::write(&store, "{not valid json").unwrap();
+    let err = api.data_store_get("kv-plugin", "k-0-0").unwrap_err();
+    assert!(err.contains("corrupt"), "{err}");
+    let backed_up = std::fs::read_dir(&dir).unwrap().any(|e| {
+        e.ok()
+            .map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.contains("corrupt-")
+            })
+            .unwrap_or(false)
+    });
+    assert!(backed_up, "损坏文件必须先备份再报错");
+
+    // 原子写不遗留临时文件
+    let leftovers = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("store.json.tmp-"))
+        .count();
+    assert_eq!(leftovers, 0);
+}
+
+#[test]
+fn zip_resource_limits_are_enforced() {
+    // CR-08：条目数、单文件、压缩比、总解压量都要在写盘前拒绝。
+    fn zip_entries(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+        use std::io::Write;
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default();
+                // 默认 deflate：压缩比测试才有意义。
+            for (name, data) in files {
+                zw.start_file(name.as_str(), opts).unwrap();
+                zw.write_all(data).unwrap();
+            }
+            zw.finish().unwrap();
+        }
+        cursor.into_inner()
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+
+    // 1 万条以上
+    let many: Vec<(String, Vec<u8>)> = (0..10_001)
+        .map(|i| (format!("f{i}.txt"), Vec::new()))
+        .collect();
+    let err = install_package_zip(
+        &mut reg,
+        "limits-1.0.0.plugin.schedpkg",
+        &zip_entries(&many),
+        &tmp.path().join("cache/limits1"),
+    )
+    .unwrap_err();
+    assert!(err.contains("entries"), "{err}");
+
+    // 单文件超 16 MiB（先命中单文件上限）
+    let big = vec![0u8; (16 * 1024 * 1024 + 1) as usize];
+    let err = install_package_zip(
+        &mut reg,
+        "limits-1.0.0.plugin.schedpkg",
+        &zip_entries(&[("big.bin".into(), big)]),
+        &tmp.path().join("cache/limits2"),
+    )
+    .unwrap_err();
+    assert!(err.contains("too large"), "{err}");
+
+    // 压缩比过高（1 MiB 全零）
+    let zeros = vec![0u8; 1024 * 1024];
+    let err = install_package_zip(
+        &mut reg,
+        "limits-1.0.0.plugin.schedpkg",
+        &zip_entries(&[("zeros.bin".into(), zeros)]),
+        &tmp.path().join("cache/limits3"),
+    )
+    .unwrap_err();
+    assert!(err.contains("ratio"), "{err}");
+
+    // 总解压量超 64 MiB（5 × 13 MiB 不可压数据）
+    let mut seed = 0x1234_5678u64;
+    let mut chunk = vec![0u8; 13 * 1024 * 1024];
+    for b in chunk.iter_mut() {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *b = (seed >> 33) as u8;
+    }
+    let total: Vec<(String, Vec<u8>)> = (0..5).map(|i| (format!("rand{i}.bin"), chunk.clone())).collect();
+    let err = install_package_zip(
+        &mut reg,
+        "limits-1.0.0.plugin.schedpkg",
+        &zip_entries(&total),
+        &tmp.path().join("cache/limits4"),
+    )
+    .unwrap_err();
+    assert!(err.contains("uncompressed size"), "{err}");
 }
 
 #[test]

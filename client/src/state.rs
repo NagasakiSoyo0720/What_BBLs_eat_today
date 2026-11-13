@@ -16,6 +16,9 @@ use std::time::Duration;
 pub type AlgorithmFn = Arc<dyn Fn(&Value) -> Result<Value, String> + Send + Sync>;
 pub type SyncCallback = Box<dyn Fn(&[String]) + Send>;
 
+/// CR-15：单轮轮询内的续拉页数上限（500 条/页，足够消化常见的可见性过滤）。
+const MAX_CONTINUE_PAGES: usize = 20;
+
 pub struct KernelState {
     pub config: Config,
     pub data_dir: PathBuf,
@@ -27,6 +30,8 @@ pub struct KernelState {
     pub stop: AtomicBool,
     on_sync: Mutex<Vec<SyncCallback>>,
     last_reconcile_day: Mutex<String>,
+    /// CR-12：每插件 KV 互斥，避免并发读改写互相覆盖。
+    store_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl KernelState {
@@ -48,7 +53,17 @@ impl KernelState {
             stop: AtomicBool::new(false),
             on_sync: Mutex::new(Vec::new()),
             last_reconcile_day: Mutex::new(String::new()),
+            store_locks: Mutex::new(HashMap::new()),
         }))
+    }
+
+    /// CR-12：取某插件的 KV 互斥锁（同一插件串行，跨插件并行）。
+    pub fn store_lock(&self, plugin_id: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.store_locks.lock().unwrap();
+        locks
+            .entry(plugin_id.to_string())
+            .or_insert_with(|| Arc::new(Mutex::new(())))
+            .clone()
     }
 
     pub fn on_sync(&self, cb: SyncCallback) {
@@ -94,25 +109,40 @@ impl KernelState {
                     None
                 };
                 if let Some(cookie) = cookie {
-                    let outcome = state.engine.lock().unwrap().poll_once(&cookie);
-                    if let Ok(outcome) = outcome {
-                        if outcome.applied > 0 {
-                            state.notify_sync(&outcome.entities);
+                    // CR-15：hasMore=true 时立即续拉，不等下一个 tick；有上限防畸形服务器。
+                    let mut entities: Vec<String> = Vec::new();
+                    let mut pages = 0usize;
+                    let mut outcome = state.engine.lock().unwrap().poll_once(&cookie);
+                    loop {
+                        match outcome {
+                            Ok(o) => {
+                                if o.applied > 0 {
+                                    entities.extend(o.entities.clone());
+                                }
+                                if !o.has_more || pages >= MAX_CONTINUE_PAGES {
+                                    break;
+                                }
+                                pages += 1;
+                                outcome = state.engine.lock().unwrap().poll_once(&cookie);
+                            }
+                            Err(e) => {
+                                tracing::debug!(error = %e, "poll failed; will retry next tick");
+                                break;
+                            }
                         }
                     }
-                    // §5.6 每日首次启动对账（可选能力，已实现）
+                    if !entities.is_empty() {
+                        entities.sort();
+                        entities.dedup();
+                        state.notify_sync(&entities);
+                    }
+                    // §5.6 每日首次启动对账（可选能力，已实现）。
+                    // CR-14：只有拿到结果才记“今天已做”，失败留待下一轮重试。
                     let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
-                    let due = {
-                        let mut last = state.last_reconcile_day.lock().unwrap();
-                        if *last != today {
-                            *last = today.clone();
-                            true
-                        } else {
-                            false
-                        }
-                    };
+                    let due = *state.last_reconcile_day.lock().unwrap() != today;
                     if due {
                         if let Ok(report) = state.engine.lock().unwrap().reconcile(&cookie) {
+                            *state.last_reconcile_day.lock().unwrap() = today;
                             let bad: Vec<&str> = report
                                 .as_object()
                                 .map(|m| {

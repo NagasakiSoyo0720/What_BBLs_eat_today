@@ -45,8 +45,11 @@ impl HostApi {
 
     /// data.store(namespace)：插件私有 KV；namespace 必须等于 pluginId（§8.2）。
     /// 文件落在 {data_dir}/plugin-data/{pluginId}/store.json（§8.5）。
+    /// CR-12：每插件互斥 + 临时文件原子 rename；损坏 JSON 先备份再报错，不静默当空。
     pub fn data_store_set(&self, plugin_id: &str, key: &str, value: &Value) -> Result<(), String> {
         validate_plugin_id(plugin_id)?;
+        let lock = self.state.store_lock(plugin_id);
+        let _guard = lock.lock().unwrap();
         let dir = self
             .state
             .config
@@ -54,29 +57,25 @@ impl HostApi {
             .join(plugin_id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join("store.json");
-        let mut map: serde_json::Map<String, Value> = match std::fs::read_to_string(&path) {
-            Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
-            Err(_) => Default::default(),
-        };
+        let mut map = read_store(&path)?;
         map.insert(key.to_string(), value.clone());
-        std::fs::write(&path, Value::Object(map).to_string()).map_err(|e| e.to_string())
+        let tmp = dir.join(format!("store.json.tmp-{}", uuid::Uuid::new_v4()));
+        write_atomic(&tmp, &path, Value::Object(map).to_string().as_bytes())?;
+        Ok(())
     }
 
     pub fn data_store_get(&self, plugin_id: &str, key: &str) -> Result<Option<Value>, String> {
         validate_plugin_id(plugin_id)?;
+        let lock = self.state.store_lock(plugin_id);
+        let _guard = lock.lock().unwrap();
         let path = self
             .state
             .config
             .resolve(&self.state.data_dir, "pluginData")?
             .join(plugin_id)
             .join("store.json");
-        match std::fs::read_to_string(&path) {
-            Ok(s) => {
-                let map: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
-                Ok(map.get(key).cloned())
-            }
-            Err(_) => Ok(None),
-        }
+        let map = read_store(&path)?;
+        Ok(map.get(key).cloned())
     }
 
     /// sync.status()：连接状态与数据截止时间（§5.3 界面显示）。
@@ -149,6 +148,41 @@ pub fn validate_plugin_id(id: &str) -> Result<(), String> {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     {
         return Err(format!("invalid pluginId slug: {id}"));
+    }
+    Ok(())
+}
+
+/// 读插件 KV；文件不存在视为空表，JSON 损坏则备份后报错（CR-12）。
+fn read_store(path: &std::path::Path) -> Result<serde_json::Map<String, Value>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v.as_object().cloned())
+            .ok_or_else(|| {
+                backup_corrupt(path);
+                format!("plugin store corrupt: {} (backed up)", path.display())
+            }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(format!("read plugin store {}: {e}", path.display())),
+    }
+}
+
+fn backup_corrupt(path: &std::path::Path) {
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S");
+    let backup = path.with_extension(format!("corrupt-{stamp}"));
+    let _ = std::fs::rename(path, backup);
+}
+
+/// 临时文件写完并 sync 后原子 rename（Windows 上 MoveFileEx 覆盖同名文件）。
+fn write_atomic(tmp: &std::path::Path, dest: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(tmp).map_err(|e| format!("create {}: {e}", tmp.display()))?;
+    file.write_all(bytes).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    file.sync_all().map_err(|e| format!("sync {}: {e}", tmp.display()))?;
+    drop(file);
+    if let Err(e) = std::fs::rename(tmp, dest) {
+        let _ = std::fs::remove_file(tmp);
+        return Err(format!("commit plugin store {}: {e}", dest.display()));
     }
     Ok(())
 }

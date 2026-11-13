@@ -13,6 +13,20 @@ const routes: Route[] = [];
 let currentRoot: HTMLElement | null = null;
 let notFound: RouteHandler = (_root, _p) => {};
 
+/** CR-09：路由异步失败时的统一错误渲染（由壳注入四态组件）。 */
+export type RouteErrorHandler = (root: HTMLElement, error: unknown, retry: () => void) => void;
+let onRouteError: RouteErrorHandler = (root, error) => {
+  root.replaceChildren();
+  const p = document.createElement("p");
+  p.setAttribute("role", "alert");
+  p.textContent = `页面加载失败：${error instanceof Error ? error.message : String(error)}`;
+  root.appendChild(p);
+};
+
+export function setRouteErrorHandler(handler: RouteErrorHandler): void {
+  onRouteError = handler;
+}
+
 const PLUGIN_ROUTE = /^\/plugins\/([a-z0-9-]+)(\/.*)?$/;
 const SLUG = /^[a-z0-9-]+$/;
 
@@ -57,15 +71,27 @@ function match(path: string): { handler: RouteHandler; params: RouteParams } | n
 
 export function startRouter(root: HTMLElement): void {
   currentRoot = root;
-  const render = () => {
-    const path = currentPath();
+  let renderToken = 0;
+  const render = (path: string) => {
+    const token = ++renderToken;
+    // 每次渲染用独立容器：迟到的旧 handler 只能写进已脱离文档的节点。
+    const view = document.createElement("div");
+    view.className = "route-view";
+    root.replaceChildren(view);
     const m = match(path);
-    root.replaceChildren();
-    if (m) void m.handler(root, m.params);
-    else void notFound(root, {});
+    const retry = () => {
+      if (renderToken === token) render(path);
+    };
+    Promise.resolve()
+      .then(() => (m ? m.handler(view, m.params) : notFound(view, {})))
+      .catch((error) => {
+        if (renderToken !== token) return;
+        view.replaceChildren();
+        onRouteError(view, error, retry);
+      });
   };
-  window.addEventListener("hashchange", render);
-  render();
+  window.addEventListener("hashchange", () => render(currentPath()));
+  render(currentPath());
 }
 
 export function pluginIdOf(path: string): string | null {

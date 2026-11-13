@@ -23,6 +23,25 @@ export interface WriteResult {
   body: unknown;
 }
 
+/** CR-01：Rust 侧校验通过的第三方插件入口。 */
+export interface LoadablePlugin {
+  pluginId: string;
+  version: string;
+  entry: string;
+  code: string;
+}
+
+export interface RejectedPlugin {
+  pluginId: string;
+  version: string;
+  error: string;
+}
+
+export interface PluginLoadables {
+  loadable: LoadablePlugin[];
+  rejected: RejectedPlugin[];
+}
+
 type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
 interface TauriGlobal {
@@ -140,6 +159,12 @@ export const host = {
   async pluginList(): Promise<unknown[]> {
     if (!inTauri()) return [];
     return (await invoke("plugin_list")) as unknown[];
+  },
+
+  /** CR-01：取启用中的第三方插件代码与被拒清单（浏览器开发模式无插件）。 */
+  async pluginLoadables(): Promise<PluginLoadables> {
+    if (!inTauri()) return { loadable: [], rejected: [] };
+    return (await invoke("plugin_loadables")) as PluginLoadables;
   },
 
   async configGet(): Promise<{ serverUrl: string; certFingerprint: string; dataDir: string }> {

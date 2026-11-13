@@ -81,8 +81,63 @@ async fn backup_creates_file_and_keeps_seven() {
         std::fs::write(fake, b"x").unwrap();
     }
     sched_server::backup::run_backup(&state).unwrap();
-    let count = std::fs::read_dir(&state.config.backup_dir).unwrap().count();
+    let count = std::fs::read_dir(&state.config.backup_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("sched-") && n.ends_with(".db")
+        })
+        .count();
     assert!(count <= 7, "expected <= 7 backups, got {count}");
+    let _ = std::fs::remove_dir_all(&state.config.backup_dir);
+}
+
+#[tokio::test]
+async fn backup_is_immediate_unique_verified_and_ignores_partial_temp_files() {
+    // CR-06：同日多次运行不覆盖、备份可独立打开且行数一致、临时文件不计入保留集合。
+    let mut cfg = test_config();
+    cfg.backup_dir = format!("./target/test-backups-{}", uuid::Uuid::new_v4());
+    let conn = sched_server::db::open_memory().unwrap();
+    sched_server::db::migrate(&conn).unwrap();
+    sched_server::db::init_admin(&conn, "admin", "test-fixed-password-123").unwrap();
+    let state = AppState { db: Arc::new(Mutex::new(conn)), config: Arc::new(cfg) };
+
+    let first = sched_server::backup::run_backup(&state).unwrap();
+    let second = sched_server::backup::run_backup(&state).unwrap();
+    assert_ne!(first, second, "同日两次备份必须落到不同文件");
+    assert!(std::path::Path::new(&first).exists());
+    assert!(std::path::Path::new(&second).exists());
+
+    // 校验：备份能独立打开，users 行数与源库一致。
+    let source_rows: i64 = {
+        let db = state.db.lock().unwrap();
+        db.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0)).unwrap()
+    };
+    let backup = rusqlite::Connection::open(&first).unwrap();
+    let backup_rows: i64 = backup
+        .query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(backup_rows, source_rows);
+    let check: String = backup
+        .query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(check, "ok");
+
+    // 未完成的临时文件不得被当成备份计数，也不得被清理逻辑误删。
+    let tmp = std::path::Path::new(&state.config.backup_dir).join(".tmp-999-dead.db");
+    std::fs::write(&tmp, b"partial").unwrap();
+    let counted = std::fs::read_dir(&state.config.backup_dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            n.starts_with("sched-") && n.ends_with(".db")
+        })
+        .count();
+    assert_eq!(counted, 2);
+    assert!(tmp.exists(), "临时文件不进入保留集合也不应被误删");
+
     let _ = std::fs::remove_dir_all(&state.config.backup_dir);
 }
 

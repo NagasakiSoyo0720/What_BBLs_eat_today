@@ -163,26 +163,44 @@ impl SyncEngine {
     pub fn poll_once(&mut self, cookie: &str) -> Result<SyncOutcome, String> {
         self.assert_schema_allowed()?;
         let since = self.mirror.cursor()?;
+        let (changes, server_cursor, has_more) = self.fetch_page(since, cookie, "sync")?;
+        let mut outcome = self.apply_page(&changes, server_cursor)?;
+        outcome.has_more = has_more;
+        Ok(outcome)
+    }
+
+    /// 拉一页并校验响应形状；不碰镜像（`full_resync` 靠它先验证首屏再清库）。
+    fn fetch_page(
+        &mut self,
+        since: i64,
+        cookie: &str,
+        phase: &str,
+    ) -> Result<(Vec<Value>, i64, bool), String> {
         let path = format!(
             "/api/v1/sync?since={since}&limit={POLL_LIMIT}&includeDrafts=1"
         );
-        let body = self.get_json(&path, Some(cookie), "sync")?;
+        let body = self.get_json(&path, Some(cookie), phase)?;
 
         // §5.3 无变更时响应只含 cursor 与 hasMore:false，changes 键缺席即为空批。
         let changes = match body.get("changes") {
             None | Some(Value::Null) => Vec::new(),
             Some(Value::Array(arr)) => arr.clone(),
-            Some(other) => return Err(format!("sync: \"changes\" must be an array, got {other}")),
+            Some(other) => return Err(format!("{phase}: \"changes\" must be an array, got {other}")),
         };
-        let server_cursor = response_int(&body, "cursor", "sync")?;
+        let server_cursor = response_int(&body, "cursor", phase)?;
         let has_more = body
             .get("hasMore")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        Ok((changes, server_cursor, has_more))
+    }
 
+    /// 应用一页并持久化游标/元数据；失败上抛且游标不动。
+    fn apply_page(&mut self, changes: &[Value], server_cursor: i64) -> Result<SyncOutcome, String> {
+        let since = self.mirror.cursor()?;
         // 先整批应用（Mirror 保证单事务原子、幂等），失败即上抛且不碰游标。
         self.mirror
-            .apply_changes(&changes)
+            .apply_changes(changes)
             .map_err(|e| format!("sync: apply failed, cursor stays at {since}: {e}"))?;
         // 应用成功才持久化游标（Mirror 内部保证只前进不回退）。
         self.mirror.set_cursor(server_cursor)?;
@@ -202,7 +220,7 @@ impl SyncEngine {
         Ok(SyncOutcome {
             applied: changes.len(),
             cursor: self.mirror.cursor()?,
-            has_more,
+            has_more: false,
             entities,
         })
     }
@@ -210,36 +228,53 @@ impl SyncEngine {
     /// §5.6 "重新同步"：丢弃本地镜像、游标归零、自 `since=0` 全量重拉至
     /// `hasMore == false`。返回累计应用条数与最终游标。
     ///
-    /// 中途某批失败即上抛：游标停在最后成功位置，重跑 `full_resync` 或 `poll_once`
-    /// 都会从该处继续（§5.7 幂等重放，无副作用）。
+    /// CR-04：先完成认证与首屏拉取，成功后才 `reset()`；401/断网/5xx/首屏畸形
+    /// 一律保持旧镜像、游标与可读性。中途某批失败时游标停在最后成功位置，
+    /// 重跑 `full_resync` 或 `poll_once` 都会从该处继续（§5.7 幂等重放）。
     pub fn full_resync(&mut self, cookie: &str) -> Result<SyncOutcome, String> {
         self.assert_schema_allowed()?;
+        let (first_changes, first_cursor, first_more) =
+            self.fetch_page(0, cookie, "full_resync")?;
+
         self.mirror.reset()?;
         let mut applied_total = 0usize;
-        let mut prev_cursor = 0i64;
         let mut all_entities: Vec<String> = Vec::new();
-        for _ in 0..MAX_RESYNC_ROUNDS {
-            let outcome = self.poll_once(cookie)?;
-            applied_total += outcome.applied;
-            all_entities.extend(outcome.entities.iter().cloned());
-            // 前进条件：还有后续批次，且游标确实在推进（全被可见性过滤掉时
-            // applied 为 0 但游标仍会前进，需继续翻页）。
-            let stalled = !outcome.has_more || (outcome.applied == 0 && outcome.cursor <= prev_cursor);
-            prev_cursor = outcome.cursor;
-            if stalled {
-                all_entities.sort();
-                all_entities.dedup();
-                return Ok(SyncOutcome {
-                    applied: applied_total,
-                    cursor: outcome.cursor,
-                    has_more: outcome.has_more,
-                    entities: all_entities,
-                });
+        let first = self.apply_page(&first_changes, first_cursor)?;
+        applied_total += first.applied;
+        all_entities.extend(first.entities.iter().cloned());
+        let mut cursor = first.cursor;
+        let mut has_more = first_more;
+        let mut rounds = 1usize;
+
+        while has_more {
+            if rounds >= MAX_RESYNC_ROUNDS {
+                return Err(format!(
+                    "full_resync: exceeded {MAX_RESYNC_ROUNDS} pages without hasMore=false (cursor={cursor})"
+                ));
             }
+            let (changes, next_cursor, next_more) =
+                self.fetch_page(cursor, cookie, "full_resync")?;
+            if changes.is_empty() && next_cursor <= cursor {
+                return Err(format!(
+                    "full_resync: server reported hasMore at cursor {cursor} without progress"
+                ));
+            }
+            let page = self.apply_page(&changes, next_cursor)?;
+            applied_total += page.applied;
+            all_entities.extend(page.entities.iter().cloned());
+            cursor = page.cursor;
+            has_more = next_more;
+            rounds += 1;
         }
-        Err(format!(
-            "full_resync: exceeded {MAX_RESYNC_ROUNDS} pages without hasMore=false (cursor={prev_cursor})"
-        ))
+
+        all_entities.sort();
+        all_entities.dedup();
+        Ok(SyncOutcome {
+            applied: applied_total,
+            cursor,
+            has_more: false,
+            entities: all_entities,
+        })
     }
 
     /// §5.6 每日首次启动的一致性校验：`GET /api/v1/sync/stats` 与本地行数对账。

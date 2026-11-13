@@ -30,6 +30,8 @@ pub use sched_core::types::SYNC_WHITELIST;
 const DEFAULT_LIMIT: i64 = 500;
 const MAX_LIMIT: i64 = 500;
 const MIN_LIMIT: i64 = 1;
+/// CR-10：单次请求最多扫描的原始页数（防止全是不可见变更时无限扫描）。
+const MAX_SCAN_ROUNDS: usize = 50;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -202,73 +204,114 @@ async fn sync(
     );
 
     let conn = state.db.lock().map_err(|_| ApiError::internal())?;
-    // 多读一条判 hasMore（§5.3）
-    let rows = db::rows_to_json(
-        &conn,
-        "SELECT seq, entity, entity_id, op, payload, created_at, actor_id FROM change_log \
-         WHERE seq > ?1 ORDER BY seq LIMIT ?2",
-        rusqlite::params![since, limit + 1],
-    )
-    .map_err(internal)?;
+    // CR-10：可见性过滤发生在截断之后，一页原始行可能全是别人看不到的变更。
+    // 因而按原始行持续扫描，直到凑满 limit 或日志耗尽；游标只推进到本页最后
+    // 一条真正返回的变更，避免把未返回的可见变更跳过。
+    let mut cursor = since;
+    let mut changes: Vec<Value> = Vec::new();
+    let mut cache: HashMap<(String, String), CachedVisibility> = HashMap::new();
+    let mut has_more = false;
+    let mut last_included: Option<i64> = None;
+    let mut scan_rounds = 0usize;
 
-    let truncated = rows.len() as i64 > limit;
-    let batch = if truncated { &rows[..limit as usize] } else { &rows[..] };
+    loop {
+        let remaining = limit - changes.len() as i64;
+        if remaining <= 0 {
+            // 已凑满一页：用索引探测是否真的还有后续行，避免多发一次空请求。
+            let more: Option<i64> = conn
+                .query_row(
+                    "SELECT 1 FROM change_log WHERE seq > ?1 LIMIT 1",
+                    rusqlite::params![cursor],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(internal)?;
+            has_more = more.is_some();
+            break;
+        }
+        let rows = db::rows_to_json(
+            &conn,
+            "SELECT seq, entity, entity_id, op, payload, created_at, actor_id FROM change_log \
+             WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            rusqlite::params![cursor, remaining + 1],
+        )
+        .map_err(internal)?;
 
-    let cursor = match batch.last().and_then(|r| r["seq"].as_i64()) {
-        Some(seq) => seq,
-        None => {
+        if rows.is_empty() {
             // 本批无记录（since 已达日志末尾）：游标不回退
             let max: Option<i64> = conn
                 .query_row("SELECT MAX(seq) FROM change_log", [], |r| r.get::<_, Option<i64>>(0))
                 .optional()
                 .map_err(internal)?
                 .flatten();
-            max.unwrap_or(since).max(since)
-        }
-    };
-
-    let mut changes: Vec<Value> = Vec::new();
-    let mut cache: HashMap<(String, String), CachedVisibility> = HashMap::new();
-    for row in batch {
-        let entity = row["entity"].as_str().unwrap_or_default().to_string();
-        if !SYNC_WHITELIST.contains(&entity.as_str()) {
-            continue; // 白名单外实体忽略（§5.1）
-        }
-        let entity_id = row["entity_id"].as_str().unwrap_or_default().to_string();
-        let actor = row["actor_id"].as_str().map(str::to_string);
-        let mut payload = row["payload"].clone();
-        if entity == "users" {
-            // 写入端已排除，此处纵深防御再剥一次（§5.1）
-            if let Some(obj) = payload.as_object_mut() {
-                obj.remove("password_hash");
-            }
+            cursor = max.unwrap_or(cursor).max(cursor);
+            break;
         }
 
-        let key = (entity.clone(), entity_id.clone());
-        let vis = match cache.get(&key) {
-            Some(c) => c.clone(),
-            None => {
-                let v = classify(&conn, &entity, &entity_id, &payload, actor.as_deref()).map_err(internal)?;
-                let c = cacheable(&v);
-                cache.insert(key, c.clone());
-                c
+        let page_len = rows.len() as i64;
+        let mut page_full = false;
+        for row in &rows {
+            let seq = row["seq"].as_i64().unwrap_or(cursor);
+            cursor = seq;
+            let entity = row["entity"].as_str().unwrap_or_default().to_string();
+            if !SYNC_WHITELIST.contains(&entity.as_str()) {
+                continue; // 白名单外实体忽略（§5.1）
             }
-        };
-        let visible = match vis {
-            None => true,
-            Some(owner) => include_drafts && owner == user.id,
-        };
-        if !visible {
-            continue;
+            let entity_id = row["entity_id"].as_str().unwrap_or_default().to_string();
+            let actor = row["actor_id"].as_str().map(str::to_string);
+            let mut payload = row["payload"].clone();
+            if entity == "users" {
+                // 写入端已排除，此处纵深防御再剥一次（§5.1）
+                if let Some(obj) = payload.as_object_mut() {
+                    obj.remove("password_hash");
+                }
+            }
+
+            let key = (entity.clone(), entity_id.clone());
+            let vis = match cache.get(&key) {
+                Some(c) => c.clone(),
+                None => {
+                    let v = classify(&conn, &entity, &entity_id, &payload, actor.as_deref()).map_err(internal)?;
+                    let c = cacheable(&v);
+                    cache.insert(key, c.clone());
+                    c
+                }
+            };
+            let visible = match vis {
+                None => true,
+                Some(owner) => include_drafts && owner == user.id,
+            };
+            if !visible {
+                continue;
+            }
+            if changes.len() as i64 >= limit {
+                page_full = true;
+                break;
+            }
+            changes.push(json!({
+                "seq": row["seq"],
+                "entity": entity,
+                "entityId": entity_id,
+                "op": row["op"],
+                "payload": payload,
+                "createdAt": row["created_at"],
+            }));
+            last_included = Some(seq);
         }
-        changes.push(json!({
-            "seq": row["seq"],
-            "entity": entity,
-            "entityId": entity_id,
-            "op": row["op"],
-            "payload": payload,
-            "createdAt": row["created_at"],
-        }));
+
+        if page_full {
+            has_more = true;
+            cursor = last_included.unwrap_or(since);
+            break;
+        }
+        if page_len <= remaining {
+            break; // 日志耗尽
+        }
+        scan_rounds += 1;
+        if scan_rounds >= MAX_SCAN_ROUNDS {
+            has_more = true;
+            break;
+        }
     }
 
     // §5.3 流量预算：无变更时响应只含 cursor 与 hasMore
@@ -277,7 +320,7 @@ async fn sync(
         body.insert("changes".into(), Value::Array(changes));
     }
     body.insert("cursor".into(), json!(cursor));
-    body.insert("hasMore".into(), json!(truncated));
+    body.insert("hasMore".into(), json!(has_more));
     Ok(Json(Value::Object(body)))
 }
 

@@ -966,6 +966,87 @@ async fn full_resync_repairs_tampered_and_missing_rows() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_resync_keeps_cache_when_first_page_fails() {
+    // CR-04：先验证认证与首屏成功，再清空正式库；失败时旧镜像/游标/可读性全部保持。
+    let seed = |engine: &mut SyncEngine| {
+        engine
+            .mirror_mut()
+            .apply_changes(&[fake_change(
+                1,
+                "time_slots",
+                "keep-me",
+                "upsert",
+                json!({"id": "keep-me", "schema_version": 1}),
+            )])
+            .unwrap();
+        engine.mirror_mut().set_cursor(1).unwrap();
+    };
+    let assert_intact = |engine: &SyncEngine| {
+        assert_eq!(engine.mirror().cursor().unwrap(), 1, "游标不得归零");
+        assert_eq!(engine.mirror().row_count("time_slots").unwrap(), 1);
+        let rows = engine.mirror().query("time_slots").unwrap();
+        assert_eq!(rows[0]["id"], json!("keep-me"), "断网仍可读缓存");
+    };
+
+    // 401：会话失效
+    let unauthorized = spawn_stub(vec![
+        ("/api/v1/hello", 200, HELLO_OK),
+        ("/api/v1/sync", 401, r#"{"code":"AUTH_REQUIRED"}"#),
+    ]);
+    let mut engine = SyncEngine::new(
+        Mirror::open_memory().unwrap(),
+        &unauthorized.base_url,
+        &unauthorized.fingerprint,
+    );
+    engine.handshake().unwrap();
+    seed(&mut engine);
+    let err = engine.full_resync("expired").unwrap_err();
+    assert!(err.contains("401"), "{err}");
+    assert_eq!(engine.status(), ConnectionStatus::Disconnected);
+    assert_intact(&engine);
+
+    // 500：服务端错误
+    let failing = spawn_stub(vec![
+        ("/api/v1/hello", 200, HELLO_OK),
+        ("/api/v1/sync", 500, r#"{"code":"INTERNAL"}"#),
+    ]);
+    let mut engine = SyncEngine::new(
+        Mirror::open_memory().unwrap(),
+        &failing.base_url,
+        &failing.fingerprint,
+    );
+    engine.handshake().unwrap();
+    seed(&mut engine);
+    assert!(engine.full_resync("token").is_err());
+    assert_intact(&engine);
+
+    // 首屏畸形：changes 不是数组
+    let malformed = spawn_stub(vec![
+        ("/api/v1/hello", 200, HELLO_OK),
+        ("/api/v1/sync", 200, r#"{"changes":{},"cursor":2,"hasMore":false}"#),
+    ]);
+    let mut engine = SyncEngine::new(
+        Mirror::open_memory().unwrap(),
+        &malformed.base_url,
+        &malformed.fingerprint,
+    );
+    engine.handshake().unwrap();
+    seed(&mut engine);
+    assert!(engine.full_resync("token").is_err());
+    assert_intact(&engine);
+
+    // 断网：握手都失败，full_resync 更不得先清库
+    let mut offline = SyncEngine::new(
+        Mirror::open_memory().unwrap(),
+        &dead_url(),
+        &unauthorized.fingerprint,
+    );
+    seed(&mut offline);
+    assert!(offline.full_resync("token").is_err());
+    assert_intact(&offline);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn crash_replay_after_partial_batch_is_side_effect_free() {
     // §5.7：同步中途崩溃时游标未前进 → 重启后从旧游标重放，幂等应用不留重复行。
     let ds = seed_dataset("2026春").await;

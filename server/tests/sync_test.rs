@@ -640,6 +640,74 @@ async fn stats_requires_authentication() {
 }
 
 #[tokio::test]
+async fn invisible_changes_do_not_starve_a_page() {
+    // CR-10：先截断后过滤会让一页全是他人草稿；服务端应继续扫描直到凑满可见变更。
+    let (app, state) = test_app();
+    let owner = seed_user(&state, "陆同学", "user");
+    let viewer = seed_user(&state, "苏同学", "user");
+    let s = seed_schedule(&state, &owner, "draft", "2026春草稿");
+    let viewer_tok = seed_session(&state, &viewer);
+
+    // seq N：他人草稿（对 viewer 不可见）；seq N+1：公开配置。
+    let draft_seq = log_change(
+        &state,
+        "schedules",
+        &s.schedule_id,
+        "upsert",
+        &row_payload(&state, "schedules", &s.schedule_id),
+        Some(&owner),
+    );
+    let visible_seq = log_change(
+        &state,
+        "time_configs",
+        "public-config",
+        "upsert",
+        &json!({"id": "public-config", "name": "公开作息", "schema_version": 1}),
+        None,
+    );
+
+    let (_, body) = call(
+        &app,
+        "GET",
+        &format!(
+            "/api/v1/sync?since={}&limit=1&includeDrafts=1",
+            draft_seq - 1
+        ),
+        Some(&viewer_tok),
+        None,
+    )
+    .await;
+    let changes = changes_of(&body);
+    assert_eq!(changes.len(), 1, "must fill the page with the visible change: {body}");
+    assert_eq!(changes[0]["seq"], json!(visible_seq));
+    assert_eq!(body["cursor"], json!(visible_seq), "cursor advances past invisible rows");
+    assert_eq!(body["hasMore"], json!(false), "no further rows exist: {body}");
+
+    // 再记一条草稿变更，用来验证"整页都不可见"时游标仍越过这些行。
+    let second_draft_seq = log_change(
+        &state,
+        "schedules",
+        &s.schedule_id,
+        "upsert",
+        &row_payload(&state, "schedules", &s.schedule_id),
+        Some(&owner),
+    );
+
+    // 没有可见变更时仍不泄漏，且游标越过全部被过滤的行。
+    let (_, body) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/sync?since={}&limit=1", visible_seq),
+        Some(&viewer_tok),
+        None,
+    )
+    .await;
+    assert_eq!(keys_of(&body), vec!["cursor".to_string(), "hasMore".to_string()]);
+    assert_eq!(body["cursor"], json!(second_draft_seq));
+    assert_eq!(body["hasMore"], json!(false));
+}
+
+#[tokio::test]
 async fn sync_and_hello_responses_are_gzipped_when_accepted() {
     let (app, state) = test_app();
     let f = seed_full(&state);

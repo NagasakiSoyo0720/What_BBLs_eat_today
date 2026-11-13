@@ -71,6 +71,14 @@ fn plugin_list(state: State<AppState>) -> Result<Vec<Value>, String> {
     reg.list()
 }
 
+/// CR-01：返回启用中第三方插件的可执行代码；被拒项单独列出供界面提示。
+#[tauri::command]
+fn plugin_loadables(state: State<AppState>) -> Result<Value, String> {
+    let reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    let (loadable, rejected) = reg.loadable()?;
+    Ok(json!({ "loadable": loadable, "rejected": rejected }))
+}
+
 #[tauri::command]
 fn data_get(state: State<AppState>, path: String) -> Result<Value, String> {
     let resp = state.0.session.lock().unwrap().get(&path)?;
@@ -204,6 +212,7 @@ fn main() {
             platform_capabilities,
             algorithms_invoke,
             plugin_list,
+            plugin_loadables,
             config_get,
             config_set,
             data_dir_migrate,

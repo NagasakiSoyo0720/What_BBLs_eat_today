@@ -2,10 +2,11 @@
 // 插件经 registerPlugin 自注册（内置与第三方同权，§6）；壳内无业务规则。
 import styles from "./styles.css";
 import { host } from "./host";
-import { registerRoute, startRouter, navigate, setNotFound, currentPath } from "./router";
+import { registerRoute, startRouter, navigate, setNotFound, setRouteErrorHandler, currentPath } from "./router";
 import { createPluginSurface } from "./shadow";
 import * as states from "./ui/states";
 import { pluginModules, pluginNav, registerNav, registerAlgorithm, type NavItem, type PluginContext } from "./registry";
+import { loadDynamicPlugins, type DynamicLoadFailure } from "./plugin_dynamic";
 // 内置插件自注册（§6 同权同流程）；side-effect import
 import "../../plugins/builtin/onboarding-admin/src/index";
 import "../../plugins/builtin/schedule-view/src/index";
@@ -19,6 +20,37 @@ function el(tag: string, cls = "", text = ""): HTMLElement {
   if (cls) n.className = cls;
   if (text) n.textContent = text;
   return n;
+}
+
+/** CR-01：已启用但加载失败的第三方插件（首页 role="alert" 暴露）。 */
+const dynamicLoadFailures: DynamicLoadFailure[] = [];
+
+function makePluginContext(pluginId: string): PluginContext {
+  return {
+    host,
+    registerRoute,
+    registerNav,
+    createSurface: (h) => createPluginSurface(h, pluginId),
+    states,
+    navigate,
+  };
+}
+
+function failureReason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function renderLoadFailures(root: HTMLElement): void {
+  if (dynamicLoadFailures.length === 0) return;
+  const box = el("div", "plugin-load-failures");
+  box.setAttribute("role", "alert");
+  box.append(el("p", "", "已启用但加载失败："));
+  const list = document.createElement("ul");
+  for (const failure of dynamicLoadFailures) {
+    list.append(el("li", "", `${failure.pluginId}：${failure.reason}`));
+  }
+  box.append(list);
+  root.append(box);
 }
 
 function navLink(item: NavItem): HTMLElement {
@@ -82,6 +114,7 @@ function registerCoreRoutes(): void {
     const user = await host.sessionCurrent();
     root.replaceChildren();
     root.appendChild(el("h1", "", "课表比对"));
+    renderLoadFailures(root);
     // 四态组件会清空传入容器：用独立 slot，避免把标题与状态行一并清掉。
     const slot = el("div", "home-slot");
     root.appendChild(slot);
@@ -179,15 +212,7 @@ async function boot(): Promise<void> {
   app.appendChild(shell);
 
   for (const m of pluginModules) {
-    const ctx: PluginContext = {
-      host,
-      registerRoute,
-      registerNav,
-      createSurface: (h) => createPluginSurface(h, m.pluginId),
-      states,
-      navigate,
-    };
-    await m.register(ctx);
+    await m.register(makePluginContext(m.pluginId));
   }
 
   // compare:v1 前端算法提供器接入 host 分发（ADR-MAIN-37）
@@ -195,7 +220,28 @@ async function boot(): Promise<void> {
     registerAlgorithm(name, fn);
   }
 
+  // CR-01：内置插件注册后加载已启用的第三方插件；失败只记录，不阻断启动。
+  try {
+    const response = await host.pluginLoadables();
+    dynamicLoadFailures.push(...(await loadDynamicPlugins(response, makePluginContext)));
+  } catch (error) {
+    dynamicLoadFailures.push({ pluginId: "插件加载接口", reason: failureReason(error) });
+  }
+
   registerCoreRoutes();
+  setRouteErrorHandler((root, error, retry) => {
+    states.renderError(root, {
+      what: "页面加载失败",
+      why: failureReason(error),
+      action: "重试",
+      onAction: retry,
+    });
+    const back = document.createElement("button");
+    back.className = "secondary";
+    back.textContent = "返回首页";
+    back.addEventListener("click", () => navigate("/home"));
+    root.append(back);
+  });
   setNotFound((root) =>
     states.renderError(root, {
       what: "页面不存在",

@@ -6,7 +6,9 @@ import type { PluginContext } from "../../../../../frontend/src/registry";
 import { messagesPath, messagePath, messageRepliesPath, reflectionPath } from "../core/api";
 import { classifyThrownError, classifyWriteResult, type WriteFailure } from "../core/errors";
 import {
+  buildDiscussionRoute,
   isCompleteRoute,
+  isIsoDate,
   parseDiscussionRoute,
   type DiscussionRoute,
 } from "../core/route";
@@ -138,6 +140,8 @@ class DiscussionPage {
   private notice: WriteFailure | null = null;
   private offset = 0;
   private reflectionEditor: { mode: "create" | "edit"; draft: string } | null = null;
+  /** retarget（§6.5 重新关联）：目标日期选择器；空表示未打开。 */
+  private retarget: { date: string; hint: string } | null = null;
   private rootDraft = "";
   private replyTargetId: string | null = null;
   private replyDraft = "";
@@ -423,19 +427,130 @@ class DiscussionPage {
     }
     if (vm.permissions.reflection.retarget) {
       const retarget = button("重新关联", () => {
-        this.notice = {
-          kind: "server",
-          status: 0,
-          what: "重新关联入口尚未接入界面",
-          why: "服务器已支持把感想移动到另一个课程实例，但本版本还没有目标选择界面，感想不会被自动转移。",
-          action: "暂请在课表视图中修正课表后重试；后续版本提供重新关联入口",
-        };
+        this.retarget = { date: "", hint: "" };
         this.render();
       }, true);
       const hint = el("p", "hint", "来源状态只由服务器判定；客户端不会自动转移感想或留言。");
       box.append(retarget, hint);
+      if (this.retarget) box.append(this.retargetForm(vm));
     }
     return box;
+  }
+
+  /** 重新关联（§6.5）：选择目标日期后把唯一感想移动到该课程实例。 */
+  private retargetForm(vm: DiscussionView): HTMLElement {
+    const editor = this.retarget as { date: string; hint: string };
+    const form = el("div", "composer");
+    form.append(el("h3", "", "重新关联感想"));
+    form.append(
+      el(
+        "p",
+        "hint",
+        "目标日期必须是该课程成立的发生实例；目标日期已有未删除感想时服务器会拒绝（400），不会自动合并。",
+      ),
+    );
+    const input = el("input");
+    input.type = "date";
+    input.value = editor.date;
+    input.setAttribute("data-focus", "retarget");
+    input.setAttribute("aria-label", "目标日期");
+    input.addEventListener("input", () => {
+      editor.date = input.value;
+    });
+    const hint = el("p", "hint", editor.hint);
+    const actions = el("div", "form-actions");
+    const submit = button("移动到该日期", () => {
+      const target = input.value.trim();
+      if (!isIsoDate(target)) {
+        editor.hint = "请选择完整日期（YYYY-MM-DD）";
+        hint.textContent = editor.hint;
+        return;
+      }
+      if (target === vm.instance.entryDate) {
+        editor.hint = "目标日期与当前日期相同，无需重新关联";
+        hint.textContent = editor.hint;
+        return;
+      }
+      editor.date = target;
+      editor.hint = "";
+      hint.textContent = "";
+      submit.disabled = true;
+      void this.submitRetarget(vm, target).then((ok) => {
+        if (!ok) submit.disabled = false;
+      });
+    });
+    const cancel = button("取消", () => {
+      this.retarget = null;
+      this.render();
+    }, true);
+    actions.append(submit, cancel);
+    form.append(input, hint, actions);
+    return form;
+  }
+
+  private async submitRetarget(vm: DiscussionView, targetDate: string): Promise<boolean> {
+    const reflectionId = vm.reflection ? vm.reflection.id : null;
+    if (!reflectionId) {
+      this.notice = {
+        kind: "validation",
+        status: 0,
+        what: "没有可移动的感想",
+        why: "当前实例下找不到你的未删除感想，可能已被删除或同步未完成。",
+        action: "刷新后重试",
+      };
+      this.render();
+      return false;
+    }
+    const path = reflectionPath({
+      scheduleId: vm.instance.scheduleId,
+      logicalEntryId: vm.instance.logicalEntryId,
+      entryDate: targetDate,
+    });
+    try {
+      const result = await this.ctx.host.dataWrite("PUT", path, {
+        retarget_from_id: reflectionId,
+      });
+      if (result.status === 400) {
+        const body =
+          result.body && typeof result.body === "object"
+            ? (result.body as Record<string, unknown>)
+            : {};
+        const message = typeof body["message"] === "string" ? body["message"] : "";
+        this.notice = {
+          kind: "validation",
+          status: 400,
+          what: "目标日期已有感想",
+          why: message.includes("already has a reflection")
+            ? "该课程实例下已经有你的未删除感想；服务器不会自动合并，也没有移动任何内容。"
+            : message || "服务器拒绝了这次重新关联，没有移动任何内容。",
+          action: "换一个日期后重试",
+        };
+        if (this.retarget) this.retarget.hint = "换一个日期后再次提交";
+        this.render();
+        return false;
+      }
+      const failure = classifyWriteResult(result);
+      if (failure) {
+        this.notice = failure;
+        this.render();
+        return false;
+      }
+      this.notice = null;
+      this.retarget = null;
+      // 成功后跳到新实例，URL 与数据保持同一目标；旧地址不再展示这条感想。
+      this.ctx.navigate(
+        buildDiscussionRoute({
+          scheduleId: vm.instance.scheduleId,
+          logicalEntryId: vm.instance.logicalEntryId,
+          entryDate: targetDate,
+        }),
+      );
+      return true;
+    } catch (error) {
+      this.notice = classifyThrownError(error);
+      this.render();
+      return false;
+    }
   }
 
   private openReflectionEditor(mode: "create" | "edit", draft: string): void {
