@@ -1,0 +1,94 @@
+{
+  "name": "three-heterogeneous-configs",
+  "description": "三人异构配置：节数与节次时间均不同（陈4节、李3节、王3节，钟点各异），验证按各自时间配置换算真实分钟后的冲突、共同忙碌、共同空闲与时间轴分段。",
+  "input": {
+    "week_no": 3,
+    "window": { "start_minute": 480, "end_minute": 780 },
+    "min_free_minutes": 30,
+    "participants": [
+      {
+        "user_id": "u-chen",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 1, "slot_no": 4, "label": "第4节", "start_time": "10:50", "end_time": "11:35" }
+        ],
+        "entries": [
+          { "id": "e-chen-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "高等数学", "teacher": "张明理", "weeks": [1, 2, 3, 4] },
+          { "id": "e-chen-2", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "大学英语", "teacher": "李华", "weeks": [3] }
+        ]
+      },
+      {
+        "user_id": "u-li",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:30", "end_time": "09:30" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "09:45", "end_time": "10:45" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "11:00", "end_time": "12:00" }
+        ],
+        "entries": [
+          { "id": "e-li-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "线性代数", "teacher": "王建国", "weeks": [1, 3, 5] },
+          { "id": "e-li-2", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "体育", "teacher": "赵晴", "weeks": [2, 3, 4] }
+        ]
+      },
+      {
+        "user_id": "u-wang",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "09:00", "end_time": "10:00" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "10:00", "end_time": "11:00" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "11:30", "end_time": "12:30" }
+        ],
+        "entries": [
+          { "id": "e-wang-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "大学物理", "teacher": "陈尚", "weeks": [1, 2, 3] },
+          { "id": "e-wang-2", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "程序设计基础", "teacher": "刘婷", "weeks": [3, 4, 5] }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": [],
+    "busy_by_user": {
+      "u-chen": [
+        { "start": 480, "end": 580, "source_entry_ids": ["e-chen-1"] },
+        { "start": 600, "end": 645, "source_entry_ids": ["e-chen-2"] }
+      ],
+      "u-li": [
+        { "start": 510, "end": 570, "source_entry_ids": ["e-li-1"] },
+        { "start": 660, "end": 720, "source_entry_ids": ["e-li-2"] }
+      ],
+      "u-wang": [
+        { "start": 540, "end": 660, "source_entry_ids": ["e-wang-1"] },
+        { "start": 690, "end": 750, "source_entry_ids": ["e-wang-2"] }
+      ]
+    },
+    "pairwise_conflicts": [
+      { "user_a": "u-chen", "user_b": "u-li", "start": 510, "end": 570, "source_entry_ids_a": ["e-chen-1"], "source_entry_ids_b": ["e-li-1"] },
+      { "user_a": "u-chen", "user_b": "u-wang", "start": 540, "end": 580, "source_entry_ids_a": ["e-chen-1"], "source_entry_ids_b": ["e-wang-1"] },
+      { "user_a": "u-chen", "user_b": "u-wang", "start": 600, "end": 645, "source_entry_ids_a": ["e-chen-2"], "source_entry_ids_b": ["e-wang-1"] },
+      { "user_a": "u-li", "user_b": "u-wang", "start": 540, "end": 570, "source_entry_ids_a": ["e-li-1"], "source_entry_ids_b": ["e-wang-1"] },
+      { "user_a": "u-li", "user_b": "u-wang", "start": 690, "end": 720, "source_entry_ids_a": ["e-li-2"], "source_entry_ids_b": ["e-wang-2"] }
+    ],
+    "common_busy": [
+      { "start": 540, "end": 570, "source_entry_ids": [] }
+    ],
+    "common_free": [
+      { "start": 750, "end": 780, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 480, "end": 510, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-chen"] },
+      { "start": 510, "end": 540, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-chen", "u-li"] },
+      { "start": 540, "end": 570, "kind": "ALL_BUSY", "busy_user_ids": ["u-chen", "u-li", "u-wang"] },
+      { "start": 570, "end": 580, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-chen", "u-wang"] },
+      { "start": 580, "end": 600, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-wang"] },
+      { "start": 600, "end": 645, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-chen", "u-wang"] },
+      { "start": 645, "end": 660, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-wang"] },
+      { "start": 660, "end": 690, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-li"] },
+      { "start": 690, "end": 720, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-li", "u-wang"] },
+      { "start": 720, "end": 750, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-wang"] },
+      { "start": 750, "end": 780, "kind": "ALL_FREE", "busy_user_ids": [] }
+    ]
+  }
+}

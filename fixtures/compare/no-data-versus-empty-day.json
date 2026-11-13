@@ -1,0 +1,57 @@
+{
+  "name": "no-data-versus-empty-day",
+  "description": "区分三种参与者：马同学本周有课；胡同学有已发布课表但第 6 周无课（忙碌区间为空、按真实空闲参与计算）；邓同学无已发布课表（无数据），记入 no_data_user_ids，不参与计算、绝不当作空闲。",
+  "input": {
+    "week_no": 3,
+    "window": { "start_minute": 480, "end_minute": 600 },
+    "min_free_minutes": 30,
+    "participants": [
+      {
+        "user_id": "u-ma",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" }
+        ],
+        "entries": [
+          { "id": "e-ma-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "马克思主义经典著作选读", "teacher": "马瑞芳", "weeks": [1, 2, 3] },
+          { "id": "e-ma-2", "weekday": 1, "start_slot_no": 2, "end_slot_no": 2, "course_name": "英语精读", "teacher": "林雪", "weeks": [5, 6] }
+        ]
+      },
+      {
+        "user_id": "u-hu",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:30", "end_time": "09:30" }
+        ],
+        "entries": [
+          { "id": "e-hu-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "数学建模", "teacher": "胡一鸣", "weeks": [7, 8, 9] }
+        ]
+      },
+      {
+        "user_id": "u-deng",
+        "has_published_schedule": false,
+        "slots": [],
+        "entries": []
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": ["u-deng"],
+    "busy_by_user": {
+      "u-ma": [
+        { "start": 480, "end": 525, "source_entry_ids": ["e-ma-1"] }
+      ],
+      "u-hu": []
+    },
+    "pairwise_conflicts": [],
+    "common_busy": [],
+    "common_free": [
+      { "start": 525, "end": 600, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 480, "end": 525, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-ma"] },
+      { "start": 525, "end": 600, "kind": "ALL_FREE", "busy_user_ids": [] }
+    ]
+  }
+}

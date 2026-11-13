@@ -1,0 +1,67 @@
+{
+  "name": "common-free-threshold",
+  "description": "共同空闲等于窗口内全员忙碌并集的补集，含阈值过滤：孙、郑两人节次时间相同，10 分钟碎片低于 15 分钟阈值被过滤，仅保留 650～720 的长空闲段；同时验证共同忙碌与两两冲突。",
+  "input": {
+    "week_no": 6,
+    "window": { "start_minute": 480, "end_minute": 720 },
+    "min_free_minutes": 15,
+    "participants": [
+      {
+        "user_id": "u-sun",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:50" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "09:00", "end_time": "09:50" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:50" }
+        ],
+        "entries": [
+          { "id": "e-sun-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "离散数学", "teacher": "郑洪波", "weeks": [1, 2, 3, 4, 5, 6, 7, 8] },
+          { "id": "e-sun-2", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "形式语言与自动机", "teacher": "冯楠", "weeks": [6] }
+        ]
+      },
+      {
+        "user_id": "u-zheng",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:50" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "09:00", "end_time": "09:50" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:50" }
+        ],
+        "entries": [
+          { "id": "e-zheng-1", "weekday": 1, "start_slot_no": 2, "end_slot_no": 2, "course_name": "编译原理", "teacher": "孙立群", "weeks": [6] },
+          { "id": "e-zheng-2", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "操作系统", "teacher": "高翔", "weeks": [6] }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": [],
+    "busy_by_user": {
+      "u-sun": [
+        { "start": 480, "end": 530, "source_entry_ids": ["e-sun-1"] },
+        { "start": 600, "end": 650, "source_entry_ids": ["e-sun-2"] }
+      ],
+      "u-zheng": [
+        { "start": 540, "end": 590, "source_entry_ids": ["e-zheng-1"] },
+        { "start": 600, "end": 650, "source_entry_ids": ["e-zheng-2"] }
+      ]
+    },
+    "pairwise_conflicts": [
+      { "user_a": "u-sun", "user_b": "u-zheng", "start": 600, "end": 650, "source_entry_ids_a": ["e-sun-2"], "source_entry_ids_b": ["e-zheng-2"] }
+    ],
+    "common_busy": [
+      { "start": 600, "end": 650, "source_entry_ids": [] }
+    ],
+    "common_free": [
+      { "start": 650, "end": 720, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 480, "end": 530, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-sun"] },
+      { "start": 530, "end": 540, "kind": "ALL_FREE", "busy_user_ids": [] },
+      { "start": 540, "end": 590, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-zheng"] },
+      { "start": 590, "end": 600, "kind": "ALL_FREE", "busy_user_ids": [] },
+      { "start": 600, "end": 650, "kind": "ALL_BUSY", "busy_user_ids": ["u-sun", "u-zheng"] },
+      { "start": 650, "end": 720, "kind": "ALL_FREE", "busy_user_ids": [] }
+    ]
+  }
+}
