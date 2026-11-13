@@ -331,6 +331,11 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - **任务 4（devkit）**：`scripts/devkit.mjs` 从官方便携来源下载并校验——Node 24.18.0（nodejs.org SHA-256 校验）、MinGit 2.51.0（git-for-windows 官方 release）、esbuild 0.25.12 / TypeScript 5.9.3（npm 官方 registry）；产物 `devkit-2026.11-win-x64.zip` **87.1MB**，实测四个工具均可运行；版本矩阵写入 `docs/开发改造规范.md` 附录 A。
 - **任务 5（release 封装）**：`scripts/release.mjs` 汇集安装包、服务器二进制、两份规范与 README 到 `release/3.0.0/`，对实际制品计算 `SHA256SUMS.txt`（5 条）；缺失制品默认报错，`--allow-missing` 仅供演练。
 - **回归结果**：`cargo test --workspace` **326 passed / 0 failed**（core 164 + server 95 + client 67）；前端 Vitest **417 passed / 33 文件**，`tsc --noEmit` 与 esbuild 构建通过；六个 `.schedpkg` 全部 `verify` OK。
+- **任务 6（已完成的本地实测）**：
+  - **流量（§9.5）**：静态二进制 + TLS 实际轮询，空闲 10 次采样固定 `body=28B + headers=104B = 132B/次`；按空闲 120s、6 客户端、30 天估算 **16.31 MiB/月**，远低于 2GiB 预算。该口径不含 TLS 握手；即使每次新建连接按 3KB 握手估算，月出站仍 < 0.4GiB。
+  - **迁移演练（§9.4）**：A 实例（18443）产生数据后停止，拷 `sched.db(+wal/shm)` + `certs/` + `.env` 到 B 实例（18444）启动；`/api/v1/sync/stats` 完全一致，证书指纹不变（`c5056a…445f9`），登录与同步正常。
+  - **systemd（§11.15）**：WSL systemd 内 `systemctl enable` 成功；`kill -9` 主进程后 `Restart=on-failure` 在 2s 内拉起（PID 526 → 548），服务恢复 active。
+  - **剩余**：云服务器上的再次迁移演练、低端机三项性能补测、干净 Windows 虚拟机安装/卸载（§11.1/§11.18）。
 
 ### 用户裁决记录（2026-11-13）
 
@@ -341,7 +346,9 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 待完成（阶段五剩余）
 
-- **任务 6**：迁移演练（§9.4 四步）、流量实测（§9.5）、低端机性能补测（§9.6 三项）、干净 Windows 虚拟机安装/卸载与环境独立性实测（§11.1/§11.18）、§11 全项自检。
+- 云服务器上的部署与迁移演练（需服务器 SSH/发行版信息）、每日备份产出与 7 份保留实测。
+- 低端机三项性能补测：比对首帧、500 条留言 + 3 层嵌套渲染、50 页 PDF 解析（§9.6）。
+- 干净 Windows 虚拟机/沙箱安装与卸载、全局零残余与环境独立性实测（§11.1/§11.18）。
 - **布局偏差待修**：安装包默认把程序文件放在安装根目录、`data/` 与程序同根；§9.2 字面要求 `{root}/app/` 与 `{root}/data/` 两个子目录，需自定义 NSIS 模板才能精确落地（当前已实现「一个大文件夹、卸载即净」的实质目标）。
 
 ---
@@ -363,4 +370,6 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 第 4 项：schema 兼容矩阵双向通过（旧读新 6 例、新读旧 7 例、负向 7 例），夹具编译期嵌入。
 - 第 10 项：自身可打包为合法 `.schedpkg`——system 包含 manifest/proposal、devGuideVersion、前端与插件完整源码，`verify` 通过并强制排除秘密与数据；`release/3.0.0/` 已含安装包、服务器二进制、文档与实算 `SHA256SUMS.txt`。
 - 第 18 项（部分）：安装包已内置 devkit 与源码快照，首启释放到 `data_dir` 且不覆盖已有版本（`first_run` 2 测试）；干净 Windows 虚拟机离线安装/卸载与全局零残余待任务 6 实测。
+- 第 14 项（部分）：本地迁移演练通过（stats 一致、指纹不变）；每日备份 API 与保留 7 份由 `foundation_test::backup_creates_file_and_keeps_seven` 覆盖；空闲流量实测 132B/次、约 16.31 MiB/月；云服务器迁移与备份落盘待补。
+- 第 15 项：systemd `Restart=on-failure` 实测通过——`kill -9` 后 2s 内自动拉起（PID 526 → 548），`systemctl enable` 生效。
 - 第 19 项（部分）：冷启动、空闲 CPU/内存已实测达标；比对首帧、500 条留言渲染、50 页 PDF 经用户确认延至阶段五低端机补测。
