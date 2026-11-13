@@ -1,0 +1,23 @@
+{
+  "kind": "plugin",
+  "pluginId": "onboarding-admin",
+  "name": "引导与管理",
+  "version": "3.0.0",
+  "author": "system",
+  "description": "首次使用向导、账号管理、我的登录记录、治理记录、包安装器与插件版本查看。",
+  "devGuideVersion": "DEV-GUIDE-3.0",
+  "pluginGuideVersion": "PLUGIN-GUIDE-3.0",
+  "minKernelVersion": "3.0.0",
+  "maxKernelVersion": "3.x",
+  "entry": "src/index.ts",
+  "requiresHostApi": ["data.query", "data.write", "session.current", "platform.capabilities"],
+  "runtimeDependencies": [],
+  "provides": {
+    "routes": ["#/plugins/onboarding-admin"],
+    "navItems": ["引导与管理"],
+    "algorithms": [],
+    "importers": []
+  },
+  "changelog": "3.0.0 首个版本：五步向导、账号管理、登录记录、治理记录、包安装器、插件版本查看。",
+  "sha256": ""
+}
