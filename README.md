@@ -58,7 +58,14 @@ node scripts/build-installer.mjs
 
 ## 服务器部署
 
-1. 按 `docs/部署.md` 放置 `sched-server`、systemd unit 与 `.env`（`.env` 不进 Git、不进包）。
+1. 一键部署（把发布包与 `scripts/deploy-server.sh` 放同一目录，root/sudo 执行）：
+
+```sh
+sudo FIXED_PASSWORD='<统一固定密码>' ADMIN_USERNAME='<首个管理员>' \
+     bash deploy-server.sh sched-server-3.0.0-linux-x86_64.tar.gz
+```
+
+2. 或按 `docs/部署.md` 手动放置 `sched-server`、systemd unit 与 `.env`（`.env` 不进 Git、不进包）。
 2. 固定密码来源：部署 `.env` 的 `FIXED_PASSWORD`（库内只存 Argon2id 哈希）；首个管理员由 `ADMIN_USERNAME` 创建。
 3. 管理员登录后在「引导与管理 → 账号管理」手动建号；无注册端点、无邀请码。
 4. 首启动日志打印 TLS 证书 SHA-256 指纹；把指纹带外交给客户端打包者，用上面的构建变量内置。
