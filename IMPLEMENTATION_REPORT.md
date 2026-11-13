@@ -181,18 +181,46 @@
 
 | # | 任务 | 执行者 | 状态 |
 |---|---|---|---|
-| 1 | client Tauri 2 骨架：窗口、前端 dist 接入、command 桥 | 主 | 进行中（内核先行，窗口壳待 MSVC 就绪） |
-| 2 | 本地镜像 | 子 A | 待委派 |
-| 3 | 同步引擎 | 子 B | 待委派 |
-| 4 | 会话管理 command | 子 C | 待委派 |
-| 5 | data_dir 与内核配置 | 子 D | 待委派 |
-| 6 | 主机 API command 全套 + 插件加载器 | 主 | 待执行 |
+| 1 | client Tauri 2 骨架：窗口、前端 dist 接入、command 桥 | 主 | 完成 8466b74（MSVC 构建 + WebView2 渲染截图 .work/phase3-window3.png） |
+| 2 | 本地镜像 | 子 A | 完成 1c4786d（19 测试） |
+| 3 | 同步引擎 | 子 B | 完成 e2f369b（16 测试） |
+| 4 | 会话管理 command | 子 C | 完成 2d27ca2（10 测试） |
+| 5 | data_dir 与内核配置 | 子 D | 完成 d4da3a5（9 测试） |
+| 6 | 主机 API command 全套 + 插件加载器 | 主 | 完成 efe94c4（kernel 4 测试） |
 
 ### 主 Agent 架构决策（阶段三）
 
 - ADR-MAIN-24：用户选择立即安装 VS Build Tools（winget 官方源，VCTools workload，UAC 由用户确认）；WebView2 157.0.4341.46 已存在。Tauri 2 Windows 窗口构建需 MSVC（webview2-com 不支持 GNU）；安装完成后加装 stable-x86_64-pc-windows-msvc 工具链用于 client 构建。安装期间客户端内核先以平台无关 Rust 库实现并测试（GNU），MSVC 就绪后接 Tauri 窗口薄壳。
 - ADR-MAIN-25：指纹钉扎 HTTP 客户端（自定义 rustls ServerCertVerifier，叶证书 DER SHA-256 与内置指纹比对，拒绝系统证书库任意签发；TOFU 更新须用户显式确认）为安全关键核心，由主 Agent 亲自实现置于基座层，子 B/C 消费。
 - ADR-MAIN-26：委派波次——基座（主：http/config/state/platform trait/测试基础设施）→ 波次1 子A 镜像 + 子D data_dir 并行 → 波次2 子B 同步引擎 + 子C 会话 并行 → 主 主机 API + 插件加载器 + 集成。
+- ADR-MAIN-27：镜像用通用 KV（entity, id, payload JSON 原文）；schedule_entry_weeks 复合键 entityId:week_no；白名单唯一权威在 core::types::SYNC_WHITELIST。
+- ADR-MAIN-28：对账两口径——同口径实体严格相等；课表族 local>=remote 为 ok（本人草稿使本地偏多）。
+- ADR-MAIN-29：logout 收到任何 HTTP 响应即清本地态（401=会话已吊销）；仅传输错误保留本地态。
+- ADR-MAIN-30：项目默认工具链切 MSVC（Tauri webview2-com 仅支持 MSVC；VS Build Tools 2022 经 winget 官方源安装，用户确认）；GNU 保留备用；测试命令不变 `cargo test --workspace`。
+- 批准单元级选择：B（非 2xx 与传输失败同置 Disconnected；apply 失败不改 status；游标信任服务器），C（login 无 Set-Cookie 视为 Err；409 以 Ok 上抛），A（set_cursor 回退静默忽略；sync_meta snake_case），D（符号链接保守拒绝）。
+
+### 阶段三门禁报告
+
+**已实现内容**
+
+- Tauri 2 窗口壳（MSVC）：command 桥（data.query/write/store、sync.status、session.login/logout/current、platform.capabilities、algorithms.invoke、plugin_list）；首启默认配置；前端 dist 占位；WebView2 本地渲染截图实证（.work/phase3-window3.png：标题栏「课表比对」+ 占位页）。
+- 内核：mirror（KV 镜像 + 幂等应用 + weeks 复合键 + 游标只前进）、sync_engine（握手门控 / 轮询原语 / 全量重同步 / 两口径对账）、session（登录态 / 自动幂等键 / TOFU 确认门控 / logout 语义）、data_dir（布局 / 整体迁移 / 失败回退）、config（相对路径键）、http（指纹钉扎 + 全动词）、host_api（插件唯一数据通道）、plugin_loader（manifest 校验 / 生命周期 / 多版本并存）、state（轮询线程 30s/120s + onSync 实体清单 + 每日对账）。
+- platform：Platform trait + Windows 实现（capabilities / 默认目录 / 自启动注册表）。
+- 服务器修复：init_admin 写 change_log（引导管理员可被客户端同步）。
+
+**测试结果**
+
+- `cargo test --workspace`（MSVC 默认工具链）：**310 passed / 0 failed**（core 160 + server 89 + client 61）。
+- 环境：rustc 1.100.0 MSVC + VS Build Tools 2022（MSVC 14.44）+ WebView2 157.0.4341.46。
+- 窗口实证：进程存活 + PrintWindow 截图（不扰动用户桌面）。
+
+**下一阶段要点（阶段四：前端框架与五个内置插件）**
+
+- 主：设计方向研究（6.7：定向研究 3~5 个设计语言优秀的信息型产品，reference-researcher 可协助，纪律 0.3）→ 设计 token 与密度基调；TS + esbuild；hash 路由（#/plugins/{pluginId} 强制）；导航壳；四态组件；Shadow Root 容器；响应式基座；host.has 能力探测。
+- 子 A onboarding-admin / 子 B schedule-view / 子 C pdf-import（vendored pdfjs-dist）/ 子 D compare / 子 E discussion；主：插件间集成与降级验证。
+- 预先决策点：pdfjs-dist vendored 构建产物经官方 npm registry 获取；UI 门禁须附截图（6.7/8.4）。
+
+**门禁状态：暂停。经用户确认后再进入阶段四（spec 0.3）。**
 
 ---
 
@@ -205,3 +233,7 @@
 - 第 8 项（服务器侧）：感想唯一/权限矩阵强制/409——discussion 21 + schedules 17 + e2e 覆盖；双板块视觉与变更联动展示待阶段四。
 - 第 9 项：/api/dev-guide 免认证 DEV-GUIDE-3.0——foundation + e2e 覆盖。
 - 第 11 项（服务器侧）：提案/快照/记名/2/3/数学否决/撤回/只追加/无自动部署——governance 13 + e2e 覆盖；客户端本地重算待阶段四。
+- 第 1 项（部分）：客户端本地渲染已实证（Tauri 窗口截图）；安装包形态待阶段五。
+- 第 3 项：客户端同步/断网可读/写在线——sync_engine 16 + session 10 + kernel 4 覆盖。
+- 第 5 项：指纹钉扎 + TOFU 手动确认——http 3 + session 10 覆盖（错误指纹拒绝、未确认拒绝更新）。
+- 第 17 项：data_dir 整体迁移 + 失败回退 + 能力门控——data_dir 9 + platform 覆盖；core 无绝对路径 grep 已于阶段一验证。
