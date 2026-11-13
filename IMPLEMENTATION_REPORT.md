@@ -171,7 +171,28 @@
 - 子 A 本地镜像（rusqlite 客户端库、镜像表、sync_state、幂等应用）；子 B 同步引擎（指纹校验自定义 rustls verifier、30s/120s 轮询、游标持久化、重新同步）；子 C 会话管理 command；子 D data_dir 与内核配置（相对路径键、整体迁移与回退）；主：主机 API command 全套 + 插件加载器。
 - 预先决策点：Tauri 2 Windows 构建需 WebView2（安装包 bootstrapper 处理）与 NSIS/MSI 打包工具；阶段三先以 command 层集成测试为主，UI 属阶段四。
 
-**门禁状态：暂停。经用户确认后再进入阶段三（spec 0.3）。**
+**门禁状态：用户已确认（2026-11-13），进入阶段三。**
+
+---
+
+## 阶段三：客户端内核与同步引擎（进行中）
+
+任务对照（spec 第 10 节阶段三）：
+
+| # | 任务 | 执行者 | 状态 |
+|---|---|---|---|
+| 1 | client Tauri 2 骨架：窗口、前端 dist 接入、command 桥 | 主 | 进行中（内核先行，窗口壳待 MSVC 就绪） |
+| 2 | 本地镜像 | 子 A | 待委派 |
+| 3 | 同步引擎 | 子 B | 待委派 |
+| 4 | 会话管理 command | 子 C | 待委派 |
+| 5 | data_dir 与内核配置 | 子 D | 待委派 |
+| 6 | 主机 API command 全套 + 插件加载器 | 主 | 待执行 |
+
+### 主 Agent 架构决策（阶段三）
+
+- ADR-MAIN-24：用户选择立即安装 VS Build Tools（winget 官方源，VCTools workload，UAC 由用户确认）；WebView2 157.0.4341.46 已存在。Tauri 2 Windows 窗口构建需 MSVC（webview2-com 不支持 GNU）；安装完成后加装 stable-x86_64-pc-windows-msvc 工具链用于 client 构建。安装期间客户端内核先以平台无关 Rust 库实现并测试（GNU），MSVC 就绪后接 Tauri 窗口薄壳。
+- ADR-MAIN-25：指纹钉扎 HTTP 客户端（自定义 rustls ServerCertVerifier，叶证书 DER SHA-256 与内置指纹比对，拒绝系统证书库任意签发；TOFU 更新须用户显式确认）为安全关键核心，由主 Agent 亲自实现置于基座层，子 B/C 消费。
+- ADR-MAIN-26：委派波次——基座（主：http/config/state/platform trait/测试基础设施）→ 波次1 子A 镜像 + 子D data_dir 并行 → 波次2 子B 同步引擎 + 子C 会话 并行 → 主 主机 API + 插件加载器 + 集成。
 
 ---
 

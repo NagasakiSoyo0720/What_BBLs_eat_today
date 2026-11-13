@@ -4,3 +4,23 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+sched-core = { path = "../core" }
+sched-platform = { path = "../platform" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+sha2 = "0.10"
+hex = "0.4"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+tracing = "0.1"
+
+[dev-dependencies]
+sched-server = { path = "../server" }
+tokio = { version = "1", features = ["full"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
+tempfile = "3"
