@@ -440,6 +440,14 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 首启：进程正常启动，数据目录落在 `E:\sched-layout-test\data`；`config.toml` 写入内置 `https://sched.example.com:8443` 与指纹；`source\3.0.0\frontend\src\main.ts`、`devkit\2026.11\VERSION.json`、`dev-env.cmd`、`data\data\local.db` 均生成，证明 `resource_dir()` 在 `app\` 下能定位资源。
 - 卸载：`uninstall.exe /S` 后 `app\` 与 `uninstall.exe` 删除，`data\` 按设计保留，卸载注册项删除，无残留进程。
 - 测试目录已清理；本机原有安装 `E:\sched-e2e-fresh` 的卸载注册项与快捷方式已恢复。
+- 旧平铺布局就地升级：把旧安装（根目录 `sched-client.exe` + `resources\`）复制为 `E:\sched-upgrade-test`，用新安装包 `/S /D=` 覆盖安装。结果退出码 0，根目录旧 exe 与 `resources\` 被清除，新增 `app\`，`data\` 原样保留（`config.toml`、`source\3.0.0`、`data\local.db` 均在），升级后客户端可正常启动；卸载同样只删 `app\` 与 `uninstall.exe`、保留 `data\`。
+
+### 发布前运维注意
+
+- 安装包未做代码签名，Windows SmartScreen 会提示；分发时需说明"更多信息 → 仍要运行"。
+- 云端数据库已重建，当前只有管理员 `liyan`；旧用户、旧会话、旧密码全部失效，需管理员重新建号并通过安全渠道发放新固定密码（位置见上）。
+- 服务器仍是 IP + 自签证书，客户端依赖安装包内置的指纹钉扎；换证书必须同时重建并重新分发安装包。
+- 发布件以 `release/3.0.0/SHA256SUMS.txt` 为准；`release/artifacts` 与正式目录已逐字节校验。
 
 ### 已知缺口（不声称已验收）
 
