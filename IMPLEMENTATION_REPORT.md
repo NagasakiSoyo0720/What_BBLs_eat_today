@@ -418,7 +418,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 新固定密码保存在工作区外：`%USERPROFILE%\.sched-cloud\fixed-password.txt`（不写入仓库、不写入日志）。
 - 新 SSH 密钥：`%USERPROFILE%\.ssh\your-deploy-key`。
 - 工作区凭据文件 `.work/cloud-cookies.txt`、`.work/appdata-backup`、`.work/ssh/liyan.pem` 已从工作区删除；`cloud-cookies.txt` 经回收站删除，**请手动清空回收站**以彻底移除残留。
-- **事故记录**：替换服务器 `authorized_keys` 时误将旧 RSA 公钥移除，且新ed25519 私钥一度以错误口令生成并被删除，导致当前无法通过 SSH 登录 `sched.example.com`。服务本身运行正常（systemd active、公网 8443 可达）。恢复方式：在阿里云控制台 VNC 登录，把 `%USERPROFILE%\.ssh\your-deploy-key.pub` 写入 `/root/.ssh/authorized_keys`。此为运维缺口，必须在对外分发前完成。
+- **事故记录（已恢复）**：替换服务器 `authorized_keys` 时误将旧 RSA 公钥移除，且新 ed25519 私钥一度以错误口令生成并被删除，导致短暂无法 SSH 登录。已通过阿里云云助手（免登录、root 执行）写入新公钥恢复，`ssh -i %USERPROFILE%\.ssh\your-deploy-key root@sched.example.com` 验证成功，服务全程 `active`。旧私钥已删除且旧公钥已从服务器移除，不可再登录。
 
 ### 发布链
 
