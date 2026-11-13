@@ -1,0 +1,4 @@
+{
+  "serverUrl": "https://sched.example.com:8443",
+  "certFingerprint": "YOUR_CERT_SHA256_HEX"
+}

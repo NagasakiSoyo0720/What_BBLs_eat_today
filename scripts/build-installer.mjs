@@ -17,6 +17,11 @@ const CARGO_HOME = path.join(ROOT, ".toolchain", "cargo");
 const RUSTUP_HOME = path.join(ROOT, ".toolchain", "rustup");
 const DEVKIT_VERSION = "2026.11";
 
+// §9.2/ADR-13：安装包内置服务器地址与证书指纹（可由环境变量覆盖，不写死在代码里）。
+const DEFAULTS = JSON.parse(
+  readFileSync(path.join(ROOT, "scripts", "release-defaults.json"), "utf8"),
+);
+
 function version() {
   const text = readFileSync(path.join(ROOT, "Cargo.toml"), "utf8");
   const m = /\[workspace\.package\][\s\S]*?version\s*=\s*"([^"]+)"/.exec(text);
@@ -34,6 +39,10 @@ function run(cmd, args, cwd) {
       ...process.env,
       CARGO_HOME,
       RUSTUP_HOME,
+      SCHED_DEFAULT_SERVER_URL:
+        process.env.SCHED_DEFAULT_SERVER_URL ?? DEFAULTS.serverUrl,
+      SCHED_DEFAULT_CERT_FINGERPRINT:
+        process.env.SCHED_DEFAULT_CERT_FINGERPRINT ?? DEFAULTS.certFingerprint,
       PATH: `${path.join(CARGO_HOME, "bin")};${process.env.PATH}`,
     },
   });
