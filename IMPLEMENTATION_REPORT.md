@@ -337,7 +337,10 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
   - **systemd（§11.15）**：WSL systemd 内 `systemctl enable` 成功；`kill -9` 主进程后 `Restart=on-failure` 在 2s 内拉起（PID 526 → 548），服务恢复 active。
   - **性能补测（§9.6，当前机器 + 4x CPU 限流模拟）**：用 Edge 157 headless（与 WebView2 157 同引擎）加载真实插件渲染，fake host 提供数据；6 人比对首帧 **192.6ms（1x）/ 236.8ms（4x）**，500 条留言 + 3 层嵌套 **95.5ms / 646.2ms**，50 页 PDF 解析 **142.5ms / 239.5ms**——三项均在 warning 阈内，无越过 error 阈。
   - **干净安装/卸载（本机，用户授权）**：静默安装 exit 0，`resources/` 含 system 包与 devkit；首启后 `data/source/3.0.0/`、`data/devkit/2026.11/`、`data/dev-env.cmd` 全部就位；静默卸载 exit 0，程序文件与卸载注册项清除，`data/` 按设计保留（删 data = 干净卸载），无残留进程；测试目录已清理。
-  - **剩余**：云服务器上的再次迁移演练（待 SSH 信息）、干净 Windows 虚拟机离线安装与全局零残余复测（§11.18）。
+  - **云上部署（阿里云 ECS，Ubuntu 24.04.5 x86_64）**：`deploy-server.sh` 一键部署成功，systemd `active (running)`、监听 `0.0.0.0:8443`；TLS 指纹 `YOUR_CERT_SHA256_HEX`。公网 8443 当前被安全组拦截，需放行后做客户端联调。
+  - **云上迁移演练（§9.4）**：停服务 → 拷 `data/`（db+certs）+ `.env` 到第二目录换 18444 启动 → 登录、`sync/stats` 与主实例完全一致、指纹不变 → 主服务恢复 `active`；演练用测试账号已禁用。
+  - **安装包内置真实默认值**：用 `https://sched.example.com:8443` 与上述指纹重建 `setup-3.0.0-x64.exe`；静默安装后首启 `config.toml` 实测写入 `server_url` 与 `cert_fingerprint`，卸载正常。
+  - **剩余**：安全组放行 8443 后的公网连通性与客户端联调、干净 Windows 虚拟机离线安装复测（§11.18）。
 
 ### 用户裁决记录（2026-11-13）
 
@@ -348,7 +351,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 待完成（阶段五剩余）
 
-- 云服务器上的部署与迁移演练（需服务器 SSH/发行版信息）、每日备份产出与 7 份保留实测。
+- 安全组放行 8443 后的公网连通性与客户端联调；云上每日备份落盘与 7 份保留的自然日实测。
 - 干净 Windows 虚拟机离线安装与全局零残余复测（本机安装/卸载已通过，§11.1/§11.18）。
 - **布局偏差待修**：安装包默认把程序文件放在安装根目录、`data/` 与程序同根；§9.2 字面要求 `{root}/app/` 与 `{root}/data/` 两个子目录，需自定义 NSIS 模板才能精确落地（当前已实现「一个大文件夹、卸载即净」的实质目标）。
 
@@ -371,6 +374,6 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 第 4 项：schema 兼容矩阵双向通过（旧读新 6 例、新读旧 7 例、负向 7 例），夹具编译期嵌入。
 - 第 10 项：自身可打包为合法 `.schedpkg`——system 包含 manifest/proposal、devGuideVersion、前端与插件完整源码，`verify` 通过并强制排除秘密与数据；`release/3.0.0/` 已含安装包、服务器二进制、文档与实算 `SHA256SUMS.txt`。
 - 第 18 项（部分）：安装包内置 devkit 与源码快照，首启释放到 `data_dir` 且不覆盖已有版本（`first_run` 2 测试）；本机静默安装/卸载通过、无残留进程、卸载注册项清除、`data/` 按设计保留；干净 Windows 虚拟机离线安装与全局零残余复测待做。
-- 第 14 项（部分）：本地迁移演练通过（stats 一致、指纹不变）；每日备份 API 与保留 7 份由 `foundation_test::backup_creates_file_and_keeps_seven` 覆盖；空闲流量实测 132B/次、约 16.31 MiB/月；云服务器迁移与备份落盘待补。
-- 第 15 项：systemd `Restart=on-failure` 实测通过——`kill -9` 后 2s 内自动拉起（PID 526 → 548），`systemctl enable` 生效。
+- 第 14 项（部分）：本地与云上迁移演练均通过（stats 一致、指纹不变）；每日备份 API 与保留 7 份由 `foundation_test::backup_creates_file_and_keeps_seven` 覆盖；空闲流量实测 132B/次、约 16.31 MiB/月；云上每日备份落盘与 7 份保留待自然日实测。
+- 第 15 项：systemd `Restart=on-failure` 实测通过——WSL 内 PID 526 → 548；阿里云 ECS 上 PID 2013 → 2331，服务恢复 `active`；`systemctl enable` 生效。
 - 第 19 项：六项指标已实测——冷启动 443/544/668ms、空闲 CPU ≈0%、内存 396.5MB；6 人比对首帧 192.6/236.8ms、500 条留言 95.5/646.2ms、50 页 PDF 142.5/239.5ms（后者为 Edge 157 + 4x CPU 限流，经用户确认以当前机器模拟）。全部在 warning 阈内，无越过 error 阈；环境与口径见阶段五报告。
