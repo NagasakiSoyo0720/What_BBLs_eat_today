@@ -422,10 +422,10 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 发布链
 
-- 二进制与安装包从 `dd0614f` 重建；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
+- 二进制与安装包从当前 HEAD 重建（构建 commit 见 `BUILD_INFO.json`）；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
 - 构建时工作区仍含未跟踪的审计交付物（`DELIVERY-2026-11-14/`、`HANDOVER.md`、`audit-package/`）；前端打包与 Rust 构建不读取这些路径，受版本控制的源码与提交一致。严格意义的全新 clone 构建因便携工具链与 `node_modules` 未入库而未单独执行。
 - `BUILD_INFO.json` 记录构建时的 `commit`（当前工作区的 HEAD）与各制品实算哈希；安装包的"关于"页本轮未实现，凭该文件核对来源提交。
-- 制品 SHA-256：`setup-3.0.0-x64.exe` = `df5539f3…e88dbb`，`sched-server-3.0.0-linux-x86_64.tar.gz` = `923cc5f3…8fe564c`。
+- 制品 SHA-256：`setup-3.0.0-x64.exe` = `9537589e…49cc2`，`sched-server-3.0.0-linux-x86_64.tar.gz` = `923cc5f3…8fe564c`。
 - 安装包已确认内置服务器地址与指纹（二进制内可检索到 URL 与指纹字符串）。
 
 ### 最终门禁
@@ -452,5 +452,66 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 ### 已知缺口（不声称已验收）
 
 - 干净 Windows 虚拟机端到端复测本轮跳过；`{root}/app` 布局已在本机静默安装/卸载实测，但未在干净 VM 上做同项复测。
-- 第三方插件"安装 → 重启 → 出现导航/路由"已在本机做 GUI 级实测：用 `pack-schedpkg` 生成 `demo-nav-1.0.0.plugin.schedpkg`，装进新安装的 `data\plugins\demo-nav\1.0.0` 并登记为 `enabled`，重启客户端后 UI Automation 找到左侧导航"演示插件"，点击后主区渲染"演示插件已加载"（截图 `.work/phase6-plugin-dynamic.png`）。安装前的内容哈希、入口越界/缺失/超限/非 `.js` 拒绝仍由 kernel 测试覆盖。
+- 第三方插件"安装 → 启用 → 重启 → 出现导航/路由"已在本机实测：用 `pack-schedpkg` 生成 `demo-nav-1.0.0.plugin.schedpkg`，装进新安装的 `data\plugins\demo-nav\1.0.0`；先经 UI Automation 确认已启用插件重启后导航出现「演示插件」并渲染插件页（截图 `.work/phase6-plugin-dynamic.png`）；再通过 WebView2 远程调试调用真实 command：`plugin_enable` 返回 ok、`plugin_loadables` 返回 `demo-nav@1.0.0`、重载后导航出现「演示插件」；`plugin_uninstall` 后导航消失、`data\plugins\demo-nav` 目录删除。
 - 云上每日备份的 7 份保留只验证了同日多次运行不覆盖与启动即备份，未等满自然日。
+
+---
+
+## 第 13 节 对照 SPEC-3.0 的逐章核对（2026-11-14）
+
+方法：通读规格全文 1034 行，逐章对照源码、测试与实测产物；只记录可复现证据，不按文档自述判定。
+
+### 总体结论
+
+| 规格章节 | 结论 | 依据 / 说明 |
+|---|---|---|
+| §1 最终决策表 | 符合 | 6 人定位、拉式同步、固定密码、无注册端点、QQ 群分发、投票不自动部署均与实现一致 |
+| §2 ADR-1～13 | 符合 | 五插件同权；服务器仅 JSON；Tauri/axum/rustls/rusqlite；core 无平台 API；备份即迁移。ADR-7 的自动迁移器缺口见下 |
+| §3.1 / §3.2 结构 | 符合 | workspace 四 crate + frontend + plugins；Windows NSIS 与 Linux musl 两产物 |
+| §3.3 纯函数约束 | 符合 | core 纯函数单测 + 前端 pure core 测试；共享 compared 夹具；core 内 grep 无 `std::fs`/`#[cfg]` |
+| §4.1 身份 | 符合 | NFC 归一、Argon2id、令牌哈希、登录审计、停用账号立即失效 |
+| §4.2 数据模型 | 基本符合 | 表、约束、部分唯一索引与规格一致；插件私有数据落 `plugin-data/{pluginId}/store.json`，而 §4.2 写的是 `plugin_data_{pluginId}` 表（§8.5 允许文件路径） |
+| §4.3 不变量 | 符合 | 唯一感想、线程一致性、软删除、发布不可覆盖、change_log 只追加均有实现与测试 |
+| §4.4 API 约定 | 符合 | 统一错误结构、所列错误码、幂等键、409、gzip、requestId |
+| §4.5 端点清单 | 符合 | 逐条枚举路由，未发现清单外端点 |
+| §4.6 插件加载器 | 符合 | 生命周期、版本目录、manifest/SHA-256 校验；本轮补齐管理命令与动态加载闭环 |
+| §5.1～§5.4 同步 | 符合 | 白名单、握手、游标、幂等写入、change_log 同事务 |
+| §5.5 草稿例外 | 符合 | `includeDrafts=1` 且仅所有者可见 |
+| §5.6 一致性与修复 | 基本符合 | 重新同步、每日对账、stats 已实现；90 天归档与 410 未实现（规格措辞为"可归档"） |
+| §5.7 冲突语义 | 部分 | 断网禁写、缓存可读、409 重放符合；"输入本地暂存"仅页面内存保留，未跨进程重启持久化 |
+| §6.1 引导与管理 | 符合 | 五步向导、账号管理、治理页、包安装器、插件管理；插件管理本轮由只读改为可操作 |
+| §6.2～§6.5 四个内置插件 | 符合 | 时间比例布局、PDF 流水线、比对黄金夹具、讨论双板块与权限矩阵均有测试与实现 |
+| §6.6 插件间关系 | 符合 | pdf-import 经 `algorithms.invoke` 调发布/影响分析；discussion 走 URL 约定 |
+| §6.7 视觉规范 | 符合 | token、四态组件、空/错文案；阶段四/本轮截图留档 |
+| §7.1～§7.6 开发改造规范 | 符合 | 包命名/内容/manifest/流程/信任声明在安装器页展示 |
+| §7.7～§7.8 代码规范与清单 | 符合 | 纯文本渲染、参数化查询、幂等键、秘密不入包 |
+| §8.1～§8.5 插件规范 | 符合 | pure core／effect shell、Shadow Root、`requiresHostApi`、路径纪律 |
+| §8.6 manifest 扩展字段 | 基本符合 | `pluginGuideVersion`/`requiresHostApi`/`provides` 已读取；`runtimeDependencies` 未校验也未安装（当前无插件使用） |
+| §8.7～§8.8 交付与反模式 | 符合 | 各插件有 core 单测与降级说明；未发现跨插件直接 import |
+| §9.1 服务器部署 | 符合 | systemd、8443、`.env`、启动即备份；公网实测 |
+| §9.2 客户端部署 | 符合 | `{root}/app` + `{root}/data` 本机安装/升级/卸载实测；内置地址与指纹 |
+| §9.3 环境独立性 | 符合 | devkit/source 释放、无全局 PATH/包写入；本轮修复卸载后的注册表残余 |
+| §9.4 迁移 | 符合 | 四步迁移演练前阶段已通过，指纹不变 |
+| §9.5 流量预算 | 符合 | 空闲 132B/轮，估算 16.31 MiB/月 |
+| §9.6 性能预算 | 符合（warning 内） | 数字见第 10 节；低端口径为用户确认的 Edge + 4x CPU 限流模拟 |
+| §10 任务分解 | 完成 | 五阶段产物齐备 |
+| §11.1～§11.13、§11.15～§11.17、§11.19～§11.20 | 符合 | 对应测试与实测见第 10、11 节 |
+| §11.14 | 部分 | 迁移与流量符合；备份 7 份仅验证同日不覆盖与保留逻辑，未等满自然日 |
+| §11.18 | 部分 | 本机安装/卸载、`app` 布局、devkit/source 已实测；干净 Windows VM 离线安装未复测 |
+| §12 完成定义 | 符合 | `release/3.0.0/` 五类制品齐全，SHA256SUMS 由脚本实算 |
+
+### 本轮核对发现并已修复
+
+1. **插件管理生命周期不可用（§4.6/§6.1）**：原界面只有只读列表，启用/停用/切换/删除/卸载按钮为占位，且 Tauri 未暴露对应 command；第三方包安装后永远停在 `installed`，无法启用。已新增 `plugin_enable`、`plugin_disable`、`plugin_delete_version`、`plugin_uninstall` 四个 command，`platform.capabilities` 增加 `plugin.manage`，插件管理页接线并提示重启生效。实测：`plugin_enable` 返回 ok、`plugin_loadables` 返回 `demo-nav@1.0.0`、重载后导航出现「演示插件」；`plugin_uninstall` 后导航消失、插件目录删除。
+2. **卸载注册表残余（§9.3/§11.18）**：原 NSIS 模板仅在勾选"删除应用数据"时清理 `HKCU\Software\sched\sched-client`，普通卸载会留下安装位置键。已改为卸载时无条件删除该键与空的上层键；实测安装后静默卸载，卸载登记键与安装位置键均为 `False`。
+
+### 仍未消除的偏差（需知情）
+
+1. **`runtimeDependencies` 未实现（§8.6/§9.3）**：manifest 字段未校验，带运行时的插件不会被安装到 `runtimes/`。当前所有内置与测试插件均为纯 webview 插件，未触发。
+2. **插件私有数据形态（§4.2）**：规格写 `plugin_data_{pluginId}` 表，实现为 `plugin-data/{pluginId}/store.json`。与 §8.5 的文件路径规定一致，但字面上不是表；需在规格侧确认或在 3.0.1 统一。
+3. **change_log 90 天归档与 410（§5.6）**：未实现；规格措辞为"可归档"，当前日志不增长到需要归档的规模。
+4. **离线输入的持久暂存（§5.7）**：失败时保留页面输入供重试，但应用重启后不保留；未做本地写队列（§5.8 明确不做离线写）。
+5. **会话列表（§6.1/§4.5）**：管理页可凭会话 ID 吊销，但 §4.5 端点清单未提供会话列表接口，管理员无法在 UI 中发现 ID；属规格自身缺口。
+6. **干净 Windows VM 与自然日备份（§11.14/§11.18）**：本轮按用户决定跳过/未等满，已在前文列为已知缺口。
+7. **schema 迁移器（CR-05）与幂等键绑定（CR-13）**：外部审计项，已确定留到 3.0.1；不影响当前 6 人规模使用。
+8. **安装包未签名**：规格未要求，Windows SmartScreen 会提示。
