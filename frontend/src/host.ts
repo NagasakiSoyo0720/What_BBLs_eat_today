@@ -1,0 +1,143 @@
+// 主机 API 桥（§4.6/§8.3/ADR-13）：前端一切服务器通信经 Tauri command 进入 Rust，
+// webview 不直接 fetch 服务器。插件只能经本桥访问数据。
+// 浏览器开发模式（无 Tauri）提供内存回退，仅用于骨架调试，不触网。
+
+export interface SyncStatus {
+  status: string;
+  lastSyncAt: string | null;
+  cursor: number;
+}
+
+export interface Capabilities {
+  canAutostart: boolean;
+  canServerMode: boolean;
+  canFilePicker: boolean;
+  canCustomDataDir: boolean;
+  hostApi: string[];
+}
+
+export interface WriteResult {
+  status: number;
+  body: unknown;
+}
+
+type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+interface TauriGlobal {
+  core: { invoke: Invoke };
+  event: {
+    listen: (name: string, cb: (e: { payload: unknown }) => void) => Promise<() => void>;
+  };
+}
+
+declare global {
+  interface Window {
+    __TAURI__?: TauriGlobal;
+  }
+}
+
+function tauri(): TauriGlobal | null {
+  return window.__TAURI__ ?? null;
+}
+
+export function inTauri(): boolean {
+  return tauri() !== null;
+}
+
+async function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+  const t = tauri();
+  if (!t) throw new Error("HOST_UNAVAILABLE: not running inside Tauri");
+  return t.core.invoke(cmd, args);
+}
+
+// 浏览器开发回退：内存数据，仅骨架调试
+const devStore = new Map<string, unknown>();
+let devUser: unknown = null;
+
+export const host = {
+  async dataQuery(entity: string, filter: Record<string, unknown> = {}): Promise<unknown[]> {
+    if (!inTauri()) return [];
+    return (await invoke("data_query", { entity, filter })) as unknown[];
+  },
+
+  async dataWrite(method: string, path: string, body: unknown): Promise<WriteResult> {
+    if (!inTauri()) return { status: 200, body: null };
+    return (await invoke("data_write", { method, path, body })) as WriteResult;
+  },
+
+  async dataStoreSet(pluginId: string, key: string, value: unknown): Promise<void> {
+    if (!inTauri()) {
+      devStore.set(`${pluginId}:${key}`, value);
+      return;
+    }
+    await invoke("data_store_set", { pluginId, key, value });
+  },
+
+  async dataStoreGet(pluginId: string, key: string): Promise<unknown | null> {
+    if (!inTauri()) return devStore.get(`${pluginId}:${key}`) ?? null;
+    return (await invoke("data_store_get", { pluginId, key })) as unknown | null;
+  },
+
+  async syncStatus(): Promise<SyncStatus> {
+    if (!inTauri()) return { status: "Disconnected", lastSyncAt: null, cursor: 0 };
+    return (await invoke("sync_status")) as SyncStatus;
+  },
+
+  onSync(cb: (entities: string[]) => void): void {
+    const t = tauri();
+    if (!t) return;
+    void t.event.listen("sync://changes", (e) => cb(e.payload as string[]));
+  },
+
+  async sessionLogin(username: string, password: string): Promise<unknown> {
+    if (!inTauri()) {
+      devUser = { username, display_name: username, role: "admin" };
+      return devUser;
+    }
+    return invoke("session_login", { username, password });
+  },
+
+  async sessionLogout(): Promise<void> {
+    if (!inTauri()) {
+      devUser = null;
+      return;
+    }
+    await invoke("session_logout");
+  },
+
+  async sessionCurrent(): Promise<unknown | null> {
+    if (!inTauri()) return devUser;
+    return (await invoke("session_current")) as unknown | null;
+  },
+
+  async platformCapabilities(): Promise<Capabilities> {
+    if (!inTauri()) {
+      return {
+        canAutostart: false,
+        canServerMode: false,
+        canFilePicker: false,
+        canCustomDataDir: false,
+        hostApi: [],
+      };
+    }
+    return (await invoke("platform_capabilities")) as Capabilities;
+  },
+
+  async algorithmsInvoke(name: string, input: unknown): Promise<unknown> {
+    if (!inTauri()) throw new Error(`ALGORITHM_UNAVAILABLE: ${name}`);
+    return invoke("algorithms_invoke", { name, input });
+  },
+
+  async pluginList(): Promise<unknown[]> {
+    if (!inTauri()) return [];
+    return (await invoke("plugin_list")) as unknown[];
+  },
+
+  // §8.3：非硬依赖能力调用前必须探测，缺失优雅降级
+  async has(group: string): Promise<boolean> {
+    const caps = await this.platformCapabilities();
+    return caps.hostApi.includes(group);
+  },
+};
+
+export type Host = typeof host;

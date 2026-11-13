@@ -1,0 +1,221 @@
+// 前端入口（spec 阶段四任务 1）：导航壳 + 核心路由 + 插件注册表。
+// 插件经 registerPlugin 自注册（内置与第三方同权，§6）；壳内无业务规则。
+import styles from "./styles.css";
+import { host } from "./host";
+import { registerRoute, startRouter, navigate, setNotFound, currentPath } from "./router";
+import { createPluginSurface, type PluginSurface } from "./shadow";
+import * as states from "./ui/states";
+
+export interface NavItem {
+  label: string;
+  path: string;
+}
+
+export interface PluginContext {
+  host: typeof host;
+  registerRoute(pattern: string, handler: (root: HTMLElement, params: Record<string, string>) => void | Promise<void>): void;
+  registerNav(item: NavItem): void;
+  createSurface(hostEl: HTMLElement): PluginSurface;
+  states: typeof states;
+  navigate(path: string): void;
+}
+
+export interface PluginModule {
+  pluginId: string;
+  register(ctx: PluginContext): void | Promise<void>;
+}
+
+const pluginModules: PluginModule[] = [];
+const pluginNav: NavItem[] = [];
+
+export function registerPlugin(m: PluginModule): void {
+  pluginModules.push(m);
+}
+
+function el(tag: string, cls = "", text = ""): HTMLElement {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text) n.textContent = text;
+  return n;
+}
+
+function navLink(item: NavItem): HTMLElement {
+  const a = document.createElement("a");
+  a.href = `#${item.path}`;
+  a.textContent = item.label;
+  const cur = currentPath();
+  if (cur === item.path || (item.path !== "/home" && cur.startsWith(item.path + "/"))) {
+    a.setAttribute("aria-current", "page");
+  }
+  return a;
+}
+
+function renderNav(nav: HTMLElement): void {
+  nav.replaceChildren();
+  nav.appendChild(el("p", "nav-title", "课表比对"));
+  nav.appendChild(navLink({ label: "首页", path: "/home" }));
+  nav.appendChild(navLink({ label: "设置", path: "/settings" }));
+  if (pluginNav.length > 0) {
+    nav.appendChild(el("p", "nav-section", "插件"));
+    for (const item of pluginNav) nav.appendChild(navLink(item));
+  }
+}
+
+function registerCoreRoutes(): void {
+  registerRoute("/login", (root) => {
+    root.replaceChildren();
+    root.appendChild(el("h1", "", "登录"));
+    const form = document.createElement("form");
+    const u = document.createElement("input");
+    u.placeholder = "用户名";
+    u.required = true;
+    const p = document.createElement("input");
+    p.type = "password";
+    p.placeholder = "固定密码";
+    p.required = true;
+    const btn = document.createElement("button");
+    btn.textContent = "登录";
+    form.append(u, p, btn);
+    root.appendChild(form);
+    const box = el("div");
+    root.appendChild(box);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      states.renderLoading(box, "登录中");
+      host
+        .sessionLogin(u.value, p.value)
+        .then(() => navigate("/home"))
+        .catch((e) =>
+          states.renderError(box, {
+            what: "登录失败",
+            why: String(e),
+            action: "检查用户名与固定密码后重试",
+          }),
+        );
+    });
+  });
+
+  registerRoute("/home", async (root) => {
+    states.renderLoading(root);
+    const user = await host.sessionCurrent();
+    root.replaceChildren();
+    root.appendChild(el("h1", "", "课表比对"));
+    if (!user) {
+      states.renderEmpty(
+        root,
+        "尚未登录",
+        "登录后即可设置学期与课表、导入 PDF、并与同学比对共同空闲时间。",
+        "去登录",
+        () => navigate("/login"),
+      );
+      return;
+    }
+    const st = await host.syncStatus();
+    root.appendChild(
+      el("p", "status-line", `连接：${st.status} ・ 数据截止：${st.lastSyncAt ?? "尚未同步"} ・ 游标：${st.cursor}`),
+    );
+    const plugins = (await host.pluginList()) as Array<Record<string, unknown>>;
+    const enabled = plugins.filter((p) => p["status"] === "enabled");
+    if (enabled.length === 0) {
+      states.renderEmpty(
+        root,
+        "还没有启用中的插件",
+        "课表视图、比对、PDF 导入、感想留言都以插件形式提供；可在管理界面安装或启用。",
+      );
+      return;
+    }
+    const table = document.createElement("table");
+    const thead = document.createElement("tr");
+    for (const h of ["插件", "版本", "作者"]) {
+      const th = document.createElement("th");
+      th.textContent = h;
+      thead.appendChild(th);
+    }
+    table.appendChild(thead);
+    for (const p of enabled) {
+      const tr = document.createElement("tr");
+      for (const k of ["pluginId", "version", "author"]) {
+        const td = document.createElement("td");
+        td.textContent = String(p[k] ?? "");
+        tr.appendChild(td);
+      }
+      table.appendChild(tr);
+    }
+    root.appendChild(table);
+  });
+
+  registerRoute("/settings", async (root) => {
+    states.renderLoading(root);
+    const caps = await host.platformCapabilities();
+    root.replaceChildren();
+    root.appendChild(el("h1", "", "设置"));
+    const table = document.createElement("table");
+    const rows: Array<[string, boolean]> = [
+      ["开机自启", caps.canAutostart],
+      ["服务器模式", caps.canServerMode],
+      ["文件选择器", caps.canFilePicker],
+      ["自定义数据目录", caps.canCustomDataDir],
+    ];
+    for (const [name, on] of rows) {
+      const tr = document.createElement("tr");
+      const td1 = document.createElement("td");
+      td1.textContent = name;
+      const td2 = document.createElement("td");
+      td2.textContent = on ? "可用" : "不可用";
+      tr.append(td1, td2);
+      table.appendChild(tr);
+    }
+    root.appendChild(table);
+    root.appendChild(
+      el("p", "status-line", "服务器地址、证书指纹与数据目录迁移在「引导与管理」插件中设置。"),
+    );
+    const out = document.createElement("button");
+    out.className = "secondary";
+    out.textContent = "退出登录";
+    out.addEventListener("click", () => {
+      void host.sessionLogout().then(() => navigate("/login"));
+    });
+    root.appendChild(out);
+  });
+}
+
+async function boot(): Promise<void> {
+  const style = document.createElement("style");
+  style.textContent = styles;
+  document.head.appendChild(style);
+  const app = document.getElementById("app");
+  if (!app) throw new Error("missing #app");
+  app.replaceChildren();
+  const shell = el("div", "shell");
+  const nav = el("nav", "nav");
+  const main = el("main", "main");
+  shell.append(nav, main);
+  app.appendChild(shell);
+
+  for (const m of pluginModules) {
+    const ctx: PluginContext = {
+      host,
+      registerRoute,
+      registerNav: (item) => pluginNav.push(item),
+      createSurface: (h) => createPluginSurface(h, m.pluginId),
+      states,
+      navigate,
+    };
+    await m.register(ctx);
+  }
+
+  registerCoreRoutes();
+  setNotFound((root) =>
+    states.renderError(root, {
+      what: "页面不存在",
+      why: "该路由未注册",
+      action: "返回首页",
+      onAction: () => navigate("/home"),
+    }),
+  );
+  renderNav(nav);
+  window.addEventListener("hashchange", () => renderNav(nav));
+  startRouter(main);
+}
+
+void boot();

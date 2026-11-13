@@ -89,6 +89,15 @@ fn main() {
     let _poll = state.spawn_polling();
     tauri::Builder::default()
         .manage(AppState(state))
+        .setup(|app| {
+            use tauri::Emitter;
+            let handle = app.handle().clone();
+            let state = app.state::<AppState>().0.clone();
+            state.on_sync(Box::new(move |entities| {
+                let _ = handle.emit("sync://changes", entities.to_vec());
+            }));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             data_query,
             data_write,
