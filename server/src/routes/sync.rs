@@ -24,21 +24,7 @@ use crate::state::AppState;
 
 /// §5.1 同步白名单：仅这些实体的变更进入同步响应，其余（sessions、login_events、
 /// change_log 本身、插件/UI 等）即使出现在 change_log 也直接忽略。
-pub const SYNC_WHITELIST: &[&str] = &[
-    "users",
-    "time_configs",
-    "time_slots",
-    "schedules",
-    "schedule_entries",
-    "schedule_entry_weeks",
-    "schedule_entry_identities",
-    "reflections",
-    "schedule_messages",
-    "update_proposals",
-    "proposal_electorate",
-    "votes",
-    "vote_events",
-];
+pub use sched_core::types::SYNC_WHITELIST;
 
 /// §5.5 草稿作用域实体：随所属课表的草稿状态过滤。
 const DEFAULT_LIMIT: i64 = 500;

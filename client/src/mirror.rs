@@ -30,21 +30,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 /// §5.1 同步白名单：仅此列表内实体的变更进入镜像（与服务器 `/sync` 过滤同源）。
-pub const SYNC_WHITELIST: &[&str] = &[
-    "users",
-    "time_configs",
-    "time_slots",
-    "schedules",
-    "schedule_entries",
-    "schedule_entry_weeks",
-    "schedule_entry_identities",
-    "reflections",
-    "schedule_messages",
-    "update_proposals",
-    "proposal_electorate",
-    "votes",
-    "vote_events",
-];
+pub use sched_core::types::SYNC_WHITELIST;
 
 /// §5.5 需要复合键的实体（同一 entityId 对应多行）。
 const COMPOSITE_KEY_ENTITY: &str = "schedule_entry_weeks";

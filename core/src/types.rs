@@ -15,6 +15,23 @@ use serde::{Deserialize, Serialize};
 /// 当前共享记录 schema 版本（§4.2：SCHEMA_VERSION = 1）。
 pub const SCHEMA_VERSION: i64 = 1;
 
+/// §5.1 同步白名单（服务器写路径与客户端镜像共用的唯一权威定义）。
+pub const SYNC_WHITELIST: &[&str] = &[
+    "users",
+    "time_configs",
+    "time_slots",
+    "schedules",
+    "schedule_entries",
+    "schedule_entry_weeks",
+    "schedule_entry_identities",
+    "reflections",
+    "schedule_messages",
+    "update_proposals",
+    "proposal_electorate",
+    "votes",
+    "vote_events",
+];
+
 // ---------------------------------------------------------------------------
 // CHECK 约束枚举（§4.2；serde 值与 SQL CHECK 字符串逐一对应）
 // ---------------------------------------------------------------------------
