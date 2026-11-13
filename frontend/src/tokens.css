@@ -2,7 +2,8 @@
    三层：primitive → semantic → component；插件只能消费，不得自造色板与字号阶梯（§8.4）。
    参考方法：GitHub Primer（MIT）语义角色/状态三件套/空态文案；IBM Carbon（Apache-2.0）刻度数学/层级台阶/对比校验；
    Linear（仅公开资料）OKLCH 感知等亮身份色/hairline/单 accent 克制；Stripe（公开复盘）tnum/token 架构先行。 */
-:root {
+:root,
+:host {
   /* primitive：中性族（Primer 摘录值） */
   --gray-0: #ffffff;
   --gray-5: #f6f8fa;

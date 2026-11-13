@@ -72,6 +72,12 @@ fn plugin_list(state: State<AppState>) -> Result<Vec<Value>, String> {
 }
 
 #[tauri::command]
+fn data_get(state: State<AppState>, path: String) -> Result<Value, String> {
+    let resp = state.0.session.lock().unwrap().get(&path)?;
+    Ok(json!({ "status": resp.status, "body": resp.body }))
+}
+
+#[tauri::command]
 fn config_get(state: State<AppState>) -> Value {
     json!({
         "serverUrl": state.0.config.server_url,
@@ -159,6 +165,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             data_query,
             data_write,
+            data_get,
             data_store_set,
             data_store_get,
             sync_status,

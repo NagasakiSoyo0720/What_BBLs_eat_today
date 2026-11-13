@@ -2,6 +2,8 @@
 // webview 不直接 fetch 服务器。插件只能经本桥访问数据。
 // 浏览器开发模式（无 Tauri）提供内存回退，仅用于骨架调试，不触网。
 
+import { algorithms } from "./registry";
+
 export interface SyncStatus {
   status: string;
   lastSyncAt: string | null;
@@ -124,8 +126,15 @@ export const host = {
   },
 
   async algorithmsInvoke(name: string, input: unknown): Promise<unknown> {
+    const local = algorithms.get(name);
+    if (local) return local(input);
     if (!inTauri()) throw new Error(`ALGORITHM_UNAVAILABLE: ${name}`);
     return invoke("algorithms_invoke", { name, input });
+  },
+
+  async dataGet(path: string): Promise<WriteResult> {
+    if (!inTauri()) return { status: 200, body: null };
+    return (await invoke("data_get", { path })) as WriteResult;
   },
 
   async pluginList(): Promise<unknown[]> {

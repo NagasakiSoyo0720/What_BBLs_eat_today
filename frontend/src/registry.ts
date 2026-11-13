@@ -33,3 +33,11 @@ export function registerPlugin(m: PluginModule): void {
 export function registerNav(item: NavItem): void {
   pluginNav.push(item);
 }
+
+// 前端算法提供器注册表（§8.2/§8.3）：host.algorithmsInvoke 先查本地表再落 Rust 侧。
+export type AlgorithmFn = (input: unknown) => Promise<unknown> | unknown;
+export const algorithms = new Map<string, AlgorithmFn>();
+
+export function registerAlgorithm(name: string, fn: AlgorithmFn): void {
+  algorithms.set(name, fn);
+}

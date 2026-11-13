@@ -181,6 +181,15 @@ impl SessionManager {
             .map_err(transport_error)
     }
 
+    /// 只读 GET 通道（登录记录等非同步数据，§4.5）。
+    pub fn get(&self, path: &str) -> Result<ApiResponse, String> {
+        let cookie = self
+            .cookie
+            .as_deref()
+            .ok_or_else(|| "AUTH_REQUIRED: not logged in".to_string())?;
+        self.client.get(path, Some(cookie)).map_err(transport_error)
+    }
+
     /// PUT 写通道（感想 upsert 等），自动幂等键（§5.4）。
     pub fn put(&self, path: &str, body: &Value) -> Result<ApiResponse, String> {
         let key = uuid::Uuid::new_v4().to_string();

@@ -1,5 +1,5 @@
 import * as esbuild from "esbuild";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, existsSync } from "node:fs";
 
 mkdirSync("dist/assets", { recursive: true });
 await esbuild.build({
@@ -13,4 +13,9 @@ await esbuild.build({
   loader: { ".css": "text" },
 });
 cpSync("src/index.html", "dist/index.html");
+// vendored pdfjs（§6.3 本地解析，原文件不出本机）：构建时拷入 dist
+if (existsSync("vendor/pdfjs")) {
+  mkdirSync("dist/vendor", { recursive: true });
+  cpSync("vendor/pdfjs", "dist/vendor/pdfjs", { recursive: true });
+}
 console.log("frontend built -> dist/");

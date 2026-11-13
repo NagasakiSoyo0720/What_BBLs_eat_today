@@ -243,6 +243,9 @@
 - ADR-MAIN-31：全部子代理统一 dfmodel（DeepSeek-V4.1-Flash）+ effort medium（用户指令）：general-purpose/Explore/Plan 覆盖与 reference-researcher/field-collector/evidence-verifier/module-implementer agent 文件均已更新。
 - ADR-MAIN-32：设计研究委派 reference-researcher（纪律 0.3：学方法不抄代码、许可证分级阅读——专有产品只读公开文档/设计站）；主 Agent 提炼 token 与密度基调，连同来源与理由写入阶段四报告；UI 门禁附截图。
 - ADR-MAIN-33：设计裁决——v1 仅浅色主题（深色不在 spec，Carbon 深色台阶留作未来系统级更新）；课程块不做最小高度钳制（§6.2 保真实比例；热区=透明 outline+列表等价；pxPerMinute=0.8 时 45min≈36px，格内一行课程名+一行 12px 元信息、溢出省略，完整信息在列表/hover，UI 门禁实测）；身份色 oklch 六对，UI 门禁按对比矩阵终选；加载=骨架屏（替换转圈）。
+- ADR-MAIN-34：内置 pluginId 取 §6.4 字面裸 slug（compare/schedule-view/…，算法名 compare:v1 与路由 #/plugins/compare 为规范示例）；§8.2「system- 前缀保留」解释为保留命名空间（未来内置可用），内置身份以 author="system" 标记；第三方不得冒用内置 slug，fork 须新 id。
+- ADR-MAIN-35：配置与 data_dir 变更落盘后重启生效（§9.2 含重启验证）；指纹变更须显式确认（TOFU）。
+- ADR-MAIN-36：课表变更影响预览由 schedule-view 前端 TS 纯函数镜像 §6.2 矩阵实现（自有夹具测试）；服务器发布路径仍为唯一强制权威（Rust core analyze_discussion_impact）。
 
 ### 设计研究与 token 定稿（§6.7）
 

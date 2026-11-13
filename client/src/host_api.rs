@@ -121,6 +121,7 @@ impl HostApi {
     pub fn platform_capabilities(&self) -> Value {
         let c = self.state.platform.capabilities();
         json!({
+            "kernelVersion": sched_core::version::KERNEL_VERSION,
             "canAutostart": c.can_autostart,
             "canServerMode": c.can_server_mode,
             "canFilePicker": c.can_file_picker,

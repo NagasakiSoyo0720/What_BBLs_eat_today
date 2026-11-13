@@ -9,5 +9,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": []
   },
-  "include": ["src"]
+  "include": ["src", "../plugins/builtin/*/src"],
+  "exclude": ["**/*.test.ts"]
 }
