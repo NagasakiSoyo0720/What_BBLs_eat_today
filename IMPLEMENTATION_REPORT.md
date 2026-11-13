@@ -110,7 +110,33 @@
 - 主：`GET /api/dev-guide` 免认证 + 每日备份 + systemd unit 与部署文档 + 端到端集成测试。
 - 预先决策点：服务器新依赖经官方 crates.io 引入；Linux x86_64 正式产物需交叉编译工具链（阶段二在 Windows GNU 上开发测试，交叉编译方案在阶段五门禁另行报告）。
 
-**门禁状态：暂停。经用户确认后再进入阶段二（spec 0.3）。**
+**门禁状态：用户已确认（2026-11-13），进入阶段二。**
+
+---
+
+## 阶段二：服务器模式（进行中）
+
+任务对照（spec 第 10 节阶段二）：
+
+| # | 任务 | 执行者 | 状态 |
+|---|---|---|---|
+| 1 | server 基座：axum + rustls + rusqlite、迁移、.env | 主 | 进行中 |
+| 2 | 身份端点 | 子 A | 待委派（依赖基座） |
+| 3 | 课表写路径 | 子 B | 待委派（依赖基座） |
+| 4 | 讨论写路径 | 子 C | 待委派（依赖基座） |
+| 5 | 治理写路径 | 子 D | 待委派（依赖基座） |
+| 6 | 同步读路径 | 子 E | 待委派（依赖基座） |
+| 7 | dev-guide + 每日备份 + systemd + 端到端集成 | 主 | 待执行 |
+
+### 主 Agent 架构决策（阶段二）
+
+- ADR-MAIN-10：服务器基础设施表 `idempotency_keys(user_id, key, response, created_at)` 承载 §5.4 幂等去重；属内核同步基础设施（同 change_log），非共享业务数据类型，不违反 ADR-1，不同步。
+- ADR-MAIN-11：单 rusqlite 连接 + Arc<Mutex>（WAL、busy_timeout）；6 人规模毫秒级事务，不引连接池；bundled SQLite 免系统依赖。
+- ADR-MAIN-12：会话传输仅 HttpOnly Cookie（spec §4.1 字面）；Agent 同通道；不发明 Bearer 端点。
+- ADR-MAIN-13：`GET /api/dev-guide` 返回 JSON `{devGuideVersion, pluginGuideVersion, devGuide, pluginGuide}`（两份 Markdown 全文 + 版本号）。
+- ADR-MAIN-14：布尔列存储 INTEGER 0/1，同步 payload 经 db 层映射为 JSON true/false（sessions.revoked、schedules.is_current）；change_log.payload 列按 JSON 解析。
+- ADR-MAIN-15：requestId 由中间件生成 UUID，错误响应统一注入；成功响应不强制。
+- ADR-MAIN-16：便携 GNU 工具链 C 编译方案（Windows 开发机，经两轮 download agent 获取并验证）：rust 自带 mingw gcc/dlltool 均为残包装；zig 0.17.1 方案多轮失败（UBSan 插桩、CRT/线程模型与 rust self-contained mingw 混链启动崩溃、zig 链接器 sysroot 不兼容），放弃。最终采用 **MSYS2 官方 mingw-w64 GCC 16.2.0**（repo.msys2.org 直连 ~55KB/s，按官方镜像列表改用 TUNA 镜像 5.3MB/s；19 包依赖闭包由官方 mingw64.db DEPENDS 递归解析；**SHA256 19/19 与官方 db 匹配 + GPG 签名 19/19 GOODSIG**，msys2-keyring 验证）：CC/AR 指向 `.toolchain/mingw64/bin/gcc.exe|ar.exe`，dlltool 经 `-C dlltool` 显式指定；gcc/ar/dlltool/hello 编译运行实测通过。关键 quirk：mingw64/bin 必须以反斜杠 Windows 形式入 PATH（cc1 依赖同目录 DLL，缺失时 gcc 静默 exit 1）。TLS 加密栈统一 ring：rcgen `default-features=false, features=["ring","pem"]`；axum-server `tls-rustls-no-provider` + main 安装 ring provider，避免 aws-lc-rs 的 cmake/NASM 依赖。全部经 `scripts/dev-env.sh` 注入，零全局环境改动。
 
 ---
 

@@ -1,0 +1,150 @@
+use rusqlite::Connection;
+use serde_json::Value;
+
+pub fn now_utc() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+pub fn open(database_path: &str) -> Result<Connection, rusqlite::Error> {
+    if let Some(parent) = std::path::Path::new(database_path).parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let conn = Connection::open(database_path)?;
+    pragmas(&conn)?;
+    Ok(conn)
+}
+
+pub fn open_memory() -> Result<Connection, rusqlite::Error> {
+    let conn = Connection::open_in_memory()?;
+    pragmas(&conn)?;
+    Ok(conn)
+}
+
+fn pragmas(conn: &Connection) -> Result<(), rusqlite::Error> {
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "busy_timeout", 5000)?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(())
+}
+
+pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
+    conn.execute_batch(include_str!("schema.sql"))
+}
+
+pub fn init_admin(
+    conn: &Connection,
+    admin_username: &str,
+    fixed_password: &str,
+) -> Result<(), rusqlite::Error> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))?;
+    if count > 0 {
+        return Ok(());
+    }
+    let username = sched_core::identity::normalize_username(admin_username);
+    let hash = crate::auth::hash_password(fixed_password);
+    conn.execute(
+        "INSERT INTO users (id, username, display_name, password_hash, role, status, created_at, schema_version)
+         VALUES (?1, ?2, ?3, ?4, 'admin', 'active', ?5, 1)",
+        rusqlite::params![
+            uuid::Uuid::new_v4().to_string(),
+            username,
+            username,
+            hash,
+            now_utc()
+        ],
+    )?;
+    Ok(())
+}
+
+/// §5.4：业务写入同事务内追加 change_log。调用方持有事务。
+pub fn append_change_log(
+    conn: &Connection,
+    entity: &str,
+    entity_id: &str,
+    op: &str,
+    payload: &Value,
+    actor_id: Option<&str>,
+) -> Result<i64, rusqlite::Error> {
+    conn.execute(
+        "INSERT INTO change_log (entity, entity_id, op, payload, actor_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![entity, entity_id, op, payload.to_string(), actor_id, now_utc()],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn idempotency_lookup(
+    conn: &Connection,
+    user_id: &str,
+    key: &str,
+) -> Result<Option<String>, rusqlite::Error> {
+    let mut stmt =
+        conn.prepare("SELECT response FROM idempotency_keys WHERE user_id = ?1 AND key = ?2")?;
+    let mut rows = stmt.query(rusqlite::params![user_id, key])?;
+    match rows.next()? {
+        Some(row) => Ok(Some(row.get(0)?)),
+        None => Ok(None),
+    }
+}
+
+pub fn idempotency_store(
+    conn: &Connection,
+    user_id: &str,
+    key: &str,
+    response: &str,
+) -> Result<(), rusqlite::Error> {
+    conn.execute(
+        "INSERT OR IGNORE INTO idempotency_keys (user_id, key, response, created_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![user_id, key, response, now_utc()],
+    )?;
+    Ok(())
+}
+
+/// 行 → JSON（ADR-MAIN-14）：revoked/is_current 映射 bool；payload 列解析为 JSON。
+pub fn rows_to_json(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Value>, rusqlite::Error> {
+    let mut stmt = conn.prepare(sql)?;
+    let cols: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let mut rows = stmt.query(params)?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut map = serde_json::Map::new();
+        for (i, name) in cols.iter().enumerate() {
+            let v = match row.get_ref(i)? {
+                rusqlite::types::ValueRef::Null => Value::Null,
+                rusqlite::types::ValueRef::Integer(n) => {
+                    if name == "revoked" || name == "is_current" {
+                        Value::Bool(n != 0)
+                    } else {
+                        Value::from(n)
+                    }
+                }
+                rusqlite::types::ValueRef::Real(f) => Value::from(f),
+                rusqlite::types::ValueRef::Text(t) => {
+                    let s = String::from_utf8_lossy(t).into_owned();
+                    if name == "payload" {
+                        serde_json::from_str(&s).unwrap_or(Value::String(s))
+                    } else {
+                        Value::String(s)
+                    }
+                }
+                rusqlite::types::ValueRef::Blob(b) => Value::String(hex::encode(b)),
+            };
+            map.insert(name.clone(), v);
+        }
+        out.push(Value::Object(map));
+    }
+    Ok(out)
+}
+
+pub fn row_to_json_opt(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> Result<Option<Value>, rusqlite::Error> {
+    Ok(rows_to_json(conn, sql, params)?.into_iter().next())
+}

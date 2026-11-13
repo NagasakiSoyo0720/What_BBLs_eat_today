@@ -1,0 +1,16 @@
+[Unit]
+Description=Sched Server (SPEC-3.0 headless kernel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sched
+WorkingDirectory=/opt/sched
+EnvironmentFile=/opt/sched/.env
+ExecStart=/opt/sched/sched-server --mode=server
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
