@@ -1,0 +1,268 @@
+// 算法提供器 effect shell（ADR-MAIN-37）：只做宿主取数/写入、调用 pure core、
+// 返回契约响应。业务判定（映射、影响矩阵、请求组装）全部在 src/core/。
+// 外部调用方：pdf-import 经 host.algorithmsInvoke("schedule-view:impact:v1" |
+// "schedule-view:publish:v1", 发布输入)。
+
+import {
+  ALGORITHM_IMPACT,
+  ALGORITHM_PUBLISH,
+  emptyImpactReport,
+  isImpactAnalysisInput,
+  runImpactAlgorithm as runDirectImpact,
+  shapeImpactReport,
+  type AlgorithmRegistrar,
+} from "../core/algorithms";
+import {
+  analyzeImpactPreview,
+  buildImpactPreviewInput,
+  type ImpactAnalysisReport,
+  type ImpactBaseSnapshot,
+} from "../core/impact";
+import {
+  buildContractCreateRequest,
+  buildContractPublishRequest,
+  createdScheduleId,
+  normalizePublishContractInput,
+  pickBaseSchedule,
+  planDraftEntrySync,
+  shapePublishBlocked,
+  shapePublishFailure,
+  shapePublishResult,
+  type PublishContractInput,
+  type PublishContractResponse,
+} from "../core/publish";
+import { entriesWithWeeks } from "../core/query";
+import type {
+  DiscussionRef,
+  Schedule,
+  ScheduleEntry,
+  ScheduleEntryWeek,
+  TimeSlot,
+} from "../core/types";
+import {
+  buildDiscussions,
+  normalizeEntry,
+  normalizeSchedule,
+  normalizeSlot,
+  normalizeWeek,
+} from "./data";
+
+export interface AlgorithmHost {
+  dataQuery(entity: string, filter?: Record<string, unknown>): Promise<unknown[]>;
+  dataWrite(
+    method: string,
+    path: string,
+    body: unknown,
+  ): Promise<{ status: number; body: unknown }>;
+}
+
+export interface AlgorithmSnapshot {
+  schedules: Schedule[];
+  entries: ScheduleEntry[];
+  weeks: ScheduleEntryWeek[];
+  slots: TimeSlot[];
+  discussions: DiscussionRef[];
+}
+
+function is2xx(status: number): boolean {
+  return status >= 200 && status < 300;
+}
+
+/** 一次取回全部实体（6 人规模，客户端过滤）。 */
+export async function loadSnapshot(host: AlgorithmHost): Promise<AlgorithmSnapshot> {
+  const [schedulesRaw, entriesRaw, weeksRaw, reflectionsRaw, messagesRaw, slotsRaw] =
+    await Promise.all([
+      host.dataQuery("schedules"),
+      host.dataQuery("schedule_entries"),
+      host.dataQuery("schedule_entry_weeks"),
+      host.dataQuery("reflections"),
+      host.dataQuery("schedule_messages"),
+      host.dataQuery("time_slots"),
+    ]);
+  const entries = (entriesRaw as unknown[]).map(normalizeEntry);
+  return {
+    schedules: (schedulesRaw as unknown[]).map(normalizeSchedule),
+    entries,
+    weeks: (weeksRaw as unknown[]).map(normalizeWeek),
+    slots: (slotsRaw as unknown[]).map(normalizeSlot),
+    discussions: buildDiscussions(reflectionsRaw as unknown[], messagesRaw as unknown[], entries),
+  };
+}
+
+interface BaseContext {
+  snapshot: AlgorithmSnapshot;
+  base: Schedule;
+  impactBase: ImpactBaseSnapshot;
+  newSlots: TimeSlot[];
+}
+
+function scopeOf(
+  snapshot: AlgorithmSnapshot,
+  input: PublishContractInput,
+): { ownerId: string; termName: string } {
+  const draft = input.scheduleId
+    ? snapshot.schedules.find((s) => s.id === input.scheduleId)
+    : undefined;
+  return {
+    ownerId: draft?.owner_id ?? input.schedule.owner_id ?? "",
+    termName: draft?.term_name || input.schedule.term_name,
+  };
+}
+
+/** 取影响分析基线（当前已发布版本）与新旧节次钟点。 */
+async function loadBaseContext(
+  contract: PublishContractInput,
+  host: AlgorithmHost,
+): Promise<BaseContext | null> {
+  if (!contract.scheduleId) return null;
+  const snapshot = await loadSnapshot(host);
+  const base = pickBaseSchedule(
+    snapshot.schedules,
+    scopeOf(snapshot, contract),
+    contract.scheduleId,
+  );
+  if (!base) return null;
+  const baseEntries = snapshot.entries.filter((e) => e.schedule_id === base.id);
+  const baseEntryIds = new Set(baseEntries.map((e) => e.id));
+  const baseSlots = snapshot.slots.filter((s) => s.config_id === base.time_config_id);
+  const configured = snapshot.slots.filter(
+    (s) => s.config_id === contract.schedule.time_config_id,
+  );
+  return {
+    snapshot,
+    base,
+    impactBase: {
+      termStartDate: base.term_start_date || contract.schedule.term_start_date,
+      entries: baseEntries,
+      weeks: snapshot.weeks.filter((w) => baseEntryIds.has(w.entry_id)),
+      discussions: snapshot.discussions,
+      slots: baseSlots,
+    },
+    newSlots: configured.length > 0 ? configured : baseSlots,
+  };
+}
+
+function analyzeWith(
+  context: BaseContext,
+  contract: PublishContractInput,
+): ImpactAnalysisReport {
+  return analyzeImpactPreview(
+    buildImpactPreviewInput(context.impactBase, contract.entries, {
+      draftScheduleId: contract.scheduleId,
+      newSlots: context.newSlots,
+    }),
+  );
+}
+
+/** impact 算法：直接输入原样分析；发布输入则对照当前基线分析。 */
+export async function runImpactAlgorithm(
+  input: unknown,
+  host: AlgorithmHost,
+): Promise<ImpactAnalysisReport> {
+  if (isImpactAnalysisInput(input)) return shapeImpactReport(runDirectImpact(input));
+  const contract = normalizePublishContractInput(input);
+  const context = await loadBaseContext(contract, host);
+  if (!context) return emptyImpactReport();
+  return shapeImpactReport(analyzeWith(context, contract));
+}
+
+async function writeAll(
+  requests: ReadonlyArray<{ method: string; path: string; body?: unknown }>,
+  host: AlgorithmHost,
+): Promise<PublishContractResponse | null> {
+  for (const request of requests) {
+    const result = await host.dataWrite(request.method, request.path, request.body ?? null);
+    if (!is2xx(result.status)) return shapePublishFailure(result.status, result.body);
+  }
+  return null;
+}
+
+/** 无既有草稿：先建草稿（含条目），再发布。 */
+async function createThenPublish(
+  contract: PublishContractInput,
+  host: AlgorithmHost,
+): Promise<PublishContractResponse> {
+  let expected = contract.baseVersion;
+  if (expected === null) {
+    const schedules = (await host.dataQuery("schedules")).map(normalizeSchedule);
+    const base = pickBaseSchedule(
+      schedules,
+      { ownerId: contract.schedule.owner_id ?? "", termName: contract.schedule.term_name },
+      null,
+    );
+    expected = base ? base.version : 0;
+  }
+  const createRequest = buildContractCreateRequest(contract);
+  const created = await host.dataWrite(
+    createRequest.method,
+    createRequest.path,
+    createRequest.body ?? null,
+  );
+  if (!is2xx(created.status)) return shapePublishFailure(created.status, created.body);
+  const scheduleId = createdScheduleId(created.body);
+  if (!scheduleId) {
+    return {
+      ok: false,
+      status: created.status,
+      body: created.body,
+      error: "创建课表后响应缺少课表 ID，未执行发布。",
+    };
+  }
+  const publishRequest = buildContractPublishRequest(scheduleId, expected);
+  const published = await host.dataWrite(
+    publishRequest.method,
+    publishRequest.path,
+    publishRequest.body ?? null,
+  );
+  return shapePublishResult(published);
+}
+
+async function publishExistingDraft(
+  contract: PublishContractInput,
+  scheduleId: string,
+  host: AlgorithmHost,
+): Promise<PublishContractResponse> {
+  const context = await loadBaseContext(contract, host);
+  const report = context ? analyzeWith(context, contract) : emptyImpactReport();
+  if (report.ambiguousMappings.length > 0) return shapePublishBlocked(report);
+  if (context && contract.entries.length > 0) {
+    const draftEntries = entriesWithWeeks(
+      context.snapshot.entries,
+      context.snapshot.weeks,
+      scheduleId,
+    );
+    const plan = planDraftEntrySync(scheduleId, draftEntries, contract.entries);
+    const failed = await writeAll(plan.requests, host);
+    if (failed) return failed;
+  }
+  const expected = contract.baseVersion ?? context?.base.version ?? 0;
+  const publishRequest = buildContractPublishRequest(scheduleId, expected);
+  const published = await host.dataWrite(
+    publishRequest.method,
+    publishRequest.path,
+    publishRequest.body ?? null,
+  );
+  return shapePublishResult(published);
+}
+
+/**
+ * publish 算法：草稿条目落地（沿用逻辑身份）→ 歧义阻断 → POST publish
+ * （携带 expectedBaseVersion）→ 显式成功/失败响应。
+ */
+export async function runPublishAlgorithm(
+  input: unknown,
+  host: AlgorithmHost,
+): Promise<PublishContractResponse> {
+  const contract = normalizePublishContractInput(input);
+  if (!contract.scheduleId) return createThenPublish(contract, host);
+  return publishExistingDraft(contract, contract.scheduleId, host);
+}
+
+/** 注册入口：由 src/index.ts 绑定 ctx.host 后调用。 */
+export function registerScheduleAlgorithms(
+  register: AlgorithmRegistrar,
+  host: AlgorithmHost,
+): void {
+  register(ALGORITHM_IMPACT, (input) => runImpactAlgorithm(input, host));
+  register(ALGORITHM_PUBLISH, (input) => runPublishAlgorithm(input, host));
+}
