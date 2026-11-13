@@ -1,8 +1,11 @@
 /target
 /.toolchain
 /.worktrees
+/.work
 node_modules/
-dist/
+frontend/dist/*
+!frontend/dist/index.html
+client/gen/
 *.db
 *.db-wal
 *.db-shm

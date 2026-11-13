@@ -1,3 +1,107 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! Tauri 2 窗口壳（spec §3.2/ADR-13）：薄壳，只做 command 桥接。
+//! 前端一切服务器通信经这些 command 进入 Rust 内核（webview 不直接触网）。
+//! 业务逻辑全部在 sched-client 内核模块与 core 纯函数中，壳内无业务规则。
+
+use sched_client::config::Config;
+use sched_client::host_api::HostApi;
+use sched_client::plugin_loader::PluginRegistry;
+use sched_client::state::KernelState;
+use sched_platform::{Platform, WindowsPlatform};
+use serde_json::Value;
+use std::sync::Arc;
+use tauri::State;
+
+struct AppState(Arc<KernelState>);
+
+#[tauri::command]
+fn data_query(state: State<AppState>, entity: String, filter: Value) -> Result<Vec<Value>, String> {
+    HostApi::new(state.0.clone()).data_query(&entity, &filter)
+}
+
+#[tauri::command]
+fn data_write(state: State<AppState>, method: String, path: String, body: Value) -> Result<Value, String> {
+    HostApi::new(state.0.clone()).data_write(&method, &path, &body)
+}
+
+#[tauri::command]
+fn data_store_set(state: State<AppState>, plugin_id: String, key: String, value: Value) -> Result<(), String> {
+    HostApi::new(state.0.clone()).data_store_set(&plugin_id, &key, &value)
+}
+
+#[tauri::command]
+fn data_store_get(state: State<AppState>, plugin_id: String, key: String) -> Result<Option<Value>, String> {
+    HostApi::new(state.0.clone()).data_store_get(&plugin_id, &key)
+}
+
+#[tauri::command]
+fn sync_status(state: State<AppState>) -> Value {
+    HostApi::new(state.0.clone()).sync_status()
+}
+
+#[tauri::command]
+fn session_login(state: State<AppState>, username: String, password: String) -> Result<Value, String> {
+    state.0.session.lock().unwrap().login(&username, &password)
+}
+
+#[tauri::command]
+fn session_logout(state: State<AppState>) -> Result<(), String> {
+    state.0.session.lock().unwrap().logout()
+}
+
+#[tauri::command]
+fn session_current(state: State<AppState>) -> Option<Value> {
+    state.0.session.lock().unwrap().current_user().cloned()
+}
+
+#[tauri::command]
+fn platform_capabilities(state: State<AppState>) -> Value {
+    HostApi::new(state.0.clone()).platform_capabilities()
+}
+
+#[tauri::command]
+fn algorithms_invoke(state: State<AppState>, name: String, input: Value) -> Result<Value, String> {
+    HostApi::new(state.0.clone()).algorithms_invoke(&name, &input)
+}
+
+#[tauri::command]
+fn plugin_list(state: State<AppState>) -> Result<Vec<Value>, String> {
+    let reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    reg.list()
+}
+
 fn main() {
-    println!("sched-client stub (SPEC-3.0 phase 3)");
+    let platform = WindowsPlatform;
+    let data_dir = platform.default_data_dir();
+    // 首启写默认配置（服务器地址/指纹由阶段四引导向导填写）；
+    // 占位指纹保证内核可启动，未配置时不产生有效网络请求。
+    if !Config::config_path(&data_dir).exists() {
+        let _ = std::fs::create_dir_all(&data_dir);
+        let cfg = Config {
+            server_url: String::new(),
+            cert_fingerprint: "00".repeat(32),
+            paths: Default::default(),
+        };
+        let _ = cfg.save(&data_dir);
+    }
+    let state = KernelState::boot(&data_dir, Box::new(WindowsPlatform)).expect("kernel boot");
+    let _poll = state.spawn_polling();
+    tauri::Builder::default()
+        .manage(AppState(state))
+        .invoke_handler(tauri::generate_handler![
+            data_query,
+            data_write,
+            data_store_set,
+            data_store_get,
+            sync_status,
+            session_login,
+            session_logout,
+            session_current,
+            platform_capabilities,
+            algorithms_invoke,
+            plugin_list
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
 }
