@@ -82,9 +82,12 @@ function registerCoreRoutes(): void {
     const user = await host.sessionCurrent();
     root.replaceChildren();
     root.appendChild(el("h1", "", "课表比对"));
+    // 四态组件会清空传入容器：用独立 slot，避免把标题与状态行一并清掉。
+    const slot = el("div", "home-slot");
+    root.appendChild(slot);
     if (!user) {
       states.renderEmpty(
-        root,
+        slot,
         "尚未登录",
         "登录后即可设置学期与课表、导入 PDF、并与同学比对共同空闲时间。",
         "去登录",
@@ -93,14 +96,15 @@ function registerCoreRoutes(): void {
       return;
     }
     const st = await host.syncStatus();
-    root.appendChild(
+    root.insertBefore(
       el("p", "status-line", `连接：${st.status} ・ 数据截止：${st.lastSyncAt ?? "尚未同步"} ・ 游标：${st.cursor}`),
+      slot,
     );
     const plugins = (await host.pluginList()) as Array<Record<string, unknown>>;
     const enabled = plugins.filter((p) => p["status"] === "enabled");
     if (enabled.length === 0) {
       states.renderEmpty(
-        root,
+        slot,
         "还没有启用中的插件",
         "课表视图、比对、PDF 导入、感想留言都以插件形式提供；可在管理界面安装或启用。",
       );
@@ -123,7 +127,7 @@ function registerCoreRoutes(): void {
       }
       table.appendChild(tr);
     }
-    root.appendChild(table);
+    slot.appendChild(table);
   });
 
   registerRoute("/settings", async (root) => {

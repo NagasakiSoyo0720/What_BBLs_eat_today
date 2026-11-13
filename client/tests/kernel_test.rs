@@ -187,7 +187,10 @@ fn plugin_lifecycle_install_enable_switch_delete_uninstall() {
     reg.install(&src2, &m2).unwrap();
     reg.enable("compare-plus", "1.1.0").unwrap();
     let list = reg.list().unwrap();
-    let enabled: Vec<&Value> = list.iter().filter(|r| r["status"] == json!("enabled")).collect();
+    let enabled: Vec<&Value> = list
+        .iter()
+        .filter(|r| r["pluginId"] == json!("compare-plus") && r["status"] == json!("enabled"))
+        .collect();
     assert_eq!(enabled.len(), 1);
     assert_eq!(enabled[0]["version"], json!("1.1.0"));
 
@@ -199,8 +202,9 @@ fn plugin_lifecycle_install_enable_switch_delete_uninstall() {
     reg.uninstall("compare-plus").unwrap();
     assert!(!tmp.path().join("plugins/compare-plus").exists());
     let list = reg.list().unwrap();
-    assert!(list.iter().all(|r| r["status"] == json!("uninstalled")));
-    assert!(list.iter().all(|r| r["uninstalledAt"].is_string()));
+    let mine: Vec<&Value> = list.iter().filter(|r| r["pluginId"] == json!("compare-plus")).collect();
+    assert!(mine.iter().all(|r| r["status"] == json!("uninstalled")));
+    assert!(mine.iter().all(|r| r["uninstalledAt"].is_string()));
 }
 // ---------------------------------------------------------------------------
 // 阶段五：.schedpkg 包内容与 system 包校验
@@ -344,4 +348,33 @@ fn install_package_zip_checks_layout_sha_and_rejects_system() {
     )
     .unwrap_err();
     assert!(err.contains("system"), "{err}");
+}
+
+#[test]
+fn builtin_plugins_seeded_once_and_user_state_preserved() {
+    let tmp = TempDir::new().unwrap();
+    let config = Config {
+        server_url: "https://127.0.0.1:1".into(),
+        cert_fingerprint: "ab".repeat(32),
+        paths: Default::default(),
+    };
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+
+    let reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    let list = reg.list().unwrap();
+    let builtins: Vec<&Value> = list.iter().filter(|r| r["author"] == json!("system")).collect();
+    assert_eq!(builtins.len(), 5, "five builtins seeded");
+    assert!(builtins.iter().all(|r| r["status"] == json!("enabled")));
+    drop(reg);
+
+    // 用户禁用后再次打开：不重复插入、不把状态改回 enabled
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    reg.disable("compare", "1.0.0").unwrap();
+    drop(reg);
+    let reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    let list = reg.list().unwrap();
+    let compare: Vec<&Value> = list.iter().filter(|r| r["pluginId"] == json!("compare")).collect();
+    assert_eq!(compare.len(), 1);
+    assert_eq!(compare[0]["status"], json!("disabled"));
 }

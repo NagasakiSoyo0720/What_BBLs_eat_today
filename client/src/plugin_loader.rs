@@ -234,6 +234,45 @@ pub const HOST_API_GROUPS: &[&str] = &[
     "platform.capabilities",
 ];
 
+/// §4.6/§6：内置插件与第三方走同一生命周期；首次打开注册表时登记为已启用。
+/// 只在该 pluginId 没有任何记录时写入，保留用户后续的禁用/卸载选择。
+pub const BUILTIN_PLUGINS: &[(&str, &str)] = &[
+    ("onboarding-admin", "3.0.0"),
+    ("schedule-view", "0.1.0"),
+    ("pdf-import", "1.0.0"),
+    ("compare", "1.0.0"),
+    ("discussion", "3.0.0"),
+];
+
+fn seed_builtins(db: &rusqlite::Connection) -> Result<(), String> {
+    for (id, version) in BUILTIN_PLUGINS {
+        let existing: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM plugin_records WHERE plugin_id = ?1",
+                rusqlite::params![id],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if existing > 0 {
+            continue;
+        }
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        db.execute(
+            "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
+             VALUES (?1, ?2, ?3, 'system', ?4, 'enabled', ?5)",
+            rusqlite::params![
+                uuid::Uuid::new_v4().to_string(),
+                id,
+                version,
+                sched_core::version::DEV_GUIDE_VERSION,
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 pub struct PluginRegistry {
     db: rusqlite::Connection,
     plugins_dir: PathBuf,
@@ -257,6 +296,7 @@ impl PluginRegistry {
             )",
         )
         .map_err(|e| e.to_string())?;
+        seed_builtins(&db)?;
         let plugins_dir = config.resolve(data_dir, "plugins")?;
         Ok(Self { db, plugins_dir })
     }
