@@ -72,9 +72,12 @@ import "../../plugins/builtin/discussion/src/index";
 
 - 非硬依赖：无（本插件不调用 `algorithms.invoke`、`ui.dialog` 等）。
 - 能力探测：`host.has(group)`；任何探测异常按「缺失」处理（§8.3 禁止崩溃）。
-- 服务器缺口：当前服务器**没有重新关联（retarget）HTTP 端点**。UI 在
-  SOURCE_CHANGED / DETACHED 时展示状态与快照对比，并提供「重新关联」入口，
-  点击后说明该接口尚未开放；**不擅自拼接或猜测接口**，也不会在客户端转移感想。
+- 重新关联（retarget）：服务器已支持在同一感想端点上携带
+  `retarget_from_id`（`PUT /api/v1/schedules/{sid}/entries/{lid}/reflection?date=`，
+  ADR-MAIN-40）：仅所有者可用，目标日期复用 `validateReflectionTarget` 校验，
+  保留 `source_entry_revision_id`、`schedule_id_at_creation` 与 `entry_snapshot`。
+  本版本 UI 尚未接入目标课程实例选择流程：SOURCE_CHANGED / DETACHED 时展示
+  状态与快照对比，「重新关联」按钮明确说明界面入口尚未接入，绝不自动转移感想。
 - 409 并发冲突：显示「提交冲突」三要素，提供「重新载入后再提交」；
   401 引导重新登录；403 显示只读/治理说明；400 展示服务器字段校验信息。
 

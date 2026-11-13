@@ -393,6 +393,66 @@ async fn put_reflection(
 ) -> Result<Response, ApiError> {
     let date = require_date(&q)?;
     let payload = parse_body(&body)?;
+    // ADR-MAIN-40：重新关联（§6.5）——PUT 带 retarget_from_id 时把既有感想移动到新
+    // (logical,date)，复用现有端点不新增；仅所有者可操作，目标校验复用 core。
+    if let Some(from_id) = payload.get("retarget_from_id").and_then(Value::as_str) {
+        let idem = idem_key(&headers);
+        let mut conn = state.db.lock().map_err(|_| ApiError::internal())?;
+        if let Some(k) = &idem {
+            if let Some(resp) = replay(&conn, &user.id, k)? {
+                return Ok(resp);
+            }
+        }
+        let sched = load_accessible_schedule(&conn, &schedule_id, &user)?;
+        let entry = load_entry(&conn, &schedule_id, &logical)?;
+        let owner_id = sched["owner_id"].as_str().unwrap_or_default().to_string();
+        // 权限矩阵：重新关联仅所有者（§6.5，与 core RetargetReflection 同一判定）
+        let ctx = auth_ctx(&user, owner_id.clone(), None, true);
+        if !authorize_discussion_action(&ctx, &DiscussionAction::RetargetReflection) {
+            return Err(ApiError::permission_denied());
+        }
+        let old = db::row_to_json_opt(
+            &conn,
+            "SELECT * FROM reflections WHERE id = ?1 AND deleted_at IS NULL",
+            &[&from_id.to_string()],
+        )
+        .map_err(|_| ApiError::internal())?
+        .ok_or_else(ApiError::not_found)?;
+        if old["author_id"].as_str() != Some(user.id.as_str()) {
+            return Err(ApiError::permission_denied());
+        }
+        let spec = reflection_spec(&sched, &entry, weeks_for(&conn, entry["id"].as_str().unwrap_or(""))?);
+        let content = old["content"].as_str().unwrap_or_default().to_string();
+        validate_reflection_target(&spec, &date, &content).map_err(ApiError::validation)?;
+        let tx = conn.transaction().map_err(|_| ApiError::internal())?;
+        let clash: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM reflections WHERE author_id = ?1 AND logical_entry_id = ?2 AND entry_date = ?3 AND deleted_at IS NULL AND id <> ?4",
+                rusqlite::params![user.id, logical, date, from_id],
+                |r| r.get(0),
+            )
+            .map_err(|_| ApiError::internal())?;
+        if clash > 0 {
+            return Err(ApiError::new(StatusCode::CONFLICT, "VALIDATION_ERROR", "target occurrence already has a reflection"));
+        }
+        let now = db::now_utc();
+        let entry_id = entry["id"].as_str().unwrap_or_default().to_string();
+        tx.execute(
+            "UPDATE reflections SET logical_entry_id = ?2, entry_date = ?3, current_entry_revision_id = ?4, link_status = 'active', updated_at = ?5 WHERE id = ?1",
+            rusqlite::params![from_id, logical, date, entry_id, now],
+        )
+        .map_err(|_| ApiError::internal())?;
+        let moved = db::row_to_json_opt(&tx, "SELECT * FROM reflections WHERE id = ?1", &[&from_id.to_string()])
+            .map_err(|_| ApiError::internal())?
+            .ok_or_else(ApiError::internal)?;
+        db::append_change_log(&tx, "reflections", from_id, "upsert", &moved, Some(&user.id))
+            .map_err(|_| ApiError::internal())?;
+        if let Some(k) = &idem {
+            db::idempotency_store(&tx, &user.id, k, &moved.to_string()).map_err(|_| ApiError::internal())?;
+        }
+        tx.commit().map_err(|_| ApiError::internal())?;
+        return Ok((StatusCode::OK, Json(moved)).into_response());
+    }
     let content = body_str(&payload, "content")?.to_string();
     let idem = idem_key(&headers);
 

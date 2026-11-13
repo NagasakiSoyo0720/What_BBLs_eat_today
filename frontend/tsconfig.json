@@ -10,5 +10,5 @@
     "types": []
   },
   "include": ["src", "../plugins/builtin/*/src"],
-  "exclude": ["**/*.test.ts"]
+  "exclude": ["**/*.test.ts", "../plugins/**/*.test.ts"]
 }

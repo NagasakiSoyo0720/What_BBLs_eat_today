@@ -519,6 +519,11 @@ class PdfImportPage {
 
   private stepStatuses(): string[] {
     const states = ["waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting"];
+    // 未登录（denied）时流程尚未开始：所有步骤一律「等待」，
+    // 不得展示「字段映射 完成」这类未发生的进度（§6.7 真实内容规则）。
+    if (this.state.stage === "denied") {
+      return states;
+    }
     if (this.state.stage === "select") {
       states[0] = "active";
       return states;

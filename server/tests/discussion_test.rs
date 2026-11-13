@@ -449,6 +449,218 @@ async fn reflection_idempotency_key_replay() {
 }
 
 // ---------------------------------------------------------------------------
+// 感想重新关联（ADR-MAIN-40，§6.5 矩阵行 5 的解锁动作）
+// ---------------------------------------------------------------------------
+
+fn retarget_uri(f: &ScheduleFixture, logical: &str, date: &str) -> String {
+    format!("/api/v1/schedules/{}/entries/{}/reflection?date={}", f.schedule_id, logical, date)
+}
+
+async fn create_reflection(e: &Env, logical: &str, date: &str) -> Value {
+    let (s, b) = call(
+        &e.app,
+        "PUT",
+        &retarget_uri(&e.sched, logical, date),
+        Some(&e.owner_tok),
+        Some(json!({"content": "需要保留的感想"})),
+    )
+    .await;
+    assert_eq!(s, 200);
+    b
+}
+
+#[tokio::test]
+async fn retarget_moves_reflection_and_keeps_history() {
+    let e = env();
+    let original = create_reflection(&e, &e.sched.logical_entry_id, D_WEEK1).await;
+    let rid = original["id"].as_str().unwrap().to_string();
+    let target = seed_second_entry(&e.state, &e.sched);
+    let (s, moved) = call(
+        &e.app,
+        "PUT",
+        &retarget_uri(&e.sched, &target, D_WEEK1),
+        Some(&e.owner_tok),
+        Some(json!({"retarget_from_id": rid})),
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(moved["id"], json!(rid));
+    assert_eq!(moved["logical_entry_id"], json!(target));
+    assert_eq!(moved["entry_date"], json!(D_WEEK1));
+    assert_eq!(moved["link_status"], json!("active"));
+    assert_eq!(moved["current_entry_revision_id"], json!(target));
+    // 历史不变量（§4.3 不变量 6）：来源修订、创建时课表与条目快照不得被重新关联改写
+    assert_eq!(moved["source_entry_revision_id"], original["source_entry_revision_id"]);
+    assert_eq!(moved["schedule_id_at_creation"], original["schedule_id_at_creation"]);
+    assert_eq!(moved["entry_snapshot"], original["entry_snapshot"]);
+    // 旧实例不再有感想；新实例读到同一条
+    let (s, _) = call(
+        &e.app,
+        "GET",
+        &retarget_uri(&e.sched, &e.sched.logical_entry_id, D_WEEK1),
+        Some(&e.owner_tok),
+        None,
+    )
+    .await;
+    assert_eq!(s, 404);
+    let (s, g) = call(&e.app, "GET", &retarget_uri(&e.sched, &target, D_WEEK1), Some(&e.owner_tok), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(g["id"], json!(rid));
+    // 同步流水：创建 + 重新关联各一条 upsert
+    assert_eq!(
+        count(&e.state, "SELECT COUNT(*) FROM change_log WHERE entity = 'reflections'"),
+        2
+    );
+}
+
+#[tokio::test]
+async fn retarget_is_owner_only() {
+    let e = env();
+    let original = create_reflection(&e, &e.sched.logical_entry_id, D_WEEK1).await;
+    let rid = original["id"].as_str().unwrap().to_string();
+    let target = seed_second_entry(&e.state, &e.sched);
+    let (s, b) = call(
+        &e.app,
+        "PUT",
+        &retarget_uri(&e.sched, &target, D_WEEK1),
+        Some(&e.other_tok),
+        Some(json!({"retarget_from_id": rid})),
+    )
+    .await;
+    assert_eq!(s, 403);
+    assert_eq!(b["code"], json!("PERMISSION_DENIED"));
+    let (s, _) = call(
+        &e.app,
+        "GET",
+        &retarget_uri(&e.sched, &e.sched.logical_entry_id, D_WEEK1),
+        Some(&e.owner_tok),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "被拒绝的请求不得移动感想");
+}
+
+#[tokio::test]
+async fn retarget_validates_target_date() {
+    let e = env();
+    let original = create_reflection(&e, &e.sched.logical_entry_id, D_WEEK1).await;
+    let rid = original["id"].as_str().unwrap().to_string();
+    let target = seed_second_entry(&e.state, &e.sched);
+    for bad in [D_BAD_WEEKDAY, D_OUT_OF_WEEKS] {
+        let (s, b) = call(
+            &e.app,
+            "PUT",
+            &retarget_uri(&e.sched, &target, bad),
+            Some(&e.owner_tok),
+            Some(json!({"retarget_from_id": rid})),
+        )
+        .await;
+        assert_eq!(s, 400, "非法目标日期 {bad} 必须拒绝");
+        assert_eq!(b["code"], json!("VALIDATION_ERROR"));
+    }
+    let (s, g) = call(
+        &e.app,
+        "GET",
+        &retarget_uri(&e.sched, &e.sched.logical_entry_id, D_WEEK1),
+        Some(&e.owner_tok),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(g["id"], original["id"]);
+}
+
+#[tokio::test]
+async fn retarget_conflict_when_target_occurrence_has_reflection() {
+    let e = env();
+    let a = create_reflection(&e, &e.sched.logical_entry_id, D_WEEK1).await;
+    let target = seed_second_entry(&e.state, &e.sched);
+    let b_ref = create_reflection(&e, &target, D_WEEK1).await;
+    let (s, body) = call(
+        &e.app,
+        "PUT",
+        &retarget_uri(&e.sched, &target, D_WEEK1),
+        Some(&e.owner_tok),
+        Some(json!({"retarget_from_id": a["id"]})),
+    )
+    .await;
+    assert_eq!(s, 409);
+    // 两条均未被改写
+    let (s, ga) = call(
+        &e.app,
+        "GET",
+        &retarget_uri(&e.sched, &e.sched.logical_entry_id, D_WEEK1),
+        Some(&e.owner_tok),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(ga["id"], a["id"]);
+    let (s, gb) = call(&e.app, "GET", &retarget_uri(&e.sched, &target, D_WEEK1), Some(&e.owner_tok), None).await;
+    assert_eq!(s, 200);
+    assert_eq!(gb["id"], b_ref["id"]);
+    assert!(body["code"].is_string());
+}
+
+#[tokio::test]
+async fn retarget_unknown_or_deleted_source_is_404() {
+    let e = env();
+    let target = seed_second_entry(&e.state, &e.sched);
+    let missing = uuid::Uuid::new_v4().to_string();
+    let (s, b) = call(
+        &e.app,
+        "PUT",
+        &retarget_uri(&e.sched, &target, D_WEEK1),
+        Some(&e.owner_tok),
+        Some(json!({"retarget_from_id": missing})),
+    )
+    .await;
+    assert_eq!(s, 404);
+    assert_eq!(b["code"], json!("NOT_FOUND"));
+    // 软删除的感想不可作为重新关联来源
+    let original = create_reflection(&e, &e.sched.logical_entry_id, D_WEEK1).await;
+    let rid = original["id"].as_str().unwrap().to_string();
+    let (s, _) = call(
+        &e.app,
+        "DELETE",
+        &retarget_uri(&e.sched, &e.sched.logical_entry_id, D_WEEK1),
+        Some(&e.owner_tok),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200);
+    let (s, _) = call(
+        &e.app,
+        "PUT",
+        &retarget_uri(&e.sched, &target, D_WEEK1),
+        Some(&e.owner_tok),
+        Some(json!({"retarget_from_id": rid})),
+    )
+    .await;
+    assert_eq!(s, 404);
+}
+
+#[tokio::test]
+async fn retarget_idempotency_key_replay() {
+    let e = env();
+    let original = create_reflection(&e, &e.sched.logical_entry_id, D_WEEK1).await;
+    let target = seed_second_entry(&e.state, &e.sched);
+    let uri = retarget_uri(&e.sched, &target, D_WEEK1);
+    let body = json!({"retarget_from_id": original["id"]});
+    let headers = [("idempotency-key", "k-retarget-1")];
+    let (s1, b1) = callh(&e.app, "PUT", &uri, Some(&e.owner_tok), Some(body.clone()), &headers).await;
+    assert_eq!(s1, 200);
+    let (s2, b2) = callh(&e.app, "PUT", &uri, Some(&e.owner_tok), Some(body), &headers).await;
+    assert_eq!(s2, 200, "重放走缓存响应");
+    assert_eq!(b2, b1);
+    assert_eq!(
+        count(&e.state, "SELECT COUNT(*) FROM change_log WHERE entity = 'reflections'"),
+        2,
+        "重放不得追加新的 change_log"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // 根留言 / 直接回复感想
 // ---------------------------------------------------------------------------
 

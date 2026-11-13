@@ -5,7 +5,14 @@ import { host } from "./host";
 import { registerRoute, startRouter, navigate, setNotFound, currentPath } from "./router";
 import { createPluginSurface } from "./shadow";
 import * as states from "./ui/states";
-import { pluginModules, pluginNav, registerNav, type NavItem, type PluginContext } from "./registry";
+import { pluginModules, pluginNav, registerNav, registerAlgorithm, type NavItem, type PluginContext } from "./registry";
+// 内置插件自注册（§6 同权同流程）；side-effect import
+import "../../plugins/builtin/onboarding-admin/src/index";
+import "../../plugins/builtin/schedule-view/src/index";
+import "../../plugins/builtin/pdf-import/src/index";
+import "../../plugins/builtin/compare/src/index";
+import "../../plugins/builtin/discussion/src/index";
+import { registerCompareAlgorithms } from "../../plugins/builtin/compare/src/index";
 
 function el(tag: string, cls = "", text = ""): HTMLElement {
   const n = document.createElement(tag);
@@ -177,6 +184,11 @@ async function boot(): Promise<void> {
       navigate,
     };
     await m.register(ctx);
+  }
+
+  // compare:v1 前端算法提供器接入 host 分发（ADR-MAIN-37）
+  for (const [name, fn] of Object.entries(registerCompareAlgorithms()) as [string, import("./registry").AlgorithmFn][]) {
+    registerAlgorithm(name, fn);
   }
 
   registerCoreRoutes();

@@ -224,19 +224,19 @@
 
 ---
 
-## 阶段四：前端框架与五个内置插件（进行中）
+## 阶段四：前端框架与五个内置插件（完成，门禁待用户确认）
 
 任务对照（spec 第 10 节阶段四）：
 
 | # | 任务 | 执行者 | 状态 |
 |---|---|---|---|
-| 1 | 前端骨架：设计研究 + token、TS/esbuild、hash 路由、导航壳、四态组件、Shadow Root、响应式基座、host.has | 主 | 进行中 |
-| 2 | onboarding-admin | 子 A | 待委派 |
-| 3 | schedule-view | 子 B | 待委派 |
-| 4 | pdf-import | 子 C | 待委派 |
-| 5 | compare | 子 D | 待委派 |
-| 6 | discussion | 子 E | 待委派 |
-| 7 | 插件间集成与降级验证 | 主 | 待执行 |
+| 1 | 前端骨架：设计研究 + token、TS/esbuild、hash 路由、导航壳、四态组件、Shadow Root、响应式基座、host.has | 主 | 完成 5f8273f/b92a2d8（设计研究 `.work/design-research.md`；token `frontend/src/tokens.css`） |
+| 2 | onboarding-admin | 子 A | 完成 f78c9f1（18 文件，wizard/admin/governance/pkg 共 75 测试） |
+| 3 | schedule-view | 子 B | 完成 a4e09c4（配置编辑、比例周视图、查询、草稿发布；142 测试） |
+| 4 | pdf-import | 子 C | 完成 f4f46f1（vendored pdfjs 七步管线；89 测试） |
+| 5 | compare | 子 D | 完成 a55ee8a（并行视图 + 共同空闲 + 5 黄金夹具；37 测试） |
+| 6 | discussion | 子 E | 完成 04f65ce（双板块 + 线程树；74 测试） |
+| 7 | 插件间集成与降级验证 | 主 | 完成 49a33dc + 203ff4c（内置插件自注册、算法注册表、`:host` token 作用域、`kernelVersion`、data_get 读通道） |
 
 ### 主 Agent 架构决策（阶段四）
 
@@ -262,18 +262,68 @@
 token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4px 基数 8px 节奏；圆角 4/6/full；productive 密度格内 1.3/线程 1.5；显式 CJK 字体栈；状态三件套与六身份色对）。
 弃选理由：Notion（无公开设计文档）、Things 3（触屏取向）、Spectrum（与 Carbon 重叠，备选）、AntD（默认蓝与圆润卡片同反 slop 冲突）、M3（触摸密度与桌面指针场景相反）。
 
+### 主 Agent 架构决策（阶段四后半：集成与收尾）
+
+- ADR-MAIN-37：跨插件算法契约——`schedule-view` 提供 `schedule-view:impact:v1` / `schedule-view:publish:v1`，`compare` 提供 `compare:v1`，均以 `algorithms.invoke` 经前端算法注册表（`frontend/src/registry.ts`）分发；`host.algorithmsInvoke` 先查本地表再落 Rust 侧。插件之间不直接 import 业务代码（§8.3）。
+- ADR-MAIN-38：内置插件在前端入口 `main.ts` 以 side-effect import 自注册（`registerPlugin`/`registerRoute`/`registerNav`），与第三方插件走同一 `PluginContext`，无后门（§6、§8.1）。
+- ADR-MAIN-39：设计 token 在 Shadow Root 内以 `:host` 作用域注入（`tokens.css`），插件只消费 token，不自造色板/字号（§8.4）；`host.has` 能力探测缺失时降级不崩溃。
+- ADR-MAIN-40：感想重新关联复用既有感想端点：`PUT .../reflection?date=` 请求体携带 `retarget_from_id` 时执行重新关联；仅所有者（core `RetargetReflection` 矩阵）；目标日期复用 `validateReflectionTarget`；**保留** `source_entry_revision_id`、`schedule_id_at_creation`、`entry_snapshot`（§4.3 不变量 6），只更新 `logical_entry_id`/`entry_date`/`current_entry_revision_id`/`link_status`/`updated_at`，同事务追加 change_log 与幂等键。目标实例已有未删除感想时 409，双方均不改变。UI 目标选择流程不在本阶段（README 已显式说明）。
+
+### 阶段四门禁报告
+
+**已实现内容**
+
+- 前端骨架：hash 路由（`#/plugins/{pluginId}` 命名空间强制）、导航壳、四态组件、Shadow Root 容器、设计 token（`tokens.css`，三层变量）、响应式基座、`host.has` 能力探测、骨架屏加载态。
+- 五个内置插件全部落地（同 manifest / 同加载流程 / `author: "system"`）：onboarding-admin（向导、管理、治理记录、包安装器、插件管理）、schedule-view（节次配置、比例周视图、窄屏卡片、查询、草稿与发布、影响预览）、pdf-import（vendored pdfjs 本地七步管线，原文件不出本机）、compare（2～6 人并行视图、冲突、共同忙碌/空闲）、discussion（双板块、逻辑无限层、视觉 3 层扁平、权限按 ViewModel 渲染）。
+- 插件间集成：内置插件自注册；`compare:v1`、`schedule-view:impact:v1`/`publish:v1` 算法注册与分发；`data_get` 读通道（登录记录等 GET 路径不再伪装为写请求）；`:host` token 作用域；`kernelVersion` 上报；pdfjs 构建期拷入 dist。
+- UI 门禁修复：pdf-import 未登录（`denied`）时步骤条误显示「字段映射 完成」等虚假进度——已改为全部「等待」（§6.7 真实内容规则）。
+- 降级验证：`algorithms.invoke` 缺失时 pdf-import 阻断发布并提示手工录入；`data.query` 缺失时提示且仍可解析/校正；`session.current` 为空显示登录空态；插件均不崩溃（各 README 降级表 + 单测覆盖）。
+- 截图实证（真实 Tauri 窗口 1200×800 逻辑像素，PrintWindow，不含桌面其它窗口）：`.work/phase4-home.png`、`phase4-onboarding-admin.png`、`phase4-schedule-view.png`、`phase4-pdf-import.png`、`phase4-compare.png`、`phase4-discussion.png`。截图脚本 `.work/capture-phase4.ps1`（UI Automation 导航 + PrintWindow）。
+- 反 slop 核对（§6.7/§11.20）：无默认蓝紫渐变、无 emoji 图标、无等宽圆角卡片网格、无装饰插画、无无意义动效；空态均给出可执行入口（「去登录」「打开课表视图」「去课表视图」）；正文 14px、字号层级 ≤4、CJK 字体栈显式、浅色主题对比度按 token 校验表。
+
+**测试结果**
+
+- `cargo test --workspace`：**316 passed / 0 failed**（core 160 + server 95 + client 61）。server 95 = identity 17 + schedules 17 + discussion 27（含新增 retarget 6）+ governance 13 + sync 13 + foundation 6 + e2e 2。
+- 前端 `npm test`（Vitest）：**417 passed / 33 文件**（onboarding 75 + schedule-view 142 + pdf-import 89 + compare 37 + discussion 74；compare 夹具测试与 Rust 侧共用 `fixtures/compare/` 5 个黄金夹具，跨语言契约一致）。
+- `npm run typecheck`（tsc --noEmit）通过；`npm run build` 通过（`app.js` 543.5KB，含五个内置插件与 vendored pdfjs 拷贝）。
+- 环境：Windows x86_64，rustc 1.100.0 MSVC + VS Build Tools 2022 + WebView2 157；Node 24.18 / TypeScript 5.9 / Vitest 3.2 / esbuild 0.25。
+
+**性能预算实测（§9.6）**
+
+测试环境：Intel Core Ultra 5 225H（14 逻辑核）/ 31.4GB RAM / Windows 11 200% DPI；**debug 构建**、热缓存，非 spec 要求的低端机。以下为已测项：
+
+| 指标 | warning / error | 实测 | 结论 |
+|---|---|---|---|
+| 冷启动到可交互（登录空态可见） | 3s / 6s | 3 次：443 / 544 / 668 ms（窗口句柄 140～207ms） | 远低于 warning |
+| 空闲 CPU（轮询睡眠态，10s 采样） | 1% / 5% | 进程树（client + 6 个 WebView2 + conhost）≈ 0.00% | 远低于 warning |
+| 空闲常驻内存 | 400MB / 700MB | 进程树 396.5MB（主进程 34.6MB） | 低于 warning（接近阈值） |
+| 6 人比对计算（pure core，不含渲染） | 1s / 2.5s | avg 0.103ms / p95 0.205ms（300 次） | 仅算法口径，渲染未测 |
+| 500 条留言 + 3 层嵌套 ViewModel 构建（不含 DOM） | 800ms / 2s | avg 27.2ms / p95 38.5ms（100 次） | 仅 ViewModel 口径，渲染未测 |
+| 50 页 PDF 解析出草稿 | 10s / 30s | **未实测**（需要真实 50 页 PDF 样本与低端机） | 阶段五补测 |
+
+说明：比对首帧、留言渲染、PDF 解析三项的**端到端 UI 渲染**尚未在低端配置实测；上表两项为 pure core 口径，不能替代 full-frame 指标。阶段五需按 §9.6 在低端机/限流环境补测，或由用户确认放宽口径。
+
+**已知缺口（本阶段不阻塞，阶段五处理）**
+
+1. discussion 的「重新关联」UI 目标选择流程未接入（服务器能力已就绪，README/UI 文案已如实说明，不伪造成功）。
+2. 性能预算的 3 项端到端 UI 渲染指标未在低端机实测（见上表）。
+3. 阶段五：`.schedpkg` 打包与 sha256 回填、NSIS 一体安装包、Linux 交叉编译、devkit/源码快照、迁移演练、流量实测。
+
+**门禁状态：待用户确认后进入阶段五。**
+
 ---
 
 ## 第 11 节验收自检累计
 
-- 第 12 项（部分）：Rust 侧纯函数测试与黄金夹具全过（160 测试 + 5 夹具）；前端侧跑同一批夹具待阶段四。
-- 第 13 项（部分）：core 无平台 API 与 #[cfg] grep 验证通过；平台能力清单驱动 UI 显隐待阶段三。
-- 第 2 项（服务器侧）：管理员建号/NFC 唯一/Argon2id/最近登录/最后管理员保护——identity 17 测试覆盖；客户端侧待阶段三/四。
-- 第 3 项（服务器侧）：同步读路径 + 草稿隔离 + 写在线直连——sync 13 + e2e 覆盖；客户端断网缓存待阶段三。
-- 第 8 项（服务器侧）：感想唯一/权限矩阵强制/409——discussion 21 + schedules 17 + e2e 覆盖；双板块视觉与变更联动展示待阶段四。
+- 第 12 项：Rust 侧纯函数测试与黄金夹具全过；前端侧 compare 夹具测试直接读取同一批 `fixtures/compare/*.json`（6 测试）并通过。
+- 第 13 项（部分）：core 无平台 API 与 #[cfg] grep 验证通过；平台能力清单驱动 UI 显隐（设置页按 `canAutostart/canServerMode/canFilePicker/canCustomDataDir` 渲染）。
+- 第 2 项（服务器侧）：管理员建号/NFC 唯一/Argon2id/最近登录/最后管理员保护——identity 17 测试覆盖；客户端管理页与登录记录页已落地。
+- 第 3 项（服务器侧）：同步读路径 + 草稿隔离 + 写在线直连——sync 13 + e2e 覆盖；客户端断网缓存由 sync_engine 16 + session 10 覆盖。
+- 第 8 项（服务器侧）：感想唯一/权限矩阵强制/409——discussion 27 + schedules 17 + e2e 覆盖；双板块与视觉 3 层线程已落地；重新关联端点 6 测试覆盖，UI 目标选择待阶段五。
 - 第 9 项：/api/dev-guide 免认证 DEV-GUIDE-3.0——foundation + e2e 覆盖。
-- 第 11 项（服务器侧）：提案/快照/记名/2/3/数学否决/撤回/只追加/无自动部署——governance 13 + e2e 覆盖；客户端本地重算待阶段四。
-- 第 1 项（部分）：客户端本地渲染已实证（Tauri 窗口截图）；安装包形态待阶段五。
+- 第 11 项（服务器侧）：提案/快照/记名/2/3/数学否决/撤回/只追加/无自动部署——governance 13 + e2e 覆盖；客户端治理页含本地计票重算（onboarding-admin governance 15 测试）。
+- 第 1 项（部分）：客户端本地渲染已实证（Tauri 窗口截图 6 张）；安装包形态待阶段五。
 - 第 3 项：客户端同步/断网可读/写在线——sync_engine 16 + session 10 + kernel 4 覆盖。
 - 第 5 项：指纹钉扎 + TOFU 手动确认——http 3 + session 10 覆盖（错误指纹拒绝、未确认拒绝更新）。
 - 第 17 项：data_dir 整体迁移 + 失败回退 + 能力门控——data_dir 9 + platform 覆盖；core 无绝对路径 grep 已于阶段一验证。
+- 第 20 项（部分）：反 slop 清单核对通过，阶段四 UI 门禁附 6 张真实窗口截图；空态/错误态文案遵守真实内容规则。阶段五安装包与低端机复测后完成整项。

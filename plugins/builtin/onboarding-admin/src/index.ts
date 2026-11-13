@@ -789,7 +789,7 @@ async function renderLogins(ctx: Ctx, root: HTMLElement): Promise<void> {
   }
   let result: { status: number; body: unknown };
   try {
-    result = await ctx.host.dataWrite("GET", "/api/v1/users/me/logins", {});
+    result = await ctx.host.dataGet("/api/v1/users/me/logins");
   } catch (e) {
     ctx.states.renderError(root, {
       what: "无法读取最近登录记录",
