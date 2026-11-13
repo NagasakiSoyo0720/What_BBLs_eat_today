@@ -1,0 +1,55 @@
+{
+  "name": "boundary-adjacent",
+  "description": "边界相邻：周同学 08:45 结束、08:45 开始的下一节首尾相接（本人两节合并），吴同学 09:30 起接在 09:30 之后，半开区间 [start,end) 下均不报冲突。",
+  "input": {
+    "week_no": 2,
+    "window": { "start_minute": 480, "end_minute": 660 },
+    "min_free_minutes": 30,
+    "participants": [
+      {
+        "user_id": "u-zhou",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:45", "end_time": "09:30" }
+        ],
+        "entries": [
+          { "id": "e-zhou-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "编译原理", "teacher": "孙立群", "weeks": [1, 2, 3] },
+          { "id": "e-zhou-2", "weekday": 1, "start_slot_no": 2, "end_slot_no": 2, "course_name": "软件工程", "teacher": "周雅", "weeks": [1, 2] }
+        ]
+      },
+      {
+        "user_id": "u-wu",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "09:30", "end_time": "10:15" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "10:30", "end_time": "11:15" }
+        ],
+        "entries": [
+          { "id": "e-wu-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "计算机网络", "teacher": "吴大伟", "weeks": [2, 3, 4] }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": [],
+    "busy_by_user": {
+      "u-zhou": [
+        { "start": 480, "end": 570, "source_entry_ids": ["e-zhou-1", "e-zhou-2"] }
+      ],
+      "u-wu": [
+        { "start": 570, "end": 615, "source_entry_ids": ["e-wu-1"] }
+      ]
+    },
+    "pairwise_conflicts": [],
+    "common_busy": [],
+    "common_free": [
+      { "start": 615, "end": 660, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 480, "end": 570, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-zhou"] },
+      { "start": 570, "end": 615, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-wu"] },
+      { "start": 615, "end": 660, "kind": "ALL_FREE", "busy_user_ids": [] }
+    ]
+  }
+}

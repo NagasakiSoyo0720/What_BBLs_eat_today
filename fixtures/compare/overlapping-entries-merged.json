@@ -1,0 +1,73 @@
+{
+  "name": "overlapping-entries-merged",
+  "description": "个人重叠与首尾相接课程先合并再参与比对：郭同学两节课首尾相接合并、林同学两门课重叠合并，合并区间保留 source_entry_ids 可回溯；冲突明细与共同忙碌均基于合并后区间计算。",
+  "input": {
+    "week_no": 4,
+    "window": { "start_minute": 480, "end_minute": 720 },
+    "min_free_minutes": 20,
+    "participants": [
+      {
+        "user_id": "u-guo",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "09:00" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "09:00", "end_time": "10:00" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:30", "end_time": "11:30" }
+        ],
+        "entries": [
+          { "id": "e-guo-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "大学英语", "teacher": "李华", "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+          { "id": "e-guo-2", "weekday": 1, "start_slot_no": 2, "end_slot_no": 2, "course_name": "高等数学", "teacher": "张明理", "weeks": [4] },
+          { "id": "e-guo-3", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "体育", "teacher": "赵晴", "weeks": [4] }
+        ]
+      },
+      {
+        "user_id": "u-lin",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "09:40", "end_time": "10:25" },
+          { "weekday": 1, "slot_no": 4, "label": "第4节", "start_time": "10:35", "end_time": "11:20" }
+        ],
+        "entries": [
+          { "id": "e-lin-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "高等数学（下）", "teacher": "张明理", "weeks": [1, 2, 3, 4, 5, 6, 7, 8] },
+          { "id": "e-lin-2", "weekday": 1, "start_slot_no": 2, "end_slot_no": 3, "course_name": "线性代数", "teacher": "王建国", "weeks": [2, 4, 6] },
+          { "id": "e-lin-3", "weekday": 1, "start_slot_no": 4, "end_slot_no": 4, "course_name": "复变函数", "teacher": "林巧稚", "weeks": [4] }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": [],
+    "busy_by_user": {
+      "u-guo": [
+        { "start": 480, "end": 600, "source_entry_ids": ["e-guo-1", "e-guo-2"] },
+        { "start": 630, "end": 690, "source_entry_ids": ["e-guo-3"] }
+      ],
+      "u-lin": [
+        { "start": 480, "end": 625, "source_entry_ids": ["e-lin-1", "e-lin-2"] },
+        { "start": 635, "end": 680, "source_entry_ids": ["e-lin-3"] }
+      ]
+    },
+    "pairwise_conflicts": [
+      { "user_a": "u-guo", "user_b": "u-lin", "start": 480, "end": 600, "source_entry_ids_a": ["e-guo-1", "e-guo-2"], "source_entry_ids_b": ["e-lin-1", "e-lin-2"] },
+      { "user_a": "u-guo", "user_b": "u-lin", "start": 635, "end": 680, "source_entry_ids_a": ["e-guo-3"], "source_entry_ids_b": ["e-lin-3"] }
+    ],
+    "common_busy": [
+      { "start": 480, "end": 600, "source_entry_ids": [] },
+      { "start": 635, "end": 680, "source_entry_ids": [] }
+    ],
+    "common_free": [
+      { "start": 690, "end": 720, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 480, "end": 600, "kind": "ALL_BUSY", "busy_user_ids": ["u-guo", "u-lin"] },
+      { "start": 600, "end": 625, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-lin"] },
+      { "start": 625, "end": 630, "kind": "ALL_FREE", "busy_user_ids": [] },
+      { "start": 630, "end": 635, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-guo"] },
+      { "start": 635, "end": 680, "kind": "ALL_BUSY", "busy_user_ids": ["u-guo", "u-lin"] },
+      { "start": 680, "end": 690, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-guo"] },
+      { "start": 690, "end": 720, "kind": "ALL_FREE", "busy_user_ids": [] }
+    ]
+  }
+}
