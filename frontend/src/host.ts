@@ -133,6 +133,35 @@ export const host = {
     return (await invoke("plugin_list")) as unknown[];
   },
 
+  async configGet(): Promise<{ serverUrl: string; certFingerprint: string; dataDir: string }> {
+    if (!inTauri()) return { serverUrl: "", certFingerprint: "", dataDir: "" };
+    return (await invoke("config_get")) as {
+      serverUrl: string;
+      certFingerprint: string;
+      dataDir: string;
+    };
+  },
+
+  async configSet(serverUrl: string, certFingerprint: string, fingerprintConfirmed: boolean): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("config_set", { serverUrl, certFingerprint, fingerprintConfirmed });
+  },
+
+  async dataDirMigrate(newDir: string): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("data_dir_migrate", { newDir });
+  },
+
+  async pluginInstall(filename: string, bytes: Uint8Array): Promise<unknown> {
+    if (!inTauri()) throw new Error("HOST_UNAVAILABLE: not running inside Tauri");
+    return invoke("plugin_install_package", { filename, bytes: Array.from(bytes) });
+  },
+
+  async appRestart(): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("app_restart");
+  },
+
   // §8.3：非硬依赖能力调用前必须探测，缺失优雅降级
   async has(group: string): Promise<boolean> {
     const caps = await this.platformCapabilities();

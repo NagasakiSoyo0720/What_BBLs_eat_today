@@ -387,6 +387,55 @@ impl PluginRegistry {
     }
 }
 
+/// .schedpkg（ZIP）安装：解包到临时目录 → 文件名/manifest 一致性（§7.3）→
+/// 内容 SHA-256 → manifest 校验 → 注册安装。临时目录由调用方清理。
+pub fn install_package_zip(
+    reg: &mut PluginRegistry,
+    filename: &str,
+    bytes: &[u8],
+    tmp: &Path,
+) -> Result<Value, String> {
+    let (slug, version, kind) = parse_filename(filename)?;
+    std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
+    let cursor = std::io::Cursor::new(bytes);
+    let mut archive = zip::ZipArchive::new(cursor).map_err(|e| format!("zip: {e}"))?;
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
+        let rel = match file.enclosed_name() {
+            Some(p) => p.to_path_buf(),
+            None => return Err("zip entry path unsafe".into()),
+        };
+        let out = tmp.join(&rel);
+        if file.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut buf = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut buf).map_err(|e| e.to_string())?;
+            std::fs::write(&out, buf).map_err(|e| e.to_string())?;
+        }
+    }
+    let manifest_text = std::fs::read_to_string(tmp.join("manifest.json"))
+        .map_err(|_| "package missing manifest.json".to_string())?;
+    let manifest: Value = serde_json::from_str(&manifest_text).map_err(|e| e.to_string())?;
+    let mid = if kind == "plugin" {
+        manifest["pluginId"].as_str()
+    } else {
+        manifest["packageId"].as_str()
+    };
+    if mid != Some(slug.as_str())
+        || manifest["version"].as_str() != Some(version.as_str())
+        || manifest["kind"].as_str() != Some(kind.as_str())
+    {
+        return Err("filename and manifest id/version/kind mismatch (7.3)".into());
+    }
+    let sha = content_sha256(tmp)?;
+    let m = validate_manifest(&manifest, &sha)?;
+    reg.install(tmp, &m)
+}
+
 fn copy_tree(src: &Path, dest: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
     for entry in std::fs::read_dir(src).map_err(|e| e.to_string())? {

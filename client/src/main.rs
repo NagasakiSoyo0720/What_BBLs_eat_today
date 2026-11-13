@@ -9,9 +9,9 @@ use sched_client::host_api::HostApi;
 use sched_client::plugin_loader::PluginRegistry;
 use sched_client::state::KernelState;
 use sched_platform::{Platform, WindowsPlatform};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
-use tauri::State;
+use tauri::{Manager, State};
 
 struct AppState(Arc<KernelState>);
 
@@ -71,6 +71,64 @@ fn plugin_list(state: State<AppState>) -> Result<Vec<Value>, String> {
     reg.list()
 }
 
+#[tauri::command]
+fn config_get(state: State<AppState>) -> Value {
+    json!({
+        "serverUrl": state.0.config.server_url,
+        "certFingerprint": state.0.config.cert_fingerprint,
+        "dataDir": state.0.data_dir.to_string_lossy(),
+    })
+}
+
+/// ADR-MAIN-35：配置变更落盘后重启生效；指纹变更须用户显式确认（ADR-13 TOFU）。
+#[tauri::command]
+fn config_set(
+    state: State<AppState>,
+    server_url: String,
+    cert_fingerprint: String,
+    fingerprint_confirmed: bool,
+) -> Result<(), String> {
+    let mut cfg = state.0.config.clone();
+    if cert_fingerprint != cfg.cert_fingerprint && !fingerprint_confirmed {
+        return Err("TOFU: fingerprint change requires explicit user confirmation (ADR-13)".into());
+    }
+    cfg.server_url = server_url;
+    cfg.cert_fingerprint = cert_fingerprint;
+    cfg.save(&state.0.data_dir)
+}
+
+#[tauri::command]
+fn data_dir_migrate(state: State<AppState>, new_dir: String) -> Result<(), String> {
+    sched_client::data_dir::migrate_data_dir(
+        &state.0.data_dir,
+        std::path::Path::new(&new_dir),
+        &state.0.config,
+    )?;
+    Ok(())
+}
+
+#[tauri::command]
+fn plugin_install_package(
+    state: State<AppState>,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<Value, String> {
+    let tmp = state
+        .0
+        .data_dir
+        .join("cache")
+        .join(format!("pkg-{}", uuid::Uuid::new_v4()));
+    let mut reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    let result = sched_client::plugin_loader::install_package_zip(&mut reg, &filename, &bytes, &tmp);
+    let _ = std::fs::remove_dir_all(&tmp);
+    result
+}
+
+#[tauri::command]
+fn app_restart(app: tauri::AppHandle) {
+    tauri::process::restart(&app.env());
+}
+
 fn main() {
     let platform = WindowsPlatform;
     let data_dir = platform.default_data_dir();
@@ -109,7 +167,12 @@ fn main() {
             session_current,
             platform_capabilities,
             algorithms_invoke,
-            plugin_list
+            plugin_list,
+            config_get,
+            config_set,
+            data_dir_migrate,
+            plugin_install_package,
+            app_restart
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
