@@ -1,0 +1,43 @@
+// 课表视图插件入口（§8.6）：注册导航、路由与两个算法提供器。
+import * as pluginRegistry from "../../../../frontend/src/registry";
+import { registerPlugin } from "../../../../frontend/src/registry";
+import { ALGORITHM_IMPACT, ALGORITHM_PUBLISH, type AlgorithmRegistrar } from "./core/algorithms";
+import { registerScheduleAlgorithms } from "./ui/algorithm-provider";
+import { renderPublishPage } from "./ui/publish-page";
+import { renderSchedulePage } from "./ui/schedule-page";
+import { renderTimeConfigPage } from "./ui/time-config-page";
+
+export { registerScheduleAlgorithms } from "./ui/algorithm-provider";
+export { ALGORITHM_IMPACT, ALGORITHM_PUBLISH } from "./core/algorithms";
+
+/**
+ * 前端算法注册通道（registry.registerAlgorithm）由前端骨架提供；
+ * 内核尚未合并该导出时返回 null 并跳过注册（不影响插件 UI 自带功能）。
+ * 一旦可用，两个算法按 ADR-MAIN-37 契约注册，供 pdf-import 经
+ * algorithms.invoke 调用。
+ */
+function algorithmRegistrar(): AlgorithmRegistrar | null {
+  const registrar = (pluginRegistry as unknown as { registerAlgorithm?: AlgorithmRegistrar })
+    .registerAlgorithm;
+  return typeof registrar === "function" ? registrar : null;
+}
+
+registerPlugin({
+  pluginId: "schedule-view",
+  register(ctx) {
+    const registrar = algorithmRegistrar();
+    if (registrar) registerScheduleAlgorithms(registrar, ctx.host);
+
+    ctx.registerNav({ label: "课表", path: "/plugins/schedule-view" });
+    // 先注册具体子路径，再注册基路径（路由器按注册顺序匹配前缀）。
+    ctx.registerRoute("/plugins/schedule-view/time-config", (root) => {
+      void renderTimeConfigPage(ctx, root);
+    });
+    ctx.registerRoute("/plugins/schedule-view/publish", (root) => {
+      void renderPublishPage(ctx, root);
+    });
+    ctx.registerRoute("/plugins/schedule-view", (root) => {
+      void renderSchedulePage(ctx, root);
+    });
+  },
+});

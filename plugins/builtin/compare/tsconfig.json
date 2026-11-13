@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": [],
+    "baseUrl": ".",
+    "paths": {
+      "vitest": ["../../../frontend/node_modules/vitest/dist/index.d.ts"]
+    }
+  },
+  "include": ["src", "types", "../../../frontend/src/css.d.ts"]
+}

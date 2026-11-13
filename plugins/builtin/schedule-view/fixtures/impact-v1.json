@@ -1,0 +1,132 @@
+{
+  "algorithm": "schedule-view:impact:v1",
+  "note": "发布输入（pdf-import README §五）对照当前已发布基线；矩阵行：未变/改名/移到他日/新增无关。",
+  "input": {
+    "source": "pdf-import",
+    "schedule_id": "draft-1",
+    "base_version": 3,
+    "schedule": {
+      "owner_id": "u1",
+      "term_name": "2026 春",
+      "term_start_date": "2026-03-02",
+      "term_end_date": "2026-06-28",
+      "total_weeks": 16,
+      "time_config_id": "tc1"
+    },
+    "entries": [
+      {
+        "weekday": 1,
+        "start_slot_no": 1,
+        "end_slot_no": 2,
+        "course_name": "高等数学",
+        "teacher": "张老师",
+        "location": "A101",
+        "confidence": 0.95,
+        "weeks": [1, 2],
+        "conflict": false
+      },
+      {
+        "weekday": 1,
+        "start_slot_no": 3,
+        "end_slot_no": 4,
+        "course_name": "大学物理（改编）",
+        "teacher": "李老师",
+        "location": "B202",
+        "confidence": 0.9,
+        "weeks": [1, 2],
+        "conflict": false
+      },
+      {
+        "weekday": 3,
+        "start_slot_no": 1,
+        "end_slot_no": 2,
+        "course_name": "化学",
+        "teacher": "王老师",
+        "location": "C303",
+        "confidence": 0.9,
+        "weeks": [1, 2],
+        "conflict": false
+      },
+      {
+        "weekday": 5,
+        "start_slot_no": 3,
+        "end_slot_no": 4,
+        "course_name": "数据结构",
+        "teacher": "赵老师",
+        "location": "D404",
+        "confidence": 0.9,
+        "weeks": [3, 4],
+        "conflict": false
+      }
+    ]
+  },
+  "base": {
+    "schedules": [
+      {
+        "id": "pub-1",
+        "owner_id": "u1",
+        "term_name": "2026 春",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-28",
+        "total_weeks": 16,
+        "time_config_id": "tc1",
+        "status": "published",
+        "is_current": true,
+        "version": 3
+      },
+      {
+        "id": "draft-1",
+        "owner_id": "u1",
+        "term_name": "2026 春",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-28",
+        "total_weeks": 16,
+        "time_config_id": "tc1",
+        "status": "draft",
+        "is_current": false,
+        "version": 4
+      }
+    ],
+    "entries": [
+      { "id": "o1", "logical_entry_id": "L1", "schedule_id": "pub-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "高等数学", "teacher": "张老师", "location": "A101" },
+      { "id": "o2", "logical_entry_id": "L2", "schedule_id": "pub-1", "weekday": 1, "start_slot_no": 3, "end_slot_no": 4, "course_name": "大学物理", "teacher": "李老师", "location": "B202" },
+      { "id": "o3", "logical_entry_id": "L3", "schedule_id": "pub-1", "weekday": 2, "start_slot_no": 1, "end_slot_no": 2, "course_name": "化学", "teacher": "王老师", "location": "C303" }
+    ],
+    "weeks": [
+      { "entry_id": "o1", "week_no": 1 },
+      { "entry_id": "o1", "week_no": 2 },
+      { "entry_id": "o2", "week_no": 1 },
+      { "entry_id": "o2", "week_no": 2 },
+      { "entry_id": "o3", "week_no": 1 },
+      { "entry_id": "o3", "week_no": 2 }
+    ],
+    "reflections": [
+      { "id": "r1", "logical_entry_id": "L1", "entry_date": "2026-03-02" },
+      { "id": "r2", "logical_entry_id": "L2", "entry_date": "2026-03-02" },
+      { "id": "r3", "logical_entry_id": "L3", "entry_date": "2026-03-03" }
+    ],
+    "messages": [],
+    "slots": [
+      { "id": "s11", "config_id": "tc1", "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "id": "s12", "config_id": "tc1", "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "id": "s13", "config_id": "tc1", "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+      { "id": "s14", "config_id": "tc1", "weekday": 1, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" },
+      { "id": "s21", "config_id": "tc1", "weekday": 2, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "id": "s22", "config_id": "tc1", "weekday": 2, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "id": "s31", "config_id": "tc1", "weekday": 3, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "id": "s32", "config_id": "tc1", "weekday": 3, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "id": "s53", "config_id": "tc1", "weekday": 5, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+      { "id": "s54", "config_id": "tc1", "weekday": 5, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" }
+    ]
+  },
+  "expected": {
+    "counts": { "unchanged": 1, "sourceChanged": 1, "detached": 1, "ambiguousMappings": 0 },
+    "kinds": {
+      "unchanged": ["no_change"],
+      "sourceChanged": ["source_field_changed"],
+      "detached": ["moved_to_other_date"],
+      "ambiguousMappings": []
+    },
+    "blocksAutoPublish": false
+  }
+}

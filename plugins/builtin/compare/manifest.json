@@ -1,0 +1,23 @@
+{
+  "kind": "plugin",
+  "pluginId": "compare",
+  "name": "课表比对",
+  "version": "1.0.0",
+  "author": "system",
+  "description": "2~6 人课表并排比对：按各自时间配置换算真实分钟，计算两两冲突、共同忙碌、共同空闲与共享时间轴；无课表参与者标「无数据」，不当作空闲。",
+  "devGuideVersion": "DEV-GUIDE-3.0",
+  "pluginGuideVersion": "PLUGIN-GUIDE-3.0",
+  "minKernelVersion": "3.0.0",
+  "maxKernelVersion": "3.x",
+  "entry": "src/index.ts",
+  "sha256": "",
+  "requiresHostApi": ["data.query"],
+  "runtimeDependencies": [],
+  "provides": {
+    "routes": ["#/plugins/compare"],
+    "navItems": ["比对"],
+    "algorithms": ["compare:v1"],
+    "importers": []
+  },
+  "changelog": "1.0.0：首个版本，五函数比对 + 并排时间轴 + 共同空闲清单；compare:v1 算法提供器。"
+}

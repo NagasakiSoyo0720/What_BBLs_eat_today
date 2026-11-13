@@ -1,0 +1,180 @@
+{
+  "algorithm": "schedule-view:publish:v1",
+  "note": "草稿条目落地（沿用 logical_entry_id）→ POST publish（携带 expectedBaseVersion）→ {ok,status,body}。",
+  "input": {
+    "source": "pdf-import",
+    "schedule_id": "draft-1",
+    "base_version": 3,
+    "schedule": {
+      "owner_id": "u1",
+      "term_name": "2026 春",
+      "term_start_date": "2026-03-02",
+      "term_end_date": "2026-06-28",
+      "total_weeks": 16,
+      "time_config_id": "tc1"
+    },
+    "entries": [
+      {
+        "weekday": 1,
+        "start_slot_no": 1,
+        "end_slot_no": 2,
+        "course_name": "高等数学",
+        "teacher": "张老师",
+        "location": "A101",
+        "confidence": 0.95,
+        "weeks": [1, 2],
+        "conflict": false
+      },
+      {
+        "weekday": 1,
+        "start_slot_no": 3,
+        "end_slot_no": 4,
+        "course_name": "大学物理（改编）",
+        "teacher": "李老师",
+        "location": "B202",
+        "confidence": 0.9,
+        "weeks": [1, 2],
+        "conflict": false
+      },
+      {
+        "weekday": 3,
+        "start_slot_no": 1,
+        "end_slot_no": 2,
+        "course_name": "化学",
+        "teacher": "王老师",
+        "location": "C303",
+        "confidence": 0.9,
+        "weeks": [1, 2],
+        "conflict": false
+      },
+      {
+        "weekday": 5,
+        "start_slot_no": 3,
+        "end_slot_no": 4,
+        "course_name": "数据结构",
+        "teacher": "赵老师",
+        "location": "D404",
+        "confidence": 0.9,
+        "weeks": [3, 4],
+        "conflict": false
+      }
+    ]
+  },
+  "draft": {
+    "schedule_id": "draft-1",
+    "base_version": 3,
+    "schedules": [
+      {
+        "id": "pub-1",
+        "owner_id": "u1",
+        "term_name": "2026 春",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-28",
+        "total_weeks": 16,
+        "time_config_id": "tc1",
+        "status": "published",
+        "is_current": true,
+        "version": 3
+      },
+      {
+        "id": "draft-1",
+        "owner_id": "u1",
+        "term_name": "2026 春",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-28",
+        "total_weeks": 16,
+        "time_config_id": "tc1",
+        "status": "draft",
+        "is_current": false,
+        "version": 4
+      }
+    ],
+    "entries": [
+      { "id": "d1", "logical_entry_id": "LD1", "schedule_id": "draft-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "高等数学", "teacher": "张老师", "location": "A101" },
+      { "id": "d2", "logical_entry_id": "LD2", "schedule_id": "draft-1", "weekday": 1, "start_slot_no": 3, "end_slot_no": 4, "course_name": "大学物理", "teacher": "李老师", "location": "B202" },
+      { "id": "d3", "logical_entry_id": "LD3", "schedule_id": "draft-1", "weekday": 2, "start_slot_no": 1, "end_slot_no": 2, "course_name": "化学", "teacher": "王老师", "location": "C303" },
+      { "id": "d4", "logical_entry_id": "LD4", "schedule_id": "draft-1", "weekday": 4, "start_slot_no": 5, "end_slot_no": 6, "course_name": "体育", "teacher": "孙老师", "location": "操场" }
+    ],
+    "weeks": [
+      { "entry_id": "d1", "week_no": 1 },
+      { "entry_id": "d1", "week_no": 2 },
+      { "entry_id": "d2", "week_no": 1 },
+      { "entry_id": "d2", "week_no": 2 },
+      { "entry_id": "d3", "week_no": 1 },
+      { "entry_id": "d3", "week_no": 2 },
+      { "entry_id": "d4", "week_no": 1 }
+    ],
+    "reflections": [],
+    "messages": []
+  },
+  "hostPublishResponse": {
+    "status": 200,
+    "body": {
+      "schedule": { "id": "draft-1", "owner_id": "u1", "status": "published", "is_current": true, "version": 4 },
+      "archivedScheduleId": "pub-1",
+      "impact": { "unchanged": [], "sourceChanged": [], "detached": [], "ambiguousMappings": [] }
+    }
+  },
+  "expected": {
+    "writes": [
+      {
+        "method": "PATCH",
+        "path": "/api/v1/schedules/draft-1/entries/LD2",
+        "body": {
+          "weekday": 1,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "大学物理（改编）",
+          "teacher": "李老师",
+          "location": "B202",
+          "weeks": [1, 2]
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v1/schedules/draft-1/entries/LD3",
+        "body": {
+          "weekday": 3,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "化学",
+          "teacher": "王老师",
+          "location": "C303",
+          "weeks": [1, 2]
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/schedules/draft-1/entries",
+        "body": {
+          "weekday": 5,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "数据结构",
+          "teacher": "赵老师",
+          "location": "D404",
+          "weeks": [3, 4]
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/v1/schedules/draft-1/entries/LD4",
+        "body": null
+      },
+      {
+        "method": "POST",
+        "path": "/api/v1/schedules/draft-1/publish",
+        "body": { "expectedBaseVersion": 3 }
+      }
+    ],
+    "response": {
+      "ok": true,
+      "status": 200,
+      "body": {
+        "schedule": { "id": "draft-1", "owner_id": "u1", "status": "published", "is_current": true, "version": 4 },
+        "archivedScheduleId": "pub-1",
+        "impact": { "unchanged": [], "sourceChanged": [], "detached": [], "ambiguousMappings": [] }
+      }
+    }
+  }
+}
