@@ -1,0 +1,28 @@
+{
+  "kind": "plugin",
+  "pluginId": "pdf-import",
+  "name": "PDF 课表导入",
+  "version": "1.0.0",
+  "author": "system",
+  "description": "在本机解析 PDF 课表文本层，经字段映射、质量检查与人工校正确认后，交由课表视图发布；原文件不出本机。",
+  "devGuideVersion": "DEV-GUIDE-3.0",
+  "pluginGuideVersion": "PLUGIN-GUIDE-3.0",
+  "minKernelVersion": "3.0.0",
+  "maxKernelVersion": "3.x",
+  "entry": "src/index.ts",
+  "sha256": "",
+  "changelog": "首版：本地 PDF 文本层解析、字段映射、质量检查、草稿校正确认，经课表视图发布算法落库。",
+  "requiresHostApi": ["data.query", "data.write", "algorithms.invoke"],
+  "runtimeDependencies": [],
+  "provides": {
+    "routes": ["#/plugins/pdf-import"],
+    "navItems": ["导入"],
+    "algorithms": [],
+    "importers": [
+      {
+        "fileTypes": ["application/pdf"],
+        "entry": "src/index.ts"
+      }
+    ]
+  }
+}
