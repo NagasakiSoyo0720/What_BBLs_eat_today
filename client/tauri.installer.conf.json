@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "resources": ["resources/system.schedpkg", "resources/devkit.zip"]
+  }
+}

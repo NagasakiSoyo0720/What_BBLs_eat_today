@@ -180,10 +180,6 @@ fn reflection_json(r: &Reflection) -> Result<Value, ApiError> {
     serde_json::to_value(r).map_err(|_| ApiError::internal())
 }
 
-fn message_json(m: &ScheduleMessage) -> Result<Value, ApiError> {
-    serde_json::to_value(m).map_err(|_| ApiError::internal())
-}
-
 fn live_reflection(
     conn: &Connection,
     author_id: &str,

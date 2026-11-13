@@ -1,5 +1,6 @@
 pub mod config;
 pub mod data_dir;
+pub mod first_run;
 pub mod host_api;
 pub mod http;
 pub mod mirror;

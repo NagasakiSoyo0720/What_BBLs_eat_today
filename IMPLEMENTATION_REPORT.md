@@ -315,7 +315,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ## 阶段五：包系统与交付（进行中）
 
-### 已完成任务 1～2
+### 已完成任务 1～5
 
 - **打包脚本** `scripts/pack-schedpkg.mjs`（零第三方依赖，Node 内置 zlib/crypto）：`plugin` / `system` / `all` / `verify` 四个子命令；ZIP 写入与读取自实现，内容 SHA-256 与内核 `client/src/plugin_loader.rs#content_sha256` 逐字节一致（排序相对路径 + 0x00 + 字节 + 0x00，排除 manifest）。
 - **已产出并校验**：五个内置插件包 + `kernel-3.0.0.system.schedpkg`，`verify` 全部 OK（`release/packages/`，已加入 `.gitignore`）。system 包含前端与五个插件完整源码、两份规范副本、manifest/proposal、MIT LICENSE；不含 `.env`、数据库、私钥、`target/`、`node_modules/`（脚本强制检查）。
@@ -326,9 +326,11 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
   - 安装器 UI：system 包「确认安装」改为仅校验 + 手动升级提示，不再调用插件安装命令。
 - **schema 兼容矩阵**：`fixtures/schema-compat/` 三份夹具（旧读新携带未知字段、新读旧缺省可选字段、负向必填/类型/枚举约束），`core/tests/schema_compat_test.rs` 编译期嵌入并 4 测试通过。兼容夹具永不删除，后续 schema 变更只新增。
 - **打包资产**：`scripts/assets/system/{manifest.json,README.md,LICENSE}`（用户裁决移入 scripts，保持 §3.1 结构）。
-- **任务 5（release 封装）**：`scripts/release.mjs` 汇集 Windows 安装包、Linux 服务器二进制、两份规范与 README 到 `release/{semver}/`，对目录内全部制品实际计算 `SHA256SUMS.txt`；缺失制品默认报错，`--allow-missing` 仅供本地演练。已用哑制品验证哈希与目录结构。
-- **任务 3（部分）**：客户端构建时默认值——`client/build.rs` 注入 `SCHED_DEFAULT_SERVER_URL` / `SCHED_DEFAULT_CERT_FINGERPRINT`，`Config::first_boot_defaults()` 首启写入；未注入时保持空地址 + 64 位零占位指纹（首启向导填写）。
-- **回归结果**：`cargo test --workspace` **324 passed / 0 failed**（core 164 + server 95 + client 65）；前端 Vitest **417 passed / 33 文件**，`tsc --noEmit` 与 esbuild 构建通过；六个 `.schedpkg` 全部 `verify` OK。
+- **任务 3（Windows 安装包）**：`scripts/build-installer.mjs` 串起前端构建 → system 包 → 内置资源 → NSIS；产物 `setup-3.0.0-x64.exe` **95.5MB**（基线 4.5MB，差值即源码快照 + devkit），内置 `system.schedpkg` 与 `devkit.zip`。首启由 `client/src/first_run.rs` 释放到 `{data_dir}/source/3.0.0/` 与 `{data_dir}/devkit/2026.11/`，已存在不覆盖，并在数据根生成 `dev-env.cmd`。数据目录默认与程序同根（release 构建）；构建时默认服务器地址/指纹由 `SCHED_DEFAULT_SERVER_URL` / `SCHED_DEFAULT_CERT_FINGERPRINT` 注入。
+- **任务 3（Linux 服务器）**：WSL Ubuntu + `x86_64-unknown-linux-musl` 静态构建（glibc 无关），`scripts/build-server-linux.mjs`/`.sh`；产物 **11MB** 二进制打包为 `sched-server-3.0.0-linux-x86_64.tar.gz`（含 systemd unit + 部署文档，4.5MB）。已实测启动：生成自签证书、打印指纹、SQLite WAL 建库、监听 `127.0.0.1:18443`。
+- **任务 4（devkit）**：`scripts/devkit.mjs` 从官方便携来源下载并校验——Node 24.18.0（nodejs.org SHA-256 校验）、MinGit 2.51.0（git-for-windows 官方 release）、esbuild 0.25.12 / TypeScript 5.9.3（npm 官方 registry）；产物 `devkit-2026.11-win-x64.zip` **87.1MB**，实测四个工具均可运行；版本矩阵写入 `docs/开发改造规范.md` 附录 A。
+- **任务 5（release 封装）**：`scripts/release.mjs` 汇集安装包、服务器二进制、两份规范与 README 到 `release/3.0.0/`，对实际制品计算 `SHA256SUMS.txt`（5 条）；缺失制品默认报错，`--allow-missing` 仅供演练。
+- **回归结果**：`cargo test --workspace` **326 passed / 0 failed**（core 164 + server 95 + client 67）；前端 Vitest **417 passed / 33 文件**，`tsc --noEmit` 与 esbuild 构建通过；六个 `.schedpkg` 全部 `verify` OK。
 
 ### 用户裁决记录（2026-11-13）
 
@@ -339,9 +341,8 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 待完成（阶段五剩余）
 
-- 任务 3（剩余）：Windows 一体安装包（大文件夹布局、安装目录可选、源码快照与 devkit 释放）、Linux 服务器二进制、发布 README。
-- 任务 4：devkit 打包脚本（可移植 Node/esbuild/TypeScript/Git，版本矩阵写入开发改造规范）。
-- 任务 6：迁移演练、流量实测、低端机性能补测、§11 全项自检。
+- **任务 6**：迁移演练（§9.4 四步）、流量实测（§9.5）、低端机性能补测（§9.6 三项）、干净 Windows 虚拟机安装/卸载与环境独立性实测（§11.1/§11.18）、§11 全项自检。
+- **布局偏差待修**：安装包默认把程序文件放在安装根目录、`data/` 与程序同根；§9.2 字面要求 `{root}/app/` 与 `{root}/data/` 两个子目录，需自定义 NSIS 模板才能精确落地（当前已实现「一个大文件夹、卸载即净」的实质目标）。
 
 ---
 
@@ -354,11 +355,12 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 第 8 项（服务器侧）：感想唯一/权限矩阵强制/409——discussion 27 + schedules 17 + e2e 覆盖；双板块与视觉 3 层线程已落地；重新关联端点 6 测试覆盖，UI 目标选择待阶段五。
 - 第 9 项：/api/dev-guide 免认证 DEV-GUIDE-3.0——foundation + e2e 覆盖。
 - 第 11 项（服务器侧）：提案/快照/记名/2/3/数学否决/撤回/只追加/无自动部署——governance 13 + e2e 覆盖；客户端治理页含本地计票重算（onboarding-admin governance 15 测试）。
-- 第 1 项（部分）：客户端本地渲染已实证（Tauri 窗口截图 6 张）；安装包形态待阶段五。
+- 第 1 项（部分）：客户端本地渲染已实证（Tauri 窗口截图 6 张）；`setup-3.0.0-x64.exe` 与 Linux `sched-server` 已产出，干净虚拟机安装验证待任务 6。
 - 第 3 项：客户端同步/断网可读/写在线——sync_engine 16 + session 10 + kernel 4 覆盖。
 - 第 5 项：指纹钉扎 + TOFU 手动确认——http 3 + session 10 覆盖（错误指纹拒绝、未确认拒绝更新）。
 - 第 17 项：data_dir 整体迁移 + 失败回退 + 能力门控——data_dir 9 + platform 覆盖；core 无绝对路径 grep 已于阶段一验证。
 - 第 20 项（部分）：反 slop 清单核对通过，阶段四 UI 门禁附 6 张真实窗口截图；空态/错误态文案遵守真实内容规则。阶段五安装包与低端机复测后完成整项。
 - 第 4 项：schema 兼容矩阵双向通过（旧读新 6 例、新读旧 7 例、负向 7 例），夹具编译期嵌入。
-- 第 10 项（部分）：自身已打包为合法 `kernel-3.0.0.system.schedpkg`，含 manifest/proposal、devGuideVersion、前端与插件完整源码；`verify` 通过且脚本强制排除秘密与数据。发布目录封装（任务 5）待完成。
+- 第 10 项：自身可打包为合法 `.schedpkg`——system 包含 manifest/proposal、devGuideVersion、前端与插件完整源码，`verify` 通过并强制排除秘密与数据；`release/3.0.0/` 已含安装包、服务器二进制、文档与实算 `SHA256SUMS.txt`。
+- 第 18 项（部分）：安装包已内置 devkit 与源码快照，首启释放到 `data_dir` 且不覆盖已有版本（`first_run` 2 测试）；干净 Windows 虚拟机离线安装/卸载与全局零残余待任务 6 实测。
 - 第 19 项（部分）：冷启动、空闲 CPU/内存已实测达标；比对首帧、500 条留言渲染、50 页 PDF 经用户确认延至阶段五低端机补测。

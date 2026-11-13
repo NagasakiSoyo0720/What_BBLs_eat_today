@@ -3,6 +3,7 @@
 /.worktrees
 /.work
 /release
+client/resources/
 node_modules/
 frontend/dist/*
 !frontend/dist/index.html

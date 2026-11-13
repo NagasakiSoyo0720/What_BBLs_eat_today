@@ -137,6 +137,27 @@ fn app_restart(app: tauri::AppHandle) {
 
 fn main() {
     let platform = WindowsPlatform;
+    // §9.2 大文件夹布局：正式安装后数据目录默认与程序同根（root/data），
+    // 程序在 root/app 时取 root；不可写则回退 platform 标准目录。
+    #[cfg(not(debug_assertions))]
+    let data_dir = {
+        let mut dir = platform.default_data_dir();
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(parent) = exe.parent() {
+                let root = if parent.file_name().and_then(|s| s.to_str()) == Some("app") {
+                    parent.parent().unwrap_or(parent)
+                } else {
+                    parent
+                };
+                let candidate = root.join("data");
+                if std::fs::create_dir_all(&candidate).is_ok() {
+                    dir = candidate;
+                }
+            }
+        }
+        dir
+    };
+    #[cfg(debug_assertions)]
     let data_dir = platform.default_data_dir();
     // 首启写默认配置（服务器地址/指纹由阶段四引导向导填写）；
     // 占位指纹保证内核可启动，未配置时不产生有效网络请求。
@@ -154,6 +175,17 @@ fn main() {
             use tauri::Emitter;
             let handle = app.handle().clone();
             let state = app.state::<AppState>().0.clone();
+            // §9.3：首启把安装包内置的源码快照与 devkit 释放到 data_dir；
+            // 已存在的版本目录不覆盖。
+            if let Ok(resources) = app.path().resource_dir() {
+                match sched_client::first_run::release_bundled(&resources, &state.data_dir) {
+                    Ok(list) if !list.is_empty() => {
+                        tracing::info!(released = ?list, "released bundled source/devkit");
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!(error = %e, "release bundled resources failed"),
+                }
+            }
             state.on_sync(Box::new(move |entities| {
                 let _ = handle.emit("sync://changes", entities.to_vec());
             }));

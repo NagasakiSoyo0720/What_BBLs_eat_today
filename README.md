@@ -1,14 +1,76 @@
-# 课表比对系统（SPEC-3.0）
+# 课表比对系统（SPEC-3.0 / 3.0.0）
 
 6 人熟人玩具项目。一切皆插件；Rust 内核 + Tauri 2 客户端 + headless 服务器。
 
 - 执行规格：`课表比对系统_执行规格_V3.md`（SPEC-3.0 / DEV-GUIDE-3.0 / PLUGIN-GUIDE-3.0）
 - 实施记录与阶段门禁：`IMPLEMENTATION_REPORT.md`
-- 开发环境：`source scripts/dev-env.sh`（便携 Rust 工具链，位于 `.toolchain/`，不改全局环境）
+- 开发环境：`source scripts/dev-env.sh`（便携 Rust 工具链位于 `.toolchain/`，不改全局环境）
 
-构建与测试：
+## 构建与测试
 
 ```sh
 source scripts/dev-env.sh
-cargo test --workspace
+cargo test --workspace          # Rust：core / server / client
+cd frontend && npm test         # 前端：Vitest（含与 Rust 共用的比对黄金夹具）
+cd frontend && npm run build    # 前端产物 -> frontend/dist
 ```
+
+Windows 安装包（含源码快照与 devkit）：
+
+```sh
+node scripts/devkit.mjs build         # 便携 Node/esbuild/TS/Git -> release/artifacts
+node scripts/build-installer.mjs      # NSIS 安装包 -> release/artifacts/setup-3.0.0-x64.exe
+```
+
+Linux 服务器（WSL 内 musl 静态构建，glibc 无关）：
+
+```sh
+node scripts/build-server-linux.mjs   # -> release/artifacts/sched-server-3.0.0-linux-x86_64.tar.gz
+```
+
+发布封装（实际计算 SHA256SUMS）：
+
+```sh
+node scripts/release.mjs              # -> release/3.0.0/
+```
+
+插件/系统包：
+
+```sh
+node scripts/pack-schedpkg.mjs all    # 五个插件包 + system 包 -> release/packages/
+node scripts/pack-schedpkg.mjs verify <file.schedpkg>
+```
+
+客户端构建时默认值（安装包内置服务器地址与证书指纹）：
+
+```sh
+SCHED_DEFAULT_SERVER_URL=https://<IP>:8443 \
+SCHED_DEFAULT_CERT_FINGERPRINT=<sha256 hex> \
+node scripts/build-installer.mjs
+```
+
+## Windows 客户端安装
+
+1. 从 QQ 群获取 `release/3.0.0/setup-3.0.0-x64.exe`，双击安装（安装目录可选）。
+2. 首次启动进入内置「引导与管理」向导：服务器地址 → 登录（用户名 + 固定密码）→ 学期 → 节次 → 课表来源（PDF/手工）→ 完成。
+3. 数据目录默认在安装根目录 `data/`（可写时），内含本地镜像、插件、插件私有数据、`source/{version}/` 源码快照与 `devkit/2026.11/`；删除安装目录与 `data/` 即干净卸载。
+4. 开发改造：双击 `data/dev-env.cmd` 进入带便携 Node/esbuild/TS/Git 的构建环境；源码从 `data/source/3.0.0/` 出发。
+
+## 服务器部署
+
+1. 按 `docs/部署.md` 放置 `sched-server`、systemd unit 与 `.env`（`.env` 不进 Git、不进包）。
+2. 固定密码来源：部署 `.env` 的 `FIXED_PASSWORD`（库内只存 Argon2id 哈希）；首个管理员由 `ADMIN_USERNAME` 创建。
+3. 管理员登录后在「引导与管理 → 账号管理」手动建号；无注册端点、无邀请码。
+4. 首启动日志打印 TLS 证书 SHA-256 指纹；把指纹带外交给客户端打包者，用上面的构建变量内置。
+5. 服务器地址：`https://<公网IP>:8443`；开发改造规范与插件开发规范：`GET /api/dev-guide`（免认证）。
+
+## 分发
+
+- 系统包与插件包均为 `.schedpkg`（ZIP），经 QQ 群手动分发；服务器不托管安装包与源码。
+- 接收方用 `SHA256SUMS.txt` 校验传输完整性；系统包需先在服务器创建提案并完成记名投票，通过后手动安装。
+- 安装界面展示作者、版本、`devGuideVersion` 与信任声明（无沙箱，按作者用户名信任）。
+
+## 已知限制（阶段五收尾）
+
+- 安装包默认布局为「程序与 `data/` 同根」，尚未把程序文件放入 `{root}/app/` 子目录（§9.2 字面布局待自定义 NSIS 模板）。
+- 比对首帧、500 条留言渲染、50 页 PDF 三项端到端性能待低端机补测（§9.6）。
