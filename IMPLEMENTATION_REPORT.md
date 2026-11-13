@@ -424,7 +424,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 - 二进制与安装包从 `dd0614f` 重建；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
 - 构建时工作区仍含未跟踪的审计交付物（`DELIVERY-2026-11-14/`、`HANDOVER.md`、`audit-package/`）；前端打包与 Rust 构建不读取这些路径，受版本控制的源码与提交一致。严格意义的全新 clone 构建因便携工具链与 `node_modules` 未入库而未单独执行。
-- `BUILD_INFO.json`：`version=3.0.0`、`commit=dd0614f01ecf9a35553f9bf3b9637a11ed6d4158`。
+- `BUILD_INFO.json` 记录构建时的 `commit`（当前工作区的 HEAD）与各制品实算哈希；安装包的"关于"页本轮未实现，凭该文件核对来源提交。
 - 制品 SHA-256：`setup-3.0.0-x64.exe` = `df5539f3…e88dbb`，`sched-server-3.0.0-linux-x86_64.tar.gz` = `923cc5f3…8fe564c`。
 - 安装包已确认内置服务器地址与指纹（二进制内可检索到 URL 与指纹字符串）。
 
