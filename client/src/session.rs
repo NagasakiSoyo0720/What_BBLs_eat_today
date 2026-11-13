@@ -118,11 +118,13 @@ impl SessionManager {
             .client
             .post("/api/v1/auth/logout", Some(&cookie), &Value::Null, None)
             .map_err(transport_error)?;
+        // ADR-MAIN-29：收到任何 HTTP 响应即清本地态（401=会话已被服务器吊销，
+        // 继续显示已登录会误导）；仅传输错误保留本地态（无法确认服务器结果）。
+        self.cookie = None;
+        self.user = None;
         if resp.status != 200 {
             return Err(server_error(&resp));
         }
-        self.cookie = None;
-        self.user = None;
         Ok(())
     }
 
@@ -176,6 +178,42 @@ impl SessionManager {
             .ok_or_else(|| "AUTH_REQUIRED: not logged in".to_string())?;
         self.client
             .post(path, Some(cookie), body, Some(key))
+            .map_err(transport_error)
+    }
+
+    /// PUT 写通道（感想 upsert 等），自动幂等键（§5.4）。
+    pub fn put(&self, path: &str, body: &Value) -> Result<ApiResponse, String> {
+        let key = uuid::Uuid::new_v4().to_string();
+        let cookie = self
+            .cookie
+            .as_deref()
+            .ok_or_else(|| "AUTH_REQUIRED: not logged in".to_string())?;
+        self.client
+            .put(path, Some(cookie), body, Some(&key))
+            .map_err(transport_error)
+    }
+
+    /// PATCH 写通道（资料/课表草稿编辑等），自动幂等键（§5.4）。
+    pub fn patch(&self, path: &str, body: &Value) -> Result<ApiResponse, String> {
+        let key = uuid::Uuid::new_v4().to_string();
+        let cookie = self
+            .cookie
+            .as_deref()
+            .ok_or_else(|| "AUTH_REQUIRED: not logged in".to_string())?;
+        self.client
+            .patch(path, Some(cookie), body, Some(&key))
+            .map_err(transport_error)
+    }
+
+    /// DELETE 写通道（感想/留言软删等），自动幂等键（§5.4）。
+    pub fn delete(&self, path: &str) -> Result<ApiResponse, String> {
+        let key = uuid::Uuid::new_v4().to_string();
+        let cookie = self
+            .cookie
+            .as_deref()
+            .ok_or_else(|| "AUTH_REQUIRED: not logged in".to_string())?;
+        self.client
+            .delete(path, Some(cookie), Some(&key))
             .map_err(transport_error)
     }
 

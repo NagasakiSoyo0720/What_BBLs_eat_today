@@ -383,7 +383,8 @@ async fn sync_never_exposes_password_hash() {
         .into_iter()
         .filter(|c| c["entity"] == json!("users"))
         .collect();
-    assert_eq!(user_changes.len(), 2);
+    // 引导管理员 + seed_full 的两个用户 = 3 条 users 变更
+    assert_eq!(user_changes.len(), 3);
     for c in user_changes {
         assert!(c["payload"].get("password_hash").is_none(), "password_hash leaked: {:?}", c["payload"]);
         assert!(c["payload"].get("username").is_some());
@@ -404,23 +405,23 @@ async fn sync_limit_is_clamped_and_defaulted() {
     let (_, body) = call(&app, "GET", "/api/v1/sync?since=0&limit=0", Some(&tok), None).await;
     assert_eq!(changes_of(&body).len(), 1);
     assert_eq!(body["hasMore"], json!(true));
-    assert_eq!(body["cursor"], json!(seqs[0]));
+    assert_eq!(body["cursor"], json!(1)); // 首条为引导管理员（seq 1）
 
     // 超上界 → 钳到 500（本批仅 3 条，故全部返回）
     let (_, body) = call(&app, "GET", "/api/v1/sync?since=0&limit=5000", Some(&tok), None).await;
-    assert_eq!(changes_of(&body).len(), 3);
+    assert_eq!(changes_of(&body).len(), 4); // 引导管理员 + 3 条 time_configs
     assert_eq!(body["hasMore"], json!(false));
     assert_eq!(body["cursor"], json!(seqs[2]));
 
     // 缺省 limit=500
     let (_, body) = call(&app, "GET", "/api/v1/sync?since=0", Some(&tok), None).await;
-    assert_eq!(changes_of(&body).len(), 3);
+    assert_eq!(changes_of(&body).len(), 4); // 引导管理员 + 3 条 time_configs
     assert_eq!(body["hasMore"], json!(false));
 
     // 非数字 → 回落缺省，不报错
     let (status, body) = call(&app, "GET", "/api/v1/sync?since=0&limit=abc", Some(&tok), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(changes_of(&body).len(), 3);
+    assert_eq!(changes_of(&body).len(), 4); // 引导管理员 + 3 条 time_configs
 }
 
 #[tokio::test]
@@ -438,7 +439,7 @@ async fn sync_cursor_pagination_walks_whole_log_with_hasmore() {
             .filter_map(|r| r["seq"].as_i64())
             .collect()
     };
-    assert_eq!(all.len(), 5);
+    assert_eq!(all.len(), 6); // 引导管理员 + 5 条 time_slots
 
     let mut cursor = 0i64;
     let mut got: Vec<i64> = Vec::new();
@@ -475,7 +476,8 @@ async fn sync_empty_response_is_minimal_and_cursor_never_regresses() {
 
     // 仅有白名单外记录 → 无 changes，但游标必须越过被忽略的记录（避免重复拉取）
     let seq = log_change(&state, "sessions", "sess-1", "upsert", &json!({"id": "sess-1"}), None);
-    let (_, body) = call(&app, "GET", "/api/v1/sync?since=0", Some(&tok), None).await;
+    // since=1 跳过引导管理员记录（seq 1），使本批仅含白名单外记录
+    let (_, body) = call(&app, "GET", "/api/v1/sync?since=1", Some(&tok), None).await;
     assert_eq!(keys_of(&body), vec!["cursor".to_string(), "hasMore".to_string()]);
     assert_eq!(body["cursor"], json!(seq));
 

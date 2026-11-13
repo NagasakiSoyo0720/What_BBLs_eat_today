@@ -138,6 +138,35 @@ impl PinnedClient {
         self.request("POST", path, cookie, Some(body), idempotency_key)
     }
 
+    pub fn put(
+        &self,
+        path: &str,
+        cookie: Option<&str>,
+        body: &serde_json::Value,
+        idempotency_key: Option<&str>,
+    ) -> Result<ApiResponse, HttpError> {
+        self.request("PUT", path, cookie, Some(body), idempotency_key)
+    }
+
+    pub fn patch(
+        &self,
+        path: &str,
+        cookie: Option<&str>,
+        body: &serde_json::Value,
+        idempotency_key: Option<&str>,
+    ) -> Result<ApiResponse, HttpError> {
+        self.request("PATCH", path, cookie, Some(body), idempotency_key)
+    }
+
+    pub fn delete(
+        &self,
+        path: &str,
+        cookie: Option<&str>,
+        idempotency_key: Option<&str>,
+    ) -> Result<ApiResponse, HttpError> {
+        self.request("DELETE", path, cookie, None, idempotency_key)
+    }
+
     fn request(
         &self,
         method: &str,

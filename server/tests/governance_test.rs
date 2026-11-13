@@ -469,15 +469,20 @@ async fn idempotency_replay_no_duplicate_effects() {
 #[tokio::test]
 async fn voting_produces_no_automatic_effects() {
     let env = env6();
+    // 基线：排除引导管理员等启动期记录，只检查投票产生的副作用
+    let baseline: i64 = {
+        let db = env.state.db.lock().unwrap();
+        db.query_row("SELECT COALESCE(MAX(seq), 0) FROM change_log", [], |r| r.get(0)).unwrap()
+    };
     let id = env.create_id(0).await;
     for i in 0..4 {
         env.vote(i, &id, "approve", None).await;
     }
     // approved 之后 change_log 只允许出现治理实体（无部署/发布类副作用记录）
     let db = env.state.db.lock().unwrap();
-    let mut stmt = db.prepare("SELECT DISTINCT entity FROM change_log").unwrap();
+    let mut stmt = db.prepare("SELECT DISTINCT entity FROM change_log WHERE seq > ?1").unwrap();
     let entities: Vec<String> = stmt
-        .query_map([], |r| r.get(0))
+        .query_map([baseline], |r| r.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();

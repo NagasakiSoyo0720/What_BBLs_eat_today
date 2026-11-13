@@ -42,17 +42,20 @@ pub fn init_admin(
     }
     let username = sched_core::identity::normalize_username(admin_username);
     let hash = crate::auth::hash_password(fixed_password);
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = now_utc();
     conn.execute(
         "INSERT INTO users (id, username, display_name, password_hash, role, status, created_at, schema_version)
          VALUES (?1, ?2, ?3, ?4, 'admin', 'active', ?5, 1)",
-        rusqlite::params![
-            uuid::Uuid::new_v4().to_string(),
-            username,
-            username,
-            hash,
-            now_utc()
-        ],
+        rusqlite::params![id, username, username, hash, now],
     )?;
+    // 引导管理员也是共享记录：写 change_log 客户端才能同步到（password_hash 永不进同步流，§5.1）
+    let payload = serde_json::json!({
+        "id": id, "username": username, "display_name": username,
+        "role": "admin", "status": "active", "avatar_text": null,
+        "created_at": now, "schema_version": sched_core::types::SCHEMA_VERSION
+    });
+    append_change_log(conn, "users", &id, "upsert", &payload, None)?;
     Ok(())
 }
 

@@ -834,7 +834,7 @@ async fn change_log_written_in_same_transaction() {
     assert_eq!(count(&e.state, "SELECT COUNT(*) FROM change_log WHERE entity='reflections' AND op='upsert'"), 1);
     // payload 携带 schema_version（供同步游标消费）
     assert_eq!(
-        count(&e.state, "SELECT COUNT(*) FROM change_log WHERE json_extract(payload, '$.schema_version') >= 1"),
+        count(&e.state, "SELECT COUNT(*) FROM change_log WHERE entity IN ('reflections','schedule_messages') AND json_extract(payload, '$.schema_version') >= 1"),
         2
     );
 }

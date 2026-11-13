@@ -82,7 +82,7 @@ pub fn schema_supported(schema_min: i64, schema_max: i64) -> bool {
 }
 
 /// 一轮拉取的结果（游标为该轮结束后的持久化游标）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncOutcome {
     /// 本轮实际送入镜像的变更条数（空批为 0）。
     pub applied: usize,
@@ -90,6 +90,8 @@ pub struct SyncOutcome {
     pub cursor: i64,
     /// 服务器是否还有后续批次（`hasMore`）。
     pub has_more: bool,
+    /// 本轮变更实体清单（去重排序，供 sync.onSync 回调，§4.6）。
+    pub entities: Vec<String>,
 }
 
 /// §5.3 "界面明确显示连接状态"。
@@ -191,10 +193,17 @@ impl SyncEngine {
         self.last_sync_at = Some(now);
         self.status = ConnectionStatus::Connected;
 
+        let mut entities: Vec<String> = changes
+            .iter()
+            .filter_map(|c| c.get("entity").and_then(Value::as_str).map(String::from))
+            .collect();
+        entities.sort();
+        entities.dedup();
         Ok(SyncOutcome {
             applied: changes.len(),
             cursor: self.mirror.cursor()?,
             has_more,
+            entities,
         })
     }
 
@@ -208,18 +217,23 @@ impl SyncEngine {
         self.mirror.reset()?;
         let mut applied_total = 0usize;
         let mut prev_cursor = 0i64;
+        let mut all_entities: Vec<String> = Vec::new();
         for _ in 0..MAX_RESYNC_ROUNDS {
             let outcome = self.poll_once(cookie)?;
             applied_total += outcome.applied;
+            all_entities.extend(outcome.entities.iter().cloned());
             // 前进条件：还有后续批次，且游标确实在推进（全被可见性过滤掉时
             // applied 为 0 但游标仍会前进，需继续翻页）。
             let stalled = !outcome.has_more || (outcome.applied == 0 && outcome.cursor <= prev_cursor);
             prev_cursor = outcome.cursor;
             if stalled {
+                all_entities.sort();
+                all_entities.dedup();
                 return Ok(SyncOutcome {
                     applied: applied_total,
                     cursor: outcome.cursor,
                     has_more: outcome.has_more,
+                    entities: all_entities,
                 });
             }
         }
