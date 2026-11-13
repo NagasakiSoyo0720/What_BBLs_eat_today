@@ -79,6 +79,35 @@ fn plugin_loadables(state: State<AppState>) -> Result<Value, String> {
     Ok(json!({ "loadable": loadable, "rejected": rejected }))
 }
 
+/// §4.6/§6.1：插件生命周期管理（启用/停用/删旧版本/卸载）。
+#[tauri::command]
+fn plugin_enable(state: State<AppState>, plugin_id: String, version: String) -> Result<(), String> {
+    let mut reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    reg.enable(&plugin_id, &version)
+}
+
+#[tauri::command]
+fn plugin_disable(state: State<AppState>, plugin_id: String, version: String) -> Result<(), String> {
+    let mut reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    reg.disable(&plugin_id, &version)
+}
+
+#[tauri::command]
+fn plugin_delete_version(
+    state: State<AppState>,
+    plugin_id: String,
+    version: String,
+) -> Result<(), String> {
+    let mut reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    reg.delete_version(&plugin_id, &version)
+}
+
+#[tauri::command]
+fn plugin_uninstall(state: State<AppState>, plugin_id: String) -> Result<(), String> {
+    let mut reg = PluginRegistry::open(&state.0.data_dir, &state.0.config)?;
+    reg.uninstall(&plugin_id)
+}
+
 #[tauri::command]
 fn data_get(state: State<AppState>, path: String) -> Result<Value, String> {
     let resp = state.0.session.lock().unwrap().get(&path)?;
@@ -213,6 +242,10 @@ fn main() {
             algorithms_invoke,
             plugin_list,
             plugin_loadables,
+            plugin_enable,
+            plugin_disable,
+            plugin_delete_version,
+            plugin_uninstall,
             config_get,
             config_set,
             data_dir_migrate,

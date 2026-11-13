@@ -382,7 +382,7 @@ describe("plugin management view (§11.16)", () => {
   it("degrades when the management commands are absent", () => {
     const absent = managementAvailability(["data.query", "data.write"]);
     expect(absent.available).toBe(false);
-    expect(absent.note).toContain("阶段五");
+    expect(absent.note).toContain("未提供");
     expect(managementAvailability(["data.query", "plugin.manage"]).available).toBe(true);
   });
 });

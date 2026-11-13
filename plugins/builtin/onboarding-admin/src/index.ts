@@ -116,7 +116,7 @@ const HUB_LINKS: Array<[string, string, string]> = [
   [BASE + "/logins", "我的登录记录", "最近 20 次登录的时间与来源 IP，仅本人可见。"],
   [BASE + "/governance", "治理记录", "提案、选民快照、记名票与改票留痕、本地计票重算。"],
   [BASE + "/installer", "包安装器", "客户端预校验 .schedpkg、展示信任声明、安装。"],
-  [BASE + "/plugins", "插件管理", "全部插件与多版本、当前启用版本；写操作待阶段五。"],
+  [BASE + "/plugins", "插件管理", "全部插件与多版本、当前启用版本；可启用/停用/切换/删除/卸载。"],
 ];
 
 async function renderHub(ctx: Ctx, root: HTMLElement): Promise<void> {
@@ -735,7 +735,7 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
       node(
         "p",
         "muted",
-        "服务器按会话 ID 吊销；当前版本未提供会话列表接口，需已知会话 ID（会话列表待阶段五补齐）。",
+        "服务器按会话 ID 吊销；规格端点清单未提供会话列表接口，需已知会话 ID（可从用户的登录审计与设备记录中定位）。",
       ),
     );
     const sessionId = textInput("text", "", "admin-session-id");
@@ -1258,7 +1258,7 @@ async function renderInstaller(ctx: Ctx, root: HTMLElement): Promise<void> {
       drawPreview();
       try {
         await ctx.host.pluginInstall(picked.filename, picked.bytes);
-        message = { text: "安装完成。新插件默认未启用；启用/切换命令待阶段五。", tone: "success" };
+        message = { text: "安装完成。到「插件管理」启用后重启客户端即可加载。", tone: "success" };
       } catch (e) {
         message = { text: `安装失败：${errText(e)}`, tone: "danger" };
       }
@@ -1303,7 +1303,11 @@ function asArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 // 插件管理
 // ---------------------------------------------------------------------------
 
-async function renderPluginManager(ctx: Ctx, root: HTMLElement): Promise<void> {
+async function renderPluginManager(
+  ctx: Ctx,
+  root: HTMLElement,
+  flash: { text: string; tone: Tone } | null = null,
+): Promise<void> {
   ctx.states.renderLoading(root, "加载插件列表");
   let rows: unknown[] = [];
   try {
@@ -1317,21 +1321,37 @@ async function renderPluginManager(ctx: Ctx, root: HTMLElement): Promise<void> {
     });
     return;
   }
-  // §8.3：启停/切换/删除命令阶段五补齐，缺失经 host.has 探测后降级提示。
+  // §8.3：管理能力缺失时降级为只读，不调用不存在的命令。
   const canManage = await ctx.host.has("plugin.manage");
   const availability = managementAvailability(canManage ? ["plugin.manage"] : []);
   const groups = groupPlugins(toPluginRecords(rows));
 
   root.replaceChildren();
-  add(root, pageHead("插件管理", "全部插件的安装版本与当前启用版本；同一插件同一时刻只有一个启用版本。"));
+  const head = pageHead("插件管理", "全部插件的安装版本与当前启用版本；同一插件同一时刻只有一个启用版本。");
+  if (availability.available) {
+    const bar = node("div", "toolbar");
+    add(bar, button("重启客户端使变更生效", () => void ctx.host.appRestart(), { secondary: true }));
+    add(head, bar);
+  }
+  add(root, head);
   add(root, notice(availability.note, availability.available ? "info" : "warning"));
+  add(root, flashBlock(flash));
   if (groups.length === 0) {
     ctx.states.renderEmpty(root, "还没有安装任何插件", "通过「包安装器」安装 .schedpkg。", "打开包安装器", () =>
       ctx.navigate(`${BASE}/installer`),
     );
     return;
   }
-  const why = availability.available ? "" : "管理命令待阶段五";
+
+  async function run(action: () => Promise<void>, success: string): Promise<void> {
+    try {
+      await action();
+      await renderPluginManager(ctx, root, { text: success, tone: "success" });
+    } catch (e) {
+      await renderPluginManager(ctx, root, { text: `操作失败：${errText(e)}`, tone: "danger" });
+    }
+  }
+
   for (const group of groups) {
     const card = node("section", "card");
     add(card, node("h2", "", group.pluginId));
@@ -1343,21 +1363,47 @@ async function renderPluginManager(ctx: Ctx, root: HTMLElement): Promise<void> {
       const actions = node("div", "toolbar");
       add(
         actions,
-        button("启用/切换到此版本", () => undefined, {
-          secondary: true,
-          disabled: !availability.available || v.isEnabled,
-          title: v.isEnabled ? "该版本已启用" : why,
-        }),
-        button("停用当前版本", () => undefined, {
-          secondary: true,
-          disabled: !availability.available || !v.isEnabled,
-          title: v.isEnabled ? why : "只有当前启用版本可停用",
-        }),
-        button("删除旧版本", () => undefined, {
-          secondary: true,
-          disabled: !availability.available || !v.canDelete,
-          title: v.canDelete ? why : "当前启用或已卸载的版本不可删除",
-        }),
+        button(
+          "启用/切换到此版本",
+          () =>
+            void run(
+              () => ctx.host.pluginEnable(group.pluginId, v.version),
+              `已启用 ${group.pluginId} ${v.version}；重启客户端后加载。`,
+            ),
+          {
+            secondary: true,
+            disabled: !availability.available || v.isEnabled,
+            title: v.isEnabled ? "该版本已启用" : availability.available ? "" : "当前主机未提供管理命令",
+          },
+        ),
+        button(
+          "停用当前版本",
+          () =>
+            void run(
+              () => ctx.host.pluginDisable(group.pluginId, v.version),
+              `已停用 ${group.pluginId} ${v.version}；重启客户端后生效。`,
+            ),
+          {
+            secondary: true,
+            disabled: !availability.available || !v.isEnabled,
+            title: v.isEnabled ? "" : "只有当前启用版本可停用",
+          },
+        ),
+        button(
+          "删除旧版本",
+          () => {
+            if (!window.confirm(`删除 ${group.pluginId} ${v.version} 的安装目录？该操作不可撤销。`)) return;
+            void run(
+              () => ctx.host.pluginDeleteVersion(group.pluginId, v.version),
+              `已删除 ${group.pluginId} ${v.version}。`,
+            );
+          },
+          {
+            secondary: true,
+            disabled: !availability.available || !v.canDelete,
+            title: v.canDelete ? "" : "当前启用或已卸载的版本不可删除",
+          },
+        ),
       );
       return [
         node("span", "tnum", v.version),
@@ -1371,11 +1417,17 @@ async function renderPluginManager(ctx: Ctx, root: HTMLElement): Promise<void> {
     const bar = node("div", "toolbar");
     add(
       bar,
-      button("卸载插件", () => undefined, {
-        secondary: true,
-        disabled: !availability.available,
-        title: why,
-      }),
+      button(
+        "卸载插件",
+        () => {
+          if (!window.confirm(`卸载 ${group.pluginId} 会删除该插件的全部版本与文件，安装记录保留。确定？`)) return;
+          void run(
+            () => ctx.host.pluginUninstall(group.pluginId),
+            `已卸载 ${group.pluginId}；重启客户端后生效。`,
+          );
+        },
+        { secondary: true, disabled: !availability.available },
+      ),
     );
     add(card, bar);
     add(root, card);

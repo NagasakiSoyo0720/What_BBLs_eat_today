@@ -129,7 +129,7 @@ impl HostApi {
                 "data.query", "data.write", "data.store",
                 "sync.onSync", "sync.status", "session.current",
                 "algorithms.invoke", "ui.dialog", "ui.toast", "ui.states",
-                "platform.capabilities"
+                "platform.capabilities", "plugin.manage"
             ],
         })
     }

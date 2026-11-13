@@ -167,6 +167,27 @@ export const host = {
     return (await invoke("plugin_loadables")) as PluginLoadables;
   },
 
+  /** §4.6/§6.1：插件生命周期管理，作用仅限本机。 */
+  async pluginEnable(pluginId: string, version: string): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("plugin_enable", { pluginId, version });
+  },
+
+  async pluginDisable(pluginId: string, version: string): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("plugin_disable", { pluginId, version });
+  },
+
+  async pluginDeleteVersion(pluginId: string, version: string): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("plugin_delete_version", { pluginId, version });
+  },
+
+  async pluginUninstall(pluginId: string): Promise<void> {
+    if (!inTauri()) return;
+    await invoke("plugin_uninstall", { pluginId });
+  },
+
   async configGet(): Promise<{ serverUrl: string; certFingerprint: string; dataDir: string }> {
     if (!inTauri()) return { serverUrl: "", certFingerprint: "", dataDir: "" };
     return (await invoke("config_get")) as {

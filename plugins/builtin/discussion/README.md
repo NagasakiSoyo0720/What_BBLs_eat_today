@@ -76,8 +76,8 @@ import "../../plugins/builtin/discussion/src/index";
   `retarget_from_id`（`PUT /api/v1/schedules/{sid}/entries/{lid}/reflection?date=`，
   ADR-MAIN-40）：仅所有者可用，目标日期复用 `validateReflectionTarget` 校验，
   保留 `source_entry_revision_id`、`schedule_id_at_creation` 与 `entry_snapshot`。
-  本版本 UI 尚未接入目标课程实例选择流程：SOURCE_CHANGED / DETACHED 时展示
-  状态与快照对比，「重新关联」按钮明确说明界面入口尚未接入，绝不自动转移感想。
+  UI 提供目标日期选择：提交成功后跳转到新实例地址；目标日期已有未删除感想时服务器返回
+  400，界面显示「目标日期已有感想」并保留表单，换日期重试；不会自动转移或合并感想。
 - 409 并发冲突：显示「提交冲突」三要素，提供「重新载入后再提交」；
   401 引导重新登录；403 显示只读/治理说明；400 展示服务器字段校验信息。
 

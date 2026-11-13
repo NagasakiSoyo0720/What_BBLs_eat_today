@@ -504,15 +504,15 @@ export interface ManageAvailability {
 }
 
 /**
- * 启停/切换/删除/卸载的后端命令阶段五补齐。
- * 本阶段经 host.has 探测缺失即降级提示（§8.3），不调用不存在的命令。
+ * 启停/切换/删除/卸载命令由内核 `plugin.manage` 能力分组暴露。
+ * 缺失时经 host.has 探测降级为只读（§8.3），不调用不存在的命令。
  */
 export function managementAvailability(hostApi: string[]): ManageAvailability {
   const available = hostApi.includes("plugin.manage");
   return {
     available,
     note: available
-      ? "插件管理命令可用。"
-      : "管理命令待阶段五：当前只能查看插件与版本，启用/禁用/切换/删除/卸载按钮不可用。",
+      ? "插件管理命令可用；启用/停用/切换/删除后需重启客户端生效。"
+      : "当前主机未提供插件管理命令（内核过旧）：只能查看插件与版本，启用/禁用/切换/删除/卸载按钮不可用。",
   };
 }
