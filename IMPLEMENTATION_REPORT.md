@@ -434,8 +434,15 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - `npm run typecheck` 无错误；`npm test` 35 个测试文件、422 项通过；`npm run build` 成功。
 - 云端实测：systemd `active`、启动即备份写入 `sched-<时间>.db`、公网 `hello` 200、新密码登录 200。
 
+### 本机静默安装验证（`{root}/app` 布局）
+
+- 安装：`setup-3.0.0-x64.exe /S /D=E:\sched-layout-test`，退出码 0。根目录只有 `app\` 与 `uninstall.exe`；`app\sched-client.exe`（14,752,768 字节）与 `app\resources\{system.schedpkg, devkit.zip}` 就位，根目录无 exe。
+- 首启：进程正常启动，数据目录落在 `E:\sched-layout-test\data`；`config.toml` 写入内置 `https://sched.example.com:8443` 与指纹；`source\3.0.0\frontend\src\main.ts`、`devkit\2026.11\VERSION.json`、`dev-env.cmd`、`data\data\local.db` 均生成，证明 `resource_dir()` 在 `app\` 下能定位资源。
+- 卸载：`uninstall.exe /S` 后 `app\` 与 `uninstall.exe` 删除，`data\` 按设计保留，卸载注册项删除，无残留进程。
+- 测试目录已清理；本机原有安装 `E:\sched-e2e-fresh` 的卸载注册项与快捷方式已恢复。
+
 ### 已知缺口（不声称已验收）
 
-- 干净 Windows 虚拟机端到端复测本轮跳过；`{root}/app` 布局只验证了模板可编译、安装包可产出，未在干净 VM 上做安装/卸载实测。
+- 干净 Windows 虚拟机端到端复测本轮跳过；`{root}/app` 布局已在本机静默安装/卸载实测，但未在干净 VM 上做同项复测。
 - 第三方插件"安装 → 重启 → 出现导航/路由"未做 GUI 级实测；由 `loadable()`（15 项 kernel 测试，含篡改/缺失/超限/越界/禁用）与 `plugin_dynamic`（3 项前端测试）覆盖到注册调用层，属上述 VM 缺口的一部分。
 - 云上每日备份的 7 份保留只验证了同日多次运行不覆盖与启动即备份，未等满自然日。
