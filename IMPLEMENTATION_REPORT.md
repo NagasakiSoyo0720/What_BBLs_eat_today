@@ -326,7 +326,9 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
   - 安装器 UI：system 包「确认安装」改为仅校验 + 手动升级提示，不再调用插件安装命令。
 - **schema 兼容矩阵**：`fixtures/schema-compat/` 三份夹具（旧读新携带未知字段、新读旧缺省可选字段、负向必填/类型/枚举约束），`core/tests/schema_compat_test.rs` 编译期嵌入并 4 测试通过。兼容夹具永不删除，后续 schema 变更只新增。
 - **打包资产**：`scripts/assets/system/{manifest.json,README.md,LICENSE}`（用户裁决移入 scripts，保持 §3.1 结构）。
-- **回归结果**：`cargo test --workspace` **323 passed / 0 failed**（core 164 + server 95 + client 64）；前端 Vitest **417 passed / 33 文件**，`tsc --noEmit` 与 esbuild 构建通过；六个 `.schedpkg` 全部 `verify` OK。
+- **任务 5（release 封装）**：`scripts/release.mjs` 汇集 Windows 安装包、Linux 服务器二进制、两份规范与 README 到 `release/{semver}/`，对目录内全部制品实际计算 `SHA256SUMS.txt`；缺失制品默认报错，`--allow-missing` 仅供本地演练。已用哑制品验证哈希与目录结构。
+- **任务 3（部分）**：客户端构建时默认值——`client/build.rs` 注入 `SCHED_DEFAULT_SERVER_URL` / `SCHED_DEFAULT_CERT_FINGERPRINT`，`Config::first_boot_defaults()` 首启写入；未注入时保持空地址 + 64 位零占位指纹（首启向导填写）。
+- **回归结果**：`cargo test --workspace` **324 passed / 0 failed**（core 164 + server 95 + client 65）；前端 Vitest **417 passed / 33 文件**，`tsc --noEmit` 与 esbuild 构建通过；六个 `.schedpkg` 全部 `verify` OK。
 
 ### 用户裁决记录（2026-11-13）
 
@@ -337,9 +339,8 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 待完成（阶段五剩余）
 
-- 任务 3：Windows 一体安装包（大文件夹布局、内置服务器地址与指纹、源码快照与 devkit 释放）、Linux 服务器二进制、README。
+- 任务 3（剩余）：Windows 一体安装包（大文件夹布局、安装目录可选、源码快照与 devkit 释放）、Linux 服务器二进制、发布 README。
 - 任务 4：devkit 打包脚本（可移植 Node/esbuild/TypeScript/Git，版本矩阵写入开发改造规范）。
-- 任务 5：release 封装脚本（`release/{semver}/` + `SHA256SUMS.txt`）。
 - 任务 6：迁移演练、流量实测、低端机性能补测、§11 全项自检。
 
 ---

@@ -232,3 +232,13 @@ fn default_data_dir_is_non_empty() {
     // 缺省目录应是绝对路径（platform 标准目录之下）
     assert!(dir.is_absolute(), "default_data_dir should be absolute: {dir:?}");
 }
+
+#[test]
+fn first_boot_defaults_are_buildable_placeholders() {
+    let cfg = Config::first_boot_defaults();
+    // 指纹恒为 64 个十六进制字符（未注入构建指纹时为全 0 占位）
+    assert_eq!(cfg.cert_fingerprint.len(), 64);
+    assert!(cfg.cert_fingerprint.chars().all(|c| c.is_ascii_hexdigit()));
+    // 路径键保持相对缺省
+    assert_eq!(cfg.paths, sched_client::config::PathKeys::default());
+}

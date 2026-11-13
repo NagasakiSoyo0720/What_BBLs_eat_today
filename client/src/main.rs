@@ -142,11 +142,8 @@ fn main() {
     // 占位指纹保证内核可启动，未配置时不产生有效网络请求。
     if !Config::config_path(&data_dir).exists() {
         let _ = std::fs::create_dir_all(&data_dir);
-        let cfg = Config {
-            server_url: String::new(),
-            cert_fingerprint: "00".repeat(32),
-            paths: Default::default(),
-        };
+        // 构建时注入的服务器地址与指纹；未注入时为空地址 + 占位指纹。
+        let cfg = Config::first_boot_defaults();
         let _ = cfg.save(&data_dir);
     }
     let state = KernelState::boot(&data_dir, Box::new(WindowsPlatform)).expect("kernel boot");

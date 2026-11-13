@@ -36,6 +36,15 @@ pub struct Config {
 }
 
 impl Config {
+    /// 首启默认配置：服务器地址与证书指纹由构建环境注入（§9.2/ADR-13）。
+    /// 未注入时地址为空、指纹为 64 个 0 的占位值，由引导向导填写。
+    pub fn first_boot_defaults() -> Self {
+        let server_url = env!("SCHED_DEFAULT_SERVER_URL").to_string();
+        let baked = env!("SCHED_DEFAULT_CERT_FINGERPRINT");
+        let cert_fingerprint = if baked.is_empty() { "00".repeat(32) } else { baked.to_string() };
+        Self { server_url, cert_fingerprint, paths: PathKeys::default() }
+    }
+
     pub fn config_path(data_dir: &Path) -> PathBuf {
         data_dir.join("config.toml")
     }
