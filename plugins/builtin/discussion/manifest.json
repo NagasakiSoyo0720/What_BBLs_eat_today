@@ -1,0 +1,21 @@
+{
+  "kind": "plugin",
+  "pluginId": "discussion",
+  "name": "感想与留言",
+  "version": "3.0.0",
+  "author": "system",
+  "devGuideVersion": "DEV-GUIDE-3.0",
+  "pluginGuideVersion": "PLUGIN-GUIDE-3.0",
+  "minKernelVersion": "3.0.0",
+  "maxKernelVersion": "3.x",
+  "entry": "src/index.ts",
+  "sha256": "",
+  "requiresHostApi": ["data.query", "data.write", "session.current"],
+  "runtimeDependencies": [],
+  "provides": {
+    "routes": ["#/plugins/discussion"],
+    "navItems": ["感想留言"],
+    "algorithms": [],
+    "importers": []
+  }
+}
