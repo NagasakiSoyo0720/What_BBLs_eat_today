@@ -1,0 +1,130 @@
+{
+  "note": "兼容矩阵的反向约束：未知字段可忽略，但必填、类型与枚举仍必须拒绝（ADR-7 不放松不变量）。",
+  "cases": [
+    {
+      "name": "users-missing-id",
+      "entity": "users",
+      "expect": "error",
+      "code": "MISSING_FIELD",
+      "field": "id",
+      "payload": {
+        "username": "未编号用户",
+        "display_name": "未编号用户",
+        "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$fake",
+        "role": "user",
+        "status": "active",
+        "created_at": "2026-03-01T08:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "users-bad-role",
+      "entity": "users",
+      "expect": "error",
+      "code": "INVALID_ENUM",
+      "field": "role",
+      "payload": {
+        "id": "u-0003",
+        "username": "钱同学",
+        "display_name": "钱同学",
+        "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$fake",
+        "role": "owner",
+        "status": "active",
+        "created_at": "2026-03-01T08:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "schedules-bad-schema-version-type",
+      "entity": "schedules",
+      "expect": "error",
+      "code": "TYPE_ERROR",
+      "field": "schema_version",
+      "payload": {
+        "id": "s-0003",
+        "owner_id": "u-0003",
+        "term_name": "2026春季",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-21",
+        "total_weeks": 16,
+        "time_config_id": "tc-0003",
+        "status": "published",
+        "is_current": true,
+        "version": 1,
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T08:00:00Z",
+        "schema_version": "1"
+      }
+    },
+    {
+      "name": "reflections-bad-link-status",
+      "entity": "reflections",
+      "expect": "error",
+      "code": "INVALID_ENUM",
+      "field": "link_status",
+      "payload": {
+        "id": "r-0003",
+        "author_id": "u-0003",
+        "logical_entry_id": "le-0003",
+        "entry_date": "2026-03-02",
+        "schedule_id_at_creation": "s-0003",
+        "source_entry_revision_id": "se-0003",
+        "entry_snapshot": "{\"course_name\":\"概率论\"}",
+        "link_status": "moved",
+        "content": "这一节重点讲条件概率。",
+        "created_at": "2026-03-02T10:00:00Z",
+        "updated_at": "2026-03-02T10:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "reflections-empty-content",
+      "entity": "reflections",
+      "expect": "error",
+      "code": "OUT_OF_RANGE",
+      "field": "content",
+      "payload": {
+        "id": "r-0004",
+        "author_id": "u-0003",
+        "logical_entry_id": "le-0004",
+        "entry_date": "2026-03-02",
+        "schedule_id_at_creation": "s-0003",
+        "source_entry_revision_id": "se-0004",
+        "entry_snapshot": "{\"course_name\":\"概率论\"}",
+        "link_status": "active",
+        "content": "",
+        "created_at": "2026-03-02T10:00:00Z",
+        "updated_at": "2026-03-02T10:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "messages-bad-target-shape",
+      "entity": "schedule_messages",
+      "expect": "error",
+      "code": "CONSTRAINT_VIOLATION",
+      "field": "parent_message_id",
+      "payload": {
+        "id": "m-0003",
+        "schedule_id": "s-0003",
+        "logical_entry_id": "le-0003",
+        "entry_date": "2026-03-02",
+        "author_id": "u-0001",
+        "target_type": "message",
+        "depth": 0,
+        "link_status": "active",
+        "content": "缺少父消息的回复。",
+        "created_at": "2026-03-02T11:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "unknown-entity",
+      "entity": "future_entity",
+      "expect": "error",
+      "code": "UNKNOWN_ENTITY",
+      "field": "future_entity",
+      "payload": { "id": "x-1", "schema_version": 1 }
+    }
+  ]
+}

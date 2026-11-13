@@ -433,7 +433,13 @@ async fn put_reflection(
             )
             .map_err(|_| ApiError::internal())?;
         if clash > 0 {
-            return Err(ApiError::new(StatusCode::CONFLICT, "VALIDATION_ERROR", "target occurrence already has a reflection"));
+            // 目标实例已有未删除感想：同一接口的结构校验失败（§4.4 错误码表内），
+            // 不新增 409 业务码，也不改变任何一方。
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_ERROR",
+                "target occurrence already has a reflection",
+            ));
         }
         let now = db::now_utc();
         let entry_id = entry["id"].as_str().unwrap_or_default().to_string();

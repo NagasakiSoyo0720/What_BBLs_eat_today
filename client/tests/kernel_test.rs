@@ -4,8 +4,8 @@ use common::*;
 use sched_client::config::Config;
 use sched_client::host_api::{validate_plugin_id, HostApi};
 use sched_client::plugin_loader::{
-    check_host_api, content_sha256, kernel_range_accepts, parse_filename, validate_manifest,
-    PluginRegistry, HOST_API_GROUPS,
+    check_host_api, content_sha256, install_package_zip, kernel_range_accepts, parse_filename,
+    validate_manifest, validate_package_layout, PluginRegistry, HOST_API_GROUPS,
 };
 use sched_client::state::KernelState;
 use sched_platform::WindowsPlatform;
@@ -201,4 +201,147 @@ fn plugin_lifecycle_install_enable_switch_delete_uninstall() {
     let list = reg.list().unwrap();
     assert!(list.iter().all(|r| r["status"] == json!("uninstalled")));
     assert!(list.iter().all(|r| r["uninstalledAt"].is_string()));
+}
+// ---------------------------------------------------------------------------
+// 阶段五：.schedpkg 包内容与 system 包校验
+// ---------------------------------------------------------------------------
+
+fn write_plugin_layout(root: &std::path::Path, id: &str) {
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(root.join("README.md"), format!("# {id}\n用途：测试包。\n")).unwrap();
+    std::fs::write(root.join("LICENSE"), "MIT\n").unwrap();
+    std::fs::write(root.join("docs/开发改造规范.md"), "dev\n").unwrap();
+    std::fs::write(root.join("docs/插件开发规范.md"), "plugin\n").unwrap();
+    std::fs::write(root.join("src/index.ts"), "export {};\n").unwrap();
+}
+
+fn plugin_manifest(id: &str, version: &str, sha: &str) -> Value {
+    json!({
+        "kind": "plugin", "pluginId": id, "name": id, "version": version, "author": "system",
+        "description": "测试包", "devGuideVersion": "DEV-GUIDE-3.0",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0",
+        "maxKernelVersion": "3.x", "entry": "src/index.ts", "sha256": sha,
+        "requiresHostApi": ["data.query"], "provides": {}
+    })
+}
+
+fn zip_dir(dir: &std::path::Path) -> Vec<u8> {
+    use std::io::Write;
+    fn collect(dir: &std::path::Path, base: &std::path::Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let p = entry.unwrap().path();
+            if p.is_dir() {
+                collect(&p, base, out);
+            } else {
+                out.push((p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"), p));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    collect(dir, dir, &mut files);
+    files.sort();
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut zw = zip::ZipWriter::new(&mut cursor);
+        for (rel, abs) in files {
+            zw.start_file(rel, zip::write::SimpleFileOptions::default()).unwrap();
+            zw.write_all(&std::fs::read(abs).unwrap()).unwrap();
+        }
+        zw.finish().unwrap();
+    }
+    cursor.into_inner()
+}
+
+#[test]
+fn package_layout_requires_mandatory_files() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    assert!(validate_package_layout(root, "plugin").is_err(), "缺 README");
+    std::fs::write(root.join("README.md"), "# pkg\n").unwrap();
+    assert!(validate_package_layout(root, "plugin").is_err(), "缺 LICENSE");
+    std::fs::write(root.join("LICENSE"), "MIT\n").unwrap();
+    assert!(validate_package_layout(root, "plugin").is_err(), "缺规范副本");
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(root.join("docs/开发改造规范.md"), "dev\n").unwrap();
+    assert!(validate_package_layout(root, "plugin").is_err(), "插件缺插件规范副本");
+    std::fs::write(root.join("docs/插件开发规范.md"), "plugin\n").unwrap();
+    assert!(validate_package_layout(root, "plugin").is_ok());
+    // system 包要求前端与插件源码
+    assert!(validate_package_layout(root, "system").is_err());
+    std::fs::create_dir_all(root.join("frontend/src")).unwrap();
+    assert!(validate_package_layout(root, "system").is_err());
+    std::fs::create_dir_all(root.join("plugins/builtin")).unwrap();
+    assert!(validate_package_layout(root, "system").is_ok());
+}
+
+#[test]
+fn system_manifest_requires_proposal_fields() {
+    let sha = "ab".repeat(32);
+    let mut v = json!({
+        "kind": "system", "packageId": "kernel", "name": "课表比对系统", "version": "3.0.0",
+        "author": "system", "devGuideVersion": "DEV-GUIDE-3.0",
+        "minKernelVersion": "3.0.0", "maxKernelVersion": "3.x", "sha256": sha
+    });
+    assert!(validate_manifest(&v, &sha).is_err(), "system 缺 proposal");
+    v["proposal"] = json!({ "title": "t", "reason": "r", "migration": "none", "rollback": "r" });
+    let m = validate_manifest(&v, &sha).unwrap();
+    assert_eq!(m.kind, "system");
+    assert_eq!(m.id, "kernel");
+}
+
+#[test]
+fn install_package_zip_checks_layout_sha_and_rejects_system() {
+    let tmp = TempDir::new().unwrap();
+    let data = tmp.path();
+    let config = Config {
+        server_url: "https://127.0.0.1:1".into(),
+        cert_fingerprint: "ab".repeat(32),
+        paths: Default::default(),
+    };
+    config.save(data).unwrap();
+    sched_client::data_dir::ensure_layout(data, &config).unwrap();
+
+    let src = data.join("pkg-src");
+    write_plugin_layout(&src, "layout-check");
+    let sha = content_sha256(&src).unwrap();
+    let manifest = plugin_manifest("layout-check", "1.0.0", &sha);
+    std::fs::write(src.join("manifest.json"), manifest.to_string()).unwrap();
+
+    let mut reg = PluginRegistry::open(data, &config).unwrap();
+    let bytes = zip_dir(&src);
+    let out = install_package_zip(
+        &mut reg,
+        "layout-check-1.0.0.plugin.schedpkg",
+        &bytes,
+        &data.join("cache/unzip"),
+    )
+    .unwrap();
+    assert_eq!(out["pluginId"], json!("layout-check"));
+
+    // 目录缺 README → 拒绝（在 sha 校验之前先拦）
+    let bad = data.join("pkg-bad");
+    write_plugin_layout(&bad, "bad-pkg");
+    std::fs::remove_file(bad.join("README.md")).unwrap();
+    let bad_manifest = plugin_manifest("bad-pkg", "1.0.0", &"cd".repeat(32));
+    std::fs::write(bad.join("manifest.json"), bad_manifest.to_string()).unwrap();
+    let err = install_package_zip(
+        &mut reg,
+        "bad-pkg-1.0.0.plugin.schedpkg",
+        &zip_dir(&bad),
+        &data.join("cache/unzip2"),
+    )
+    .unwrap_err();
+    assert!(err.contains("README.md"), "{err}");
+
+    // system 包不走插件安装器（§7.5）
+    let err = install_package_zip(
+        &mut reg,
+        "kernel-3.0.0.system.schedpkg",
+        &[],
+        &data.join("cache/unzip3"),
+    )
+    .unwrap_err();
+    assert!(err.contains("system"), "{err}");
 }

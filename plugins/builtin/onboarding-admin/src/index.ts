@@ -1244,6 +1244,15 @@ async function renderInstaller(ctx: Ctx, root: HTMLElement): Promise<void> {
 
     async function install(): Promise<void> {
       if (!picked || !result?.ok || installing) return;
+      // §7.5：系统包只校验、不自动部署；各人按包内 migration/rollback 手动升级并重启。
+      if (result.info?.kind === "system") {
+        message = {
+          text: "系统包校验通过。系统包不做自动部署：请按包内 proposal.migration 与 rollback 说明手动替换并重启；服务器升级前先用 SQLite 备份。",
+          tone: "info",
+        };
+        drawPreview();
+        return;
+      }
       installing = true;
       message = { text: "安装中…", tone: "info" };
       drawPreview();

@@ -129,6 +129,17 @@ pub fn validate_manifest(v: &Value, actual_content_sha256: &str) -> Result<Manif
             sched_core::version::KERNEL_VERSION
         ));
     }
+    if kind == "system" {
+        // §7.3：system 包必须携带提案信息，才能进入治理流程。
+        let proposal = v
+            .get("proposal")
+            .ok_or_else(|| "system package requires proposal (7.3)".to_string())?;
+        for field in ["title", "reason", "migration", "rollback"] {
+            if proposal.get(field).and_then(Value::as_str).filter(|s| !s.is_empty()).is_none() {
+                return Err(format!("system proposal missing field: {field}"));
+            }
+        }
+    }
     let sha = req_str(v, "sha256")?.to_string();
     if sha != actual_content_sha256 {
         return Err("package SHA-256 mismatch (manifest vs content)".to_string());
@@ -387,6 +398,30 @@ impl PluginRegistry {
     }
 }
 
+/// §7.3 包内容必需项：README、LICENSE、规范副本；插件另需 pluginGuide 副本与 src/dist。
+pub fn validate_package_layout(root: &Path, kind: &str) -> Result<(), String> {
+    let must_have = |rel: &str| {
+        if root.join(rel).exists() {
+            Ok(())
+        } else {
+            Err(format!("package missing required file: {rel} (7.3)"))
+        }
+    };
+    must_have("README.md")?;
+    must_have("LICENSE")?;
+    must_have("docs/开发改造规范.md")?;
+    if kind == "plugin" {
+        must_have("docs/插件开发规范.md")?;
+        if !root.join("src").exists() && !root.join("dist").exists() {
+            return Err("package must contain src/ or dist/ (7.3)".to_string());
+        }
+    } else {
+        must_have("frontend/src")?;
+        must_have("plugins/builtin")?;
+    }
+    Ok(())
+}
+
 /// .schedpkg（ZIP）安装：解包到临时目录 → 文件名/manifest 一致性（§7.3）→
 /// 内容 SHA-256 → manifest 校验 → 注册安装。临时目录由调用方清理。
 pub fn install_package_zip(
@@ -396,6 +431,10 @@ pub fn install_package_zip(
     tmp: &Path,
 ) -> Result<Value, String> {
     let (slug, version, kind) = parse_filename(filename)?;
+    if kind == "system" {
+        // §7.5：系统包由各人手动替换安装并重启，不走插件安装器。
+        return Err("system packages are applied by replacing the app (7.5), not via the plugin installer".into());
+    }
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     let cursor = std::io::Cursor::new(bytes);
     let mut archive = zip::ZipArchive::new(cursor).map_err(|e| format!("zip: {e}"))?;
@@ -417,6 +456,7 @@ pub fn install_package_zip(
             std::fs::write(&out, buf).map_err(|e| e.to_string())?;
         }
     }
+    validate_package_layout(tmp, &kind)?;
     let manifest_text = std::fs::read_to_string(tmp.join("manifest.json"))
         .map_err(|_| "package missing manifest.json".to_string())?;
     let manifest: Value = serde_json::from_str(&manifest_text).map_err(|e| e.to_string())?;

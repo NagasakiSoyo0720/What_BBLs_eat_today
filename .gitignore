@@ -2,6 +2,7 @@
 /.toolchain
 /.worktrees
 /.work
+/release
 node_modules/
 frontend/dist/*
 !frontend/dist/index.html

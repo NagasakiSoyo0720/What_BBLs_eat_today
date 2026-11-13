@@ -1,0 +1,117 @@
+{
+  "note": "旧客户端读新记录：v1 记录携带未来字段，必须忽略未知字段并通过校验（ADR-7 / §11.4）。",
+  "cases": [
+    {
+      "name": "users-unknown-fields",
+      "entity": "users",
+      "expect": "ok",
+      "payload": {
+        "id": "u-0001",
+        "username": "陈同学",
+        "display_name": "陈同学",
+        "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$fake",
+        "role": "user",
+        "status": "active",
+        "avatar_text": "陈",
+        "created_at": "2026-03-01T08:00:00Z",
+        "schema_version": 1,
+        "future_tier": "gold",
+        "preferences": { "theme": "light", "density": "productive" }
+      }
+    },
+    {
+      "name": "schedules-unknown-fields",
+      "entity": "schedules",
+      "expect": "ok",
+      "payload": {
+        "id": "s-0001",
+        "owner_id": "u-0001",
+        "term_name": "2026春季",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-21",
+        "total_weeks": 16,
+        "time_config_id": "tc-0001",
+        "status": "published",
+        "is_current": true,
+        "version": 2,
+        "published_at": "2026-03-01T09:00:00Z",
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T09:00:00Z",
+        "schema_version": 1,
+        "future_color_tag": "#3b6ea5"
+      }
+    },
+    {
+      "name": "reflections-unknown-fields",
+      "entity": "reflections",
+      "expect": "ok",
+      "payload": {
+        "id": "r-0001",
+        "author_id": "u-0001",
+        "logical_entry_id": "le-0001",
+        "entry_date": "2026-03-02",
+        "schedule_id_at_creation": "s-0001",
+        "source_entry_revision_id": "se-0001",
+        "current_entry_revision_id": "se-0001",
+        "entry_snapshot": "{\"course_name\":\"高等数学\",\"weekday\":1}",
+        "link_status": "active",
+        "content": "第一节课讲了拉格朗日中值定理。",
+        "created_at": "2026-03-02T10:00:00Z",
+        "updated_at": "2026-03-02T10:00:00Z",
+        "schema_version": 1,
+        "future_reactions": ["thumbs-up", "heart"]
+      }
+    },
+    {
+      "name": "messages-unknown-fields",
+      "entity": "schedule_messages",
+      "expect": "ok",
+      "payload": {
+        "id": "m-0001",
+        "schedule_id": "s-0001",
+        "logical_entry_id": "le-0001",
+        "entry_date": "2026-03-02",
+        "author_id": "u-0002",
+        "target_type": "entry",
+        "depth": 0,
+        "link_status": "active",
+        "content": "今天这节讲到哪里了？",
+        "created_at": "2026-03-02T11:00:00Z",
+        "schema_version": 1,
+        "future_mentions": ["u-0001"]
+      }
+    },
+    {
+      "name": "proposals-unknown-fields",
+      "entity": "update_proposals",
+      "expect": "ok",
+      "payload": {
+        "id": "p-0001",
+        "title": "课表比对系统 3.1.0",
+        "reason": "同步协议新增归档游标。",
+        "package_name": "kernel-3.1.0.system.schedpkg",
+        "package_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "proposer_id": "u-0001",
+        "electorate_size": 6,
+        "threshold": 4,
+        "status": "voting",
+        "created_at": "2026-03-05T09:00:00Z",
+        "schema_version": 1,
+        "future_quorum_note": "2/3 向上取整"
+      }
+    },
+    {
+      "name": "votes-unknown-fields",
+      "entity": "votes",
+      "expect": "ok",
+      "payload": {
+        "proposal_id": "p-0001",
+        "user_id": "u-0001",
+        "ballot": "approve",
+        "updated_at": "2026-03-06T09:00:00Z",
+        "schema_version": 1,
+        "future_weight": 1.0
+      }
+    }
+  ]
+}

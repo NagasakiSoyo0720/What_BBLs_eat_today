@@ -584,7 +584,8 @@ async fn retarget_conflict_when_target_occurrence_has_reflection() {
         Some(json!({"retarget_from_id": a["id"]})),
     )
     .await;
-    assert_eq!(s, 409);
+    assert_eq!(s, 400);
+    assert_eq!(body["code"], json!("VALIDATION_ERROR"));
     // 两条均未被改写
     let (s, ga) = call(
         &e.app,

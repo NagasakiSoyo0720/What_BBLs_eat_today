@@ -1,0 +1,19 @@
+{
+  "kind": "system",
+  "packageId": "kernel",
+  "name": "课表比对系统",
+  "version": "3.0.0",
+  "author": "system",
+  "description": "课表比对系统系统包：前端与五个内置插件完整源码、两份规范副本；内核二进制不在本包内。",
+  "devGuideVersion": "DEV-GUIDE-3.0",
+  "minKernelVersion": "3.0.0",
+  "maxKernelVersion": "3.x",
+  "sha256": "",
+  "changelog": "3.0.0：SPEC-3.0 首个系统包。",
+  "proposal": {
+    "title": "课表比对系统 3.0.0",
+    "reason": "首次系统级发布：内核同步协议、共享 schema 与治理机制的基线版本。",
+    "migration": "none",
+    "rollback": "恢复上一版本安装包与 SQLite 备份；本包不含数据库、.env 与 TLS 私钥。"
+  }
+}

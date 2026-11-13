@@ -1,0 +1,125 @@
+{
+  "note": "新客户端读旧记录：v1 可选字段缺失时必须按缺省语义接受（ADR-7 / §11.4）。",
+  "cases": [
+    {
+      "name": "users-without-avatar",
+      "entity": "users",
+      "expect": "ok",
+      "payload": {
+        "id": "u-0001",
+        "username": "赵同学",
+        "display_name": "赵同学",
+        "password_hash": "$argon2id$v=19$m=65536,t=3,p=4$fake",
+        "role": "admin",
+        "status": "active",
+        "created_at": "2026-03-01T08:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "schedules-without-published-at",
+      "entity": "schedules",
+      "expect": "ok",
+      "payload": {
+        "id": "s-0002",
+        "owner_id": "u-0002",
+        "term_name": "2026春季",
+        "term_start_date": "2026-03-02",
+        "term_end_date": "2026-06-21",
+        "total_weeks": 16,
+        "time_config_id": "tc-0002",
+        "status": "draft",
+        "is_current": false,
+        "version": 1,
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T08:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "entries-without-optional-fields",
+      "entity": "schedule_entries",
+      "expect": "ok",
+      "payload": {
+        "id": "se-0002",
+        "logical_entry_id": "le-0002",
+        "schedule_id": "s-0002",
+        "weekday": 3,
+        "start_slot_no": 3,
+        "end_slot_no": 4,
+        "course_name": "线性代数",
+        "created_at": "2026-03-01T08:00:00Z",
+        "updated_at": "2026-03-01T08:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "reflections-without-optional-fields",
+      "entity": "reflections",
+      "expect": "ok",
+      "payload": {
+        "id": "r-0002",
+        "author_id": "u-0002",
+        "logical_entry_id": "le-0002",
+        "entry_date": "2026-03-04",
+        "schedule_id_at_creation": "s-0002",
+        "source_entry_revision_id": "se-0002",
+        "entry_snapshot": "{\"course_name\":\"线性代数\",\"weekday\":3}",
+        "link_status": "detached",
+        "content": "矩阵初等变换要再练一遍。",
+        "created_at": "2026-03-04T10:00:00Z",
+        "updated_at": "2026-03-04T10:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "messages-without-optional-fields",
+      "entity": "schedule_messages",
+      "expect": "ok",
+      "payload": {
+        "id": "m-0002",
+        "schedule_id": "s-0002",
+        "logical_entry_id": "le-0002",
+        "entry_date": "2026-03-04",
+        "author_id": "u-0001",
+        "target_type": "entry",
+        "depth": 0,
+        "link_status": "active",
+        "content": "下周小测范围是什么？",
+        "created_at": "2026-03-04T11:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "proposals-without-decided-at",
+      "entity": "update_proposals",
+      "expect": "ok",
+      "payload": {
+        "id": "p-0002",
+        "title": "课表比对系统 3.1.0",
+        "reason": "同步协议新增归档游标。",
+        "package_name": "kernel-3.1.0.system.schedpkg",
+        "package_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+        "proposer_id": "u-0002",
+        "electorate_size": 6,
+        "threshold": 4,
+        "status": "voting",
+        "created_at": "2026-03-05T09:00:00Z",
+        "schema_version": 1
+      }
+    },
+    {
+      "name": "vote-events-without-previous-ballot",
+      "entity": "vote_events",
+      "expect": "ok",
+      "payload": {
+        "id": "ve-0002",
+        "proposal_id": "p-0002",
+        "user_id": "u-0002",
+        "new_ballot": "approve",
+        "created_at": "2026-03-06T09:00:00Z",
+        "schema_version": 1
+      }
+    }
+  ]
+}

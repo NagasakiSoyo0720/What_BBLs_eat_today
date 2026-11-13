@@ -224,7 +224,7 @@
 
 ---
 
-## 阶段四：前端框架与五个内置插件（完成，门禁待用户确认）
+## 阶段四：前端框架与五个内置插件（完成，性能门禁三项经用户确认延至阶段五）
 
 任务对照（spec 第 10 节阶段四）：
 
@@ -301,7 +301,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | 500 条留言 + 3 层嵌套 ViewModel 构建（不含 DOM） | 800ms / 2s | avg 27.2ms / p95 38.5ms（100 次） | 仅 ViewModel 口径，渲染未测 |
 | 50 页 PDF 解析出草稿 | 10s / 30s | **未实测**（需要真实 50 页 PDF 样本与低端机） | 阶段五补测 |
 
-说明：比对首帧、留言渲染、PDF 解析三项的**端到端 UI 渲染**尚未在低端配置实测；上表两项为 pure core 口径，不能替代 full-frame 指标。阶段五需按 §9.6 在低端机/限流环境补测，或由用户确认放宽口径。
+说明：比对首帧、留言渲染、PDF 解析三项的**端到端 UI 渲染**尚未在低端配置实测；上表两项为 pure core 口径，不能替代 full-frame 指标。**用户已裁决（2026-11-13）：三项延至阶段五构建安装包后在低端机/限流环境统一补测，不阻塞阶段四收尾。**
 
 **已知缺口（本阶段不阻塞，阶段五处理）**
 
@@ -309,7 +309,38 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 2. 性能预算的 3 项端到端 UI 渲染指标未在低端机实测（见上表）。
 3. 阶段五：`.schedpkg` 打包与 sha256 回填、NSIS 一体安装包、Linux 交叉编译、devkit/源码快照、迁移演练、流量实测。
 
-**门禁状态：待用户确认后进入阶段五。**
+**门禁状态：用户已确认（2026-11-13），进入阶段五。**
+
+---
+
+## 阶段五：包系统与交付（进行中）
+
+### 已完成任务 1～2
+
+- **打包脚本** `scripts/pack-schedpkg.mjs`（零第三方依赖，Node 内置 zlib/crypto）：`plugin` / `system` / `all` / `verify` 四个子命令；ZIP 写入与读取自实现，内容 SHA-256 与内核 `client/src/plugin_loader.rs#content_sha256` 逐字节一致（排序相对路径 + 0x00 + 字节 + 0x00，排除 manifest）。
+- **已产出并校验**：五个内置插件包 + `kernel-3.0.0.system.schedpkg`，`verify` 全部 OK（`release/packages/`，已加入 `.gitignore`）。system 包含前端与五个插件完整源码、两份规范副本、manifest/proposal、MIT LICENSE；不含 `.env`、数据库、私钥、`target/`、`node_modules/`（脚本强制检查）。
+- **安装器强化**：
+  - `validate_package_layout`：插件包必须有 README/LICENSE/`docs/开发改造规范.md`/`docs/插件开发规范.md` 与 `src/` 或 `dist/`；system 包必须有 `frontend/src` 与 `plugins/builtin`（§7.3）。
+  - `install_package_zip` 拒绝 system 包走插件安装器（§7.5 不自动部署）。
+  - `validate_manifest` 对 system 包强制 `proposal.{title,reason,migration,rollback}` 四字段。
+  - 安装器 UI：system 包「确认安装」改为仅校验 + 手动升级提示，不再调用插件安装命令。
+- **schema 兼容矩阵**：`fixtures/schema-compat/` 三份夹具（旧读新携带未知字段、新读旧缺省可选字段、负向必填/类型/枚举约束），`core/tests/schema_compat_test.rs` 编译期嵌入并 4 测试通过。兼容夹具永不删除，后续 schema 变更只新增。
+- **打包资产**：`scripts/assets/system/{manifest.json,README.md,LICENSE}`（用户裁决移入 scripts，保持 §3.1 结构）。
+- **回归结果**：`cargo test --workspace` **323 passed / 0 failed**（core 164 + server 95 + client 64）；前端 Vitest **417 passed / 33 文件**，`tsc --noEmit` 与 esbuild 构建通过；六个 `.schedpkg` 全部 `verify` OK。
+
+### 用户裁决记录（2026-11-13）
+
+1. **retarget 接口形态追认**：复用感想 `PUT` 端点 + `retarget_from_id`，不新增路径（§4.5 不膨胀）；目标实例已有感想时由 409 改为 **400 `VALIDATION_ERROR`**，归入 §4.4 错误码表。
+2. **性能三项延后**：比对首帧、500 条留言渲染、50 页 PDF 在阶段五低端机/限流环境补测，不阻塞阶段四收尾（§9.6 豁免已记录）。
+3. **目录位置**：`packaging/system/` 移入 `scripts/assets/system/`，项目结构回到 §3.1。
+4. **system 包 LICENSE**：采用 MIT，与五个内置插件一致。
+
+### 待完成（阶段五剩余）
+
+- 任务 3：Windows 一体安装包（大文件夹布局、内置服务器地址与指纹、源码快照与 devkit 释放）、Linux 服务器二进制、README。
+- 任务 4：devkit 打包脚本（可移植 Node/esbuild/TypeScript/Git，版本矩阵写入开发改造规范）。
+- 任务 5：release 封装脚本（`release/{semver}/` + `SHA256SUMS.txt`）。
+- 任务 6：迁移演练、流量实测、低端机性能补测、§11 全项自检。
 
 ---
 
@@ -327,3 +358,6 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 第 5 项：指纹钉扎 + TOFU 手动确认——http 3 + session 10 覆盖（错误指纹拒绝、未确认拒绝更新）。
 - 第 17 项：data_dir 整体迁移 + 失败回退 + 能力门控——data_dir 9 + platform 覆盖；core 无绝对路径 grep 已于阶段一验证。
 - 第 20 项（部分）：反 slop 清单核对通过，阶段四 UI 门禁附 6 张真实窗口截图；空态/错误态文案遵守真实内容规则。阶段五安装包与低端机复测后完成整项。
+- 第 4 项：schema 兼容矩阵双向通过（旧读新 6 例、新读旧 7 例、负向 7 例），夹具编译期嵌入。
+- 第 10 项（部分）：自身已打包为合法 `kernel-3.0.0.system.schedpkg`，含 manifest/proposal、devGuideVersion、前端与插件完整源码；`verify` 通过且脚本强制排除秘密与数据。发布目录封装（任务 5）待完成。
+- 第 19 项（部分）：冷启动、空闲 CPU/内存已实测达标；比对首帧、500 条留言渲染、50 页 PDF 经用户确认延至阶段五低端机补测。
