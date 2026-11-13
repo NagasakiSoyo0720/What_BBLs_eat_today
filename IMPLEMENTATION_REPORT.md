@@ -422,8 +422,16 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 发布链
 
-- 二进制与安装包从提交后的工作区重建；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
+- 二进制与安装包从 `dd0614f` 重建；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
+- `BUILD_INFO.json`：`version=3.0.0`、`commit=dd0614f01ecf9a35553f9bf3b9637a11ed6d4158`。
+- 制品 SHA-256：`setup-3.0.0-x64.exe` = `df5539f3…e88dbb`，`sched-server-3.0.0-linux-x86_64.tar.gz` = `923cc5f3…8fe564c`。
 - 安装包已确认内置服务器地址与指纹（二进制内可检索到 URL 与指纹字符串）。
+
+### 最终门禁
+
+- `cargo test --workspace` 全绿；新增/更新覆盖：kernel 15、sync_engine 17、server sync 14、foundation 7、discussion 27。
+- `npm run typecheck` 无错误；`npm test` 35 个测试文件、422 项通过；`npm run build` 成功。
+- 云端实测：systemd `active`、启动即备份写入 `sched-<时间>.db`、公网 `hello` 200、新密码登录 200。
 
 ### 已知缺口（不声称已验收）
 
