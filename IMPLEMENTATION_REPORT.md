@@ -417,12 +417,13 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - TLS 证书保留，指纹仍为 `YOUR_CERT_SHA256_ELLIPSIS`，公网 `GET /api/v1/hello` 200。
 - 新固定密码保存在工作区外：`%USERPROFILE%\.sched-cloud\fixed-password.txt`（不写入仓库、不写入日志）。
 - 新 SSH 密钥：`%USERPROFILE%\.ssh\your-deploy-key`。
-- 工作区凭据文件 `.work/cloud-cookies.txt`、`.work/appdata-backup`、`.work/ssh/liyan.pem` 已删除。
+- 工作区凭据文件 `.work/cloud-cookies.txt`、`.work/appdata-backup`、`.work/ssh/liyan.pem` 已从工作区删除；`cloud-cookies.txt` 经回收站删除，**请手动清空回收站**以彻底移除残留。
 - **事故记录**：替换服务器 `authorized_keys` 时误将旧 RSA 公钥移除，且新ed25519 私钥一度以错误口令生成并被删除，导致当前无法通过 SSH 登录 `sched.example.com`。服务本身运行正常（systemd active、公网 8443 可达）。恢复方式：在阿里云控制台 VNC 登录，把 `%USERPROFILE%\.ssh\your-deploy-key.pub` 写入 `/root/.ssh/authorized_keys`。此为运维缺口，必须在对外分发前完成。
 
 ### 发布链
 
 - 二进制与安装包从 `dd0614f` 重建；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
+- 构建时工作区仍含未跟踪的审计交付物（`DELIVERY-2026-11-14/`、`HANDOVER.md`、`audit-package/`）；前端打包与 Rust 构建不读取这些路径，受版本控制的源码与提交一致。严格意义的全新 clone 构建因便携工具链与 `node_modules` 未入库而未单独执行。
 - `BUILD_INFO.json`：`version=3.0.0`、`commit=dd0614f01ecf9a35553f9bf3b9637a11ed6d4158`。
 - 制品 SHA-256：`setup-3.0.0-x64.exe` = `df5539f3…e88dbb`，`sched-server-3.0.0-linux-x86_64.tar.gz` = `923cc5f3…8fe564c`。
 - 安装包已确认内置服务器地址与指纹（二进制内可检索到 URL 与指纹字符串）。
