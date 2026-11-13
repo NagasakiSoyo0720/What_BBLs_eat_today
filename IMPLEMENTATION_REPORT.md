@@ -413,7 +413,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 ### 凭据轮换（CR-02）
 
-- 云端固定密码已更换，数据库重建（旧库仅 2 用户、0 课表/感想/留言）；重建后 `liyan` 登录 200。
+- 云端固定密码已更换，数据库重建（旧库仅 2 用户、0 课表/感想/留言），当前唯一账号为管理员 `TogawaSoyo`；重建后公网登录 200、`/users/me` 返回 `role=admin`。
 - TLS 证书保留，指纹仍为 `YOUR_CERT_SHA256_ELLIPSIS`，公网 `GET /api/v1/hello` 200。
 - 新固定密码保存在工作区外：`%USERPROFILE%\.sched-cloud\fixed-password.txt`（不写入仓库、不写入日志）。
 - 新 SSH 密钥：`%USERPROFILE%\.ssh\your-deploy-key`。
@@ -445,7 +445,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 ### 发布前运维注意
 
 - 安装包未做代码签名，Windows SmartScreen 会提示；分发时需说明"更多信息 → 仍要运行"。
-- 云端数据库已重建，当前只有管理员 `liyan`；旧用户、旧会话、旧密码全部失效，需管理员重新建号并通过安全渠道发放新固定密码（位置见上）。
+- 云端数据库已重建，当前只有管理员 `TogawaSoyo`；旧用户、旧会话、旧密码全部失效，需管理员重新建号并通过安全渠道发放固定密码（位置见上）。
 - 服务器仍是 IP + 自签证书，客户端依赖安装包内置的指纹钉扎；换证书必须同时重建并重新分发安装包。
 - 发布件以 `release/3.0.0/SHA256SUMS.txt` 为准；`release/artifacts` 与正式目录已逐字节校验。
 
