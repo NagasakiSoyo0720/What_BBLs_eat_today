@@ -379,3 +379,53 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 第 14 项（部分）：本地与云上迁移演练均通过（stats 一致、指纹不变）；每日备份 API 与保留 7 份由 `foundation_test::backup_creates_file_and_keeps_seven` 覆盖；空闲流量实测 132B/次、约 16.31 MiB/月；云上每日备份落盘与 7 份保留待自然日实测。
 - 第 15 项：systemd `Restart=on-failure` 实测通过——WSL 内 PID 526 → 548；阿里云 ECS 上 PID 2013 → 2331，服务恢复 `active`；`systemctl enable` 生效。
 - 第 19 项：六项指标已实测——冷启动 443/544/668ms、空闲 CPU ≈0%、内存 396.5MB；6 人比对首帧 192.6/236.8ms、500 条留言 95.5/646.2ms、50 页 PDF 142.5/239.5ms（后者为 Edge 157 + 4x CPU 限流，经用户确认以当前机器模拟）。全部在 warning 阈内，无越过 error 阈；环境与口径见阶段五报告。
+---
+
+## 第 12 节 3.0.0 补齐与外部审计闭环（2026-11-14）
+
+本节记录 `main@6eceea8` 之后按用户裁决"一次补齐全部范围"的改动。外部审计缺陷编号见 `DELIVERY-2026-11-14/CODE_REVIEW.md`。
+
+### 已完成
+
+| 缺陷 | 处理 |
+|---|---|
+| CR-01 第三方插件无加载路径 | `PluginRegistry::loadable()` 只取 `enabled` 且非内置插件，复核版本目录内容 SHA-256 == manifest `sha256`，入口须 canonicalize 后位于版本目录内、普通文件、`.js/.mjs`、≤ 4 MiB；新增 `plugin_loadables` command 与 `frontend/src/plugin_dynamic.ts`（blob URL + `import()`，入口导出 `register(ctx)` 或 `default`）；失败项在首页以 `role="alert"` 显示"已启用但加载失败"。 |
+| CR-07 安装非原子 | 复制到同级暂存目录 → `rename` 到最终目录 → 写 DB；DB 失败删除最终目录，可立即重装。 |
+| CR-08 ZIP/入口无边界 | 解压前检查条目数（1 万）、单文件（16 MiB）、总解压量（64 MiB）、压缩比；入口拒绝绝对路径、`..` 与目录外文件。 |
+| CR-09 路由白屏 | router 统一 `catch`，错误态带"重试/返回首页"；每次渲染使用独立容器，迟到的旧 handler 只写脱离文档的节点。 |
+| 重新关联 UI | 感想页选择目标日期，`PUT ...?date=` + `retarget_from_id`；400 冲突显示"目标日期已有感想"并保留表单，可换日期重试；成功后跳转到新实例地址。 |
+| CR-06 备份不可靠 | 启动立即备份；UTC 03:00 调度；文件名带秒与毫秒，同日不覆盖；临时文件 + `PRAGMA integrity_check` + 原子 rename；文件库用独立只读连接；只有完整备份进入 7 份保留集合。 |
+| CR-10/15 同步分页 | 服务端按原始行跨页扫描直到凑满可见变更（上限 50 页），游标只推进到本页最后一条返回变更；客户端 `hasMore=true` 时立即续拉（单轮上限 20 页）。 |
+| CR-12 KV 并发 | 每插件互斥锁；临时文件 + `sync_all` + 原子 rename；JSON 损坏先备份为 `store.json.corrupt-<时间>` 再报错。 |
+| CR-14 对账日期 | 只有对账成功才记录"今日已做"，失败下一轮重试。 |
+| CR-04 重同步清库 | `full_resync` 先完成认证与首屏拉取，成功后才 `reset()`；401/断网/5xx/首屏畸形均保持旧镜像、游标与可读性。 |
+| CR-03 发布不一致 | `release.mjs` 逐文件比较正式目录与 `artifacts` 的 SHA-256，不一致即失败；产出 `BUILD_INFO.json`（version、commit、各制品哈希）。 |
+| §9.2 目录布局 | 自定义 NSIS 模板（`client/nsis/installer.nsi`）：exe 与资源安装到 `{root}/app`，数据由客户端写入 `{root}/data`；卸载清理 `app/`，勾选删除应用数据时清理 `data/`；兼容旧平铺布局升级。 |
+| 安装包默认值 | `scripts/release-defaults.json` 注入 `https://sched.example.com:8443` 与指纹，避免重建安装包时丢失；环境变量可覆盖。 |
+
+### 本轮未做（明确写入 3.0.1）
+
+- CR-05 `schema_migrations`：需要把现有 schema 固化为 v1 基线并设计升级/回滚，本轮范围不含。
+- CR-13 幂等键绑定 method/路径/请求摘要：客户端每次生成 UUID，正常路径无冲突；属服务端契约加固。
+- 登录限流：与 ADR-10 冲突，按规格不实施。
+- 插件沙箱：ADR-5 明确不修；但 ZIP 资源边界、路径逃逸与非原子安装已修。
+- 单 SQLite 连接：6 人规模可接受；备份已改为独立只读连接，不再长时间持锁。
+
+### 凭据轮换（CR-02）
+
+- 云端固定密码已更换，数据库重建（旧库仅 2 用户、0 课表/感想/留言）；重建后 `liyan` 登录 200。
+- TLS 证书保留，指纹仍为 `YOUR_CERT_SHA256_ELLIPSIS`，公网 `GET /api/v1/hello` 200。
+- 新固定密码保存在工作区外：`%USERPROFILE%\.sched-cloud\fixed-password.txt`（不写入仓库、不写入日志）。
+- 新 SSH 密钥：`%USERPROFILE%\.ssh\your-deploy-key`。
+- 工作区凭据文件 `.work/cloud-cookies.txt`、`.work/appdata-backup`、`.work/ssh/liyan.pem` 已删除。
+- **事故记录**：替换服务器 `authorized_keys` 时误将旧 RSA 公钥移除，且新ed25519 私钥一度以错误口令生成并被删除，导致当前无法通过 SSH 登录 `sched.example.com`。服务本身运行正常（systemd active、公网 8443 可达）。恢复方式：在阿里云控制台 VNC 登录，把 `%USERPROFILE%\.ssh\your-deploy-key.pub` 写入 `/root/.ssh/authorized_keys`。此为运维缺口，必须在对外分发前完成。
+
+### 发布链
+
+- 二进制与安装包从提交后的工作区重建；`release/3.0.0/SHA256SUMS.txt` 由脚本实算，正式目录与 `artifacts` 同名制品逐字节一致（脚本内校验）。
+- 安装包已确认内置服务器地址与指纹（二进制内可检索到 URL 与指纹字符串）。
+
+### 已知缺口（不声称已验收）
+
+- 干净 Windows 虚拟机端到端复测本轮跳过；`{root}/app` 布局只验证了模板可编译、安装包可产出，未在干净 VM 上做安装/卸载实测。
+- 云上每日备份的 7 份保留只验证了同日多次运行不覆盖与启动即备份，未等满自然日。
