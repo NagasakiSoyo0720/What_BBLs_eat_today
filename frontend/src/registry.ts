@@ -41,3 +41,33 @@ export const algorithms = new Map<string, AlgorithmFn>();
 export function registerAlgorithm(name: string, fn: AlgorithmFn): void {
   algorithms.set(name, fn);
 }
+
+/**
+ * §6/§4.6：内置插件注册前的启用判定。
+ * records 为 pluginList() 结果（含各版本记录）；null 表示查询失败。
+ * 规则：查询失败 → 默认启用；该 pluginId 无记录（开发模式/未 seed）→ 默认启用；
+ * 有记录 → 存在 status === "enabled" 才启用。
+ */
+export function resolveEnabled(
+  pluginId: string,
+  records: ReadonlyArray<Record<string, unknown>> | null,
+): boolean {
+  if (records === null) return true;
+  const mine = records.filter((r) => r["pluginId"] === pluginId);
+  if (mine.length === 0) return true;
+  return mine.some((r) => r["status"] === "enabled");
+}
+
+/**
+ * §6：已禁用（本次启动未注册）的内置插件路径 → 返回 pluginId。
+ * 约定插件路由为 `/plugins/{pluginId}[/...]`（§6.6 命名空间），用于 notFound 时
+ * 给出"插件已禁用"而不是裸 404。
+ */
+export function matchDisabledPluginRoute(
+  path: string,
+  disabledIds: ReadonlyArray<string>,
+): string | null {
+  const m = /^\/plugins\/([^/]+)/.exec(path);
+  const id = m?.[1];
+  return id && disabledIds.includes(id) ? id : null;
+}

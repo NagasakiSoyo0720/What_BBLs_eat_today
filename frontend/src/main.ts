@@ -5,7 +5,7 @@ import { host } from "./host";
 import { registerRoute, startRouter, navigate, setNotFound, setRouteErrorHandler, currentPath } from "./router";
 import { createPluginSurface } from "./shadow";
 import * as states from "./ui/states";
-import { pluginModules, pluginNav, registerNav, registerAlgorithm, type NavItem, type PluginContext } from "./registry";
+import { pluginModules, pluginNav, registerNav, registerAlgorithm, resolveEnabled, matchDisabledPluginRoute, type NavItem, type PluginContext } from "./registry";
 import { loadDynamicPlugins, type DynamicLoadFailure } from "./plugin_dynamic";
 // 内置插件自注册（§6 同权同流程）；side-effect import
 import "../../plugins/builtin/onboarding-admin/src/index";
@@ -211,13 +211,26 @@ async function boot(): Promise<void> {
   shell.append(nav, main);
   app.appendChild(shell);
 
+  // §6/§4.6：内置插件也尊重 plugin_records 的启用状态；停用后重启即不再注册。
+  // 查询失败或开发模式（pluginList 为空）时默认全部启用，避免启动后白屏。
+  const pluginRecords = (await host.pluginList().catch(() => null)) as
+    | Array<Record<string, unknown>>
+    | null;
+
+  const disabledBuiltinPlugins: string[] = [];
   for (const m of pluginModules) {
+    if (!resolveEnabled(m.pluginId, pluginRecords)) {
+      disabledBuiltinPlugins.push(m.pluginId);
+      continue;
+    }
     await m.register(makePluginContext(m.pluginId));
   }
 
-  // compare:v1 前端算法提供器接入 host 分发（ADR-MAIN-37）
-  for (const [name, fn] of Object.entries(registerCompareAlgorithms()) as [string, import("./registry").AlgorithmFn][]) {
-    registerAlgorithm(name, fn);
+  // compare:v1 前端算法提供器接入 host 分发（ADR-MAIN-37）；compare 停用时不注册。
+  if (resolveEnabled("compare", pluginRecords)) {
+    for (const [name, fn] of Object.entries(registerCompareAlgorithms()) as [string, import("./registry").AlgorithmFn][]) {
+      registerAlgorithm(name, fn);
+    }
   }
 
   // CR-01：内置插件注册后加载已启用的第三方插件；失败只记录，不阻断启动。
@@ -242,14 +255,25 @@ async function boot(): Promise<void> {
     back.addEventListener("click", () => navigate("/home"));
     root.append(back);
   });
-  setNotFound((root) =>
+  setNotFound((root) => {
+    // §6：被停用的内置插件路径给出明确提示，而不是裸 404。
+    const disabledId = matchDisabledPluginRoute(currentPath(), disabledBuiltinPlugins);
+    if (disabledId) {
+      states.renderError(root, {
+        what: "插件已禁用",
+        why: `${disabledId} 已被停用；可在「插件管理」中重新启用并重启客户端。`,
+        action: "返回首页",
+        onAction: () => navigate("/home"),
+      });
+      return;
+    }
     states.renderError(root, {
       what: "页面不存在",
       why: "该路由未注册",
       action: "返回首页",
       onAction: () => navigate("/home"),
-    }),
-  );
+    });
+  });
   renderNav(nav);
   window.addEventListener("hashchange", () => renderNav(nav));
   startRouter(main);
