@@ -35,6 +35,12 @@ export const PLUGIN_CSS = `
 .sv-entry-title { font-weight: var(--weight-emph); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-entry-meta { color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sv-entry-break { position: absolute; left: 0; right: 0; background: var(--color-surface-inset); border-top: 1px dashed var(--color-border); border-bottom: 1px dashed var(--color-border); color: var(--color-text-muted); font-size: var(--text-1); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.sv-entry-clickable { cursor: pointer; }
+.sv-entry-clickable:hover { border-color: var(--color-accent); box-shadow: var(--shadow-overlay); }
+.sv-entry-clickable:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.sv-link-button { background: none; border: none; padding: 0; color: var(--color-accent); cursor: pointer; font: inherit; text-align: left; }
+.sv-link-button:hover { text-decoration: underline; }
+.sv-link-button:disabled { color: var(--color-text-muted); cursor: default; }
 .sv-conflict { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-danger); font-size: var(--text-1); font-weight: var(--weight-emph); white-space: nowrap; }
 .sv-conflict svg { flex: none; }
 .sv-legend { display: flex; gap: var(--space-3); align-items: center; flex-wrap: wrap; margin-top: var(--space-2); }

@@ -37,6 +37,10 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", axum::routing::post(create_user))
         .route("/admin/users/{id}", axum::routing::patch(patch_user))
         .route(
+            "/admin/users/{id}/reset-password",
+            axum::routing::post(reset_password),
+        )
+        .route(
             "/admin/sessions/{id}/revoke",
             axum::routing::post(revoke_session),
         )
@@ -404,6 +408,43 @@ async fn create_user(
     }
     tx.commit().map_err(|_| internal())?;
     Ok(Json(response))
+}
+
+// ---------------------------------------------------------------------------
+// POST /admin/users/{id}/reset-password
+// ---------------------------------------------------------------------------
+
+/// E-2：把账号密码重置回服务器统一固定密码。
+///
+/// 为什么需要它：3.0.0 的目的是"把课表发给同学用"，而新建账号的初始密码
+/// 由服务器 `FIXED_PASSWORD` 统一管理、客户端无法读取（ADR-10 不落明文）。
+/// 管理员改过 FIXED_PASSWORD 或同学忘记密码时，没有这个动作就只能重装服务器。
+/// 只改 password_hash，不写审计变更日志（哈希不得进同步通道）。
+async fn reset_password(
+    admin: auth::AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    let hash = auth::hash_password(&state.config.fixed_password);
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let tx = conn.unchecked_transaction().map_err(|_| internal())?;
+
+    let target = query_user(&tx, &id, USER_PAYLOAD_COLS)?.ok_or_else(ApiError::not_found)?;
+    let username = target
+        .get("username")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    tx.execute(
+        "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+        params![hash, id],
+    )
+    .map_err(|_| internal())?;
+    tx.commit().map_err(|_| internal())?;
+
+    // 重置不改会话：已登录设备继续有效，由管理员按需吊销。
+    tracing::info!(admin = %admin.0.id, target = %id, "admin reset password to server default");
+    Ok(Json(json!({ "ok": true, "username": username })))
 }
 
 // ---------------------------------------------------------------------------

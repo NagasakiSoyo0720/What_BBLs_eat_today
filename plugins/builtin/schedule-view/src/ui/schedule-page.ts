@@ -18,6 +18,8 @@ import {
   type ScheduleQueryFilters,
 } from "../core/query";
 import { weekdayLabel, weekdayShort } from "../core/time";
+import { resolveEntryDate } from "../core/dates";
+import { buildDiscussionRoute } from "../../../discussion/src/core/route";
 import type { Schedule } from "../core/types";
 import {
   configSlots,
@@ -63,7 +65,8 @@ function defaultTerm(data: LoadedData, ownerId: string): string {
 }
 
 function initialState(data: LoadedData): PageState {
-  const ownerId = currentUserId(data);
+  // C-4：离线只读时没有当前用户，退到"镜像里第一个有课表的账号"，否则页面空白。
+  const ownerId = data.currentUser?.id ?? data.schedules[0]?.owner_id ?? currentUserId(data);
   return {
     filters: {
       ownerId,
@@ -93,7 +96,8 @@ export async function renderSchedulePage(
     });
     return;
   }
-  if (!requireLogin(ctx, data, content)) return;
+  // C-4：课表页允许离线只读；配置/发布页仍要求登录（写操作需要有效会话）。
+  if (!(await requireLogin(ctx, data, content, { readOnly: true }))) return;
   const state = initialState(data);
   renderBody(ctx, content, data, state, root);
 }
@@ -198,10 +202,27 @@ function renderBody(
   content.appendChild(
     buildViewHeader(ctx, content, data, state, root, selected, view.versions, layout),
   );
-  content.appendChild(buildWeekGrid(layout));
+  // C-3：课程块点击 → 该次课发生实例的感想页（URL 由 discussion 的路由构造函数生成，
+  // 不在这里手写拼接，避免两处路由规则漂移）。
+  const openEntry = (item: PositionedEntry): void => {
+    const weekNo = state.filters.weekNo ?? item.entry.weeks[0] ?? 1;
+    const date = resolveEntryDate(selected.term_start_date, weekNo, item.weekday);
+    if (!date) {
+      content.appendChild(notice("warn", "这门课没有可定位的日期（缺少学期起始日或周次），无法打开感想页。"));
+      return;
+    }
+    ctx.navigate(
+      buildDiscussionRoute({
+        scheduleId: selected.id,
+        logicalEntryId: item.entry.logical_entry_id,
+        entryDate: date,
+      }),
+    );
+  };
+  content.appendChild(buildWeekGrid(layout, openEntry));
   content.appendChild(buildLegend(layout));
   content.appendChild(buildMobile(ctx, layout, state, content, data, root));
-  content.appendChild(buildList(layout));
+  content.appendChild(buildList(layout, openEntry));
 }
 
 function buildToolbar(
@@ -410,7 +431,10 @@ function buildViewHeader(
   return box;
 }
 
-function buildWeekGrid(layout: WeekLayout): HTMLElement {
+function buildWeekGrid(
+  layout: WeekLayout,
+  onOpen?: (item: PositionedEntry) => void,
+): HTMLElement {
   const wrap = el("div", "sv-week-wrap");
   const head = el("div", "sv-week-head");
   head.appendChild(el("div", "", "时间"));
@@ -440,7 +464,7 @@ function buildWeekGrid(layout: WeekLayout): HTMLElement {
       day.appendChild(line);
     }
     for (const item of layout.byWeekday.get(weekday) ?? []) {
-      day.appendChild(buildEntryBlock(item));
+      day.appendChild(buildEntryBlock(item, onOpen));
     }
     body.appendChild(day);
   }
@@ -448,7 +472,10 @@ function buildWeekGrid(layout: WeekLayout): HTMLElement {
   return wrap;
 }
 
-function buildEntryBlock(item: PositionedEntry): HTMLElement {
+function buildEntryBlock(
+  item: PositionedEntry,
+  onOpen?: (item: PositionedEntry) => void,
+): HTMLElement {
   const hit = el("div", "sv-hit");
   hit.style.top = `${item.hitTopPx}px`;
   hit.style.height = `${item.hitHeightPx}px`;
@@ -463,6 +490,18 @@ function buildEntryBlock(item: PositionedEntry): HTMLElement {
   card.style.top = `${item.topPx - item.hitTopPx}px`;
   card.style.height = `${item.heightPx}px`;
   card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-haspopup", "page");
+  if (onOpen) {
+    card.classList.add("sv-entry-clickable");
+    card.addEventListener("click", () => onOpen(item));
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onOpen(item);
+      }
+    });
+  }
   card.setAttribute(
     "aria-label",
     `${item.entry.course_name}，${item.timeRange}，${item.slotLabel}，${item.durationText}${
@@ -518,8 +557,7 @@ function buildEntryBlock(item: PositionedEntry): HTMLElement {
 
 function buildLegend(layout: WeekLayout): HTMLElement {
   const legend = el("div", "sv-legend");
-  legend.appendChild(el("span", "sv-meta", "课间留白可见；课程块按真实分钟线性比例定位。"));
-  if (layout.hasExpandedHit) {
+  legend.appendChild(el("span", "sv-meta", "课间留白可见；课程块按真实分钟线性比例定位。"));  if (layout.hasExpandedHit) {
     legend.appendChild(
       el(
         "span",
@@ -600,18 +638,31 @@ function buildMobile(
   return box;
 }
 
-function buildList(layout: WeekLayout): HTMLElement {
+function buildList(
+  layout: WeekLayout,
+  onOpen?: (item: PositionedEntry) => void,
+): HTMLElement {
   const box = el("section", "sv-list");
   const h = el("h2", "", "课程列表（与周视图等价）");
   box.appendChild(h);
-  const t = table(["星期", "起止", "节次", "课程", "教师/地点", "时长", "教学周", "冲突"]);
+  box.appendChild(el("p", "sv-meta", "点课程名或「感想」可查看该次课的感想留言。"));
+  const t = table(["星期", "起止", "节次", "课程", "教师/地点", "时长", "教学周", "冲突", "感想"]);
   const body = tbody(t);
   for (const item of layout.entries) {
     const tr = el("tr");
     tr.appendChild(el("td", "", item.weekdayLabel));
     tr.appendChild(el("td", "tnum", item.timeRange));
     tr.appendChild(el("td", "tnum", item.slotLabel));
-    tr.appendChild(el("td", "", item.entry.course_name));
+    // C-3：列表等价物也要能进感想页，否则窄窗用户没有入口。
+    const courseCell = el("td");
+    const courseButton = el("button", "sv-link-button", item.entry.course_name);
+    if (onOpen) {
+      courseButton.addEventListener("click", () => onOpen(item));
+    } else {
+      courseButton.disabled = true;
+    }
+    courseCell.appendChild(courseButton);
+    tr.appendChild(courseCell);
     tr.appendChild(
       el(
         "td",
@@ -625,6 +676,12 @@ function buildList(layout: WeekLayout): HTMLElement {
     if (item.conflict) conflict.appendChild(conflictLabel());
     else conflict.textContent = "—";
     tr.appendChild(conflict);
+    const discuss = el("td");
+    const discussButton = el("button", "sv-link-button", "感想");
+    if (onOpen) discussButton.addEventListener("click", () => onOpen(item));
+    else discussButton.disabled = true;
+    discuss.appendChild(discussButton);
+    tr.appendChild(discuss);
     body.appendChild(tr);
   }
   box.appendChild(t);

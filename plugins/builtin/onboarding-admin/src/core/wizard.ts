@@ -43,7 +43,20 @@ export interface PeriodRow {
   /** 首节开始时间 HH:mm。 */
   startTime: string;
   lessonMinutes: number;
+  /** 大节内部的课间（同一大节相邻两小节之间）。 */
   breakMinutes: number;
+  /**
+   * E-1：大节分组，逗号分隔的每段小节数，如 `2,2,2,2`。
+   * 空串表示不分组（逐节连排，等价于旧模型）。
+   */
+  groups?: string;
+  /**
+   * E-1：大节之间的休息分钟，逗号分隔，如 `20,140,20`（第三段是午休）。
+   * 缺省用 `sectionBreakMinutes`。
+   */
+  sectionBreaks?: string;
+  /** 段间休息的兜底值（`sectionBreaks` 缺项时用）。 */
+  sectionBreakMinutes?: number;
 }
 
 export interface PeriodInput {
@@ -54,7 +67,7 @@ export interface PeriodInput {
   templateConfirmed: boolean;
 }
 
-export type SourceId = "pdf-import" | "schedule-view";
+export type SourceId = "course-import" | "schedule-view";
 
 export interface SourceOption {
   id: SourceId;
@@ -66,10 +79,10 @@ export interface SourceOption {
 /** 第 4 步可跳转的两个内置插件路由（§6.1）。 */
 export const SOURCE_OPTIONS: readonly SourceOption[] = [
   {
-    id: "pdf-import",
-    label: "导入 PDF 课表",
-    description: "已有教务系统导出的 PDF 课表时，交给 PDF 导入插件识别。",
-    route: "/plugins/pdf-import",
+    id: "course-import",
+    label: "导入课表（教务导出 / PDF）",
+    description: "教务系统导出的 Excel、CSV、HTML 或打印的 PDF，交给课表导入插件识别。",
+    route: "/plugins/course-import",
   },
   {
     id: "schedule-view",
@@ -130,7 +143,57 @@ export interface SlotDraft {
   end_time: string;
 }
 
-/** 单日行 → 节次序列（纯算术）；入参非法或跨日返回 null。 */
+/**
+ * E-1：把「大节分组」文本解析成每段的小节数。
+ *
+ * 教务作息不是"8 节等距连排"：1-2 节、3-4 节各成一段（中间 20 分钟），
+ * 第 2、3 段之间是午休（100+ 分钟）。旧模型只有"每节分钟 + 课间分钟"，
+ * 配出来的第 5 节永远落在上午，周视图整体错位。
+ */
+export function parseGroups(groups: string | undefined, count: number): number[] | null {
+  const text = (groups ?? "").trim();
+  if (text === "") {
+    // 不分组：每小节单独成段，段间休息 = 课间（与旧行为一致）。
+    return Array.from({ length: Math.max(0, count) }, () => 1);
+  }
+  const parts = text
+    .split(/[,，\s]+/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+  const sizes: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,2}$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 1) return null;
+    sizes.push(n);
+  }
+  const sum = sizes.reduce((a, b) => a + b, 0);
+  if (sum !== count) return null;
+  return sizes;
+}
+
+/** 段间休息：按 `sectionBreaks` 取，缺项回落到 sectionBreakMinutes（默认 10）。 */
+export function parseSectionBreaks(
+  breaks: string | undefined,
+  fallback: number | undefined,
+  blockCount: number,
+): number[] {
+  const def = Number.isInteger(fallback) && (fallback as number) >= 0 ? (fallback as number) : 10;
+  const text = (breaks ?? "").trim();
+  const out: number[] = [];
+  const parts = text === "" ? [] : text.split(/[,，\s]+/).filter((p) => p !== "");
+  for (let i = 0; i < Math.max(0, blockCount - 1); i += 1) {
+    const raw = parts[i];
+    const n = raw === undefined ? NaN : Number(raw);
+    out.push(Number.isInteger(n) && n >= 0 ? n : def);
+  }
+  return out;
+}
+
+/**
+ * 单日行 → 节次序列（纯算术）；入参非法或跨日返回 null。
+ * 分组时：段内用课间，段间用 sectionBreaks（午休即一个大的段间休息）。
+ */
 export function buildDaySlots(row: PeriodRow): SlotDraft[] | null {
   const start = parseHhmm(row.startTime);
   if (start === null) return null;
@@ -138,20 +201,40 @@ export function buildDaySlots(row: PeriodRow): SlotDraft[] | null {
   if (row.count === 0) return [];
   if (!Number.isInteger(row.lessonMinutes) || row.lessonMinutes < 1) return null;
   if (!Number.isInteger(row.breakMinutes) || row.breakMinutes < 0) return null;
+  const groups = parseGroups(row.groups, row.count);
+  if (groups === null) return null;
+  // 未分组时（groups 为空）等同于旧模型：段落即单节，段间休息＝课间。
+  const grouped = (row.groups ?? "").trim() !== "";
+  const sectionBreaks = parseSectionBreaks(
+    row.sectionBreaks,
+    grouped ? row.sectionBreakMinutes : row.breakMinutes,
+    groups.length,
+  );
+
   const out: SlotDraft[] = [];
   let cursor = start;
-  for (let i = 1; i <= row.count; i++) {
-    const end = cursor + row.lessonMinutes;
-    if (end > 1439) return null; // 不跨日（core 约束）
-    out.push({
-      weekday: row.weekday,
-      slot_no: i,
-      label: `第${i}节`,
-      start_time: formatHhmm(cursor),
-      end_time: formatHhmm(end),
-    });
-    cursor = end + row.breakMinutes;
-  }
+  let slotNo = 1;
+  groups.forEach((size, blockIndex) => {
+    for (let i = 0; i < size; i += 1) {
+      const end = cursor + row.lessonMinutes;
+      if (end > 1439) return; // 不跨日（core 约束）
+      out.push({
+        weekday: row.weekday,
+        slot_no: slotNo,
+        label: `第${slotNo}节`,
+        start_time: formatHhmm(cursor),
+        end_time: formatHhmm(end),
+      });
+      cursor = end;
+      // 同一大节内部：课间；大节末尾：段间休息。
+      const lastInBlock = i === size - 1;
+      if (!lastInBlock) cursor += row.breakMinutes;
+      slotNo += 1;
+    }
+    const breakMinutes = sectionBreaks[blockIndex];
+    if (breakMinutes !== undefined) cursor += breakMinutes;
+  });
+  if (out.length !== row.count) return null;
   return out;
 }
 
@@ -162,7 +245,11 @@ export function dayEndTime(row: PeriodRow): string | null {
   return slots[slots.length - 1].end_time;
 }
 
-/** 默认作息：周一至周五 8 节，08:00 起，45 分钟一节，课间 10 分钟。 */
+/** 默认作息：周一至周五 8 节，4 个大节连排 + 午休，与教务原文一致（08:00–17:40）。 */
+export const DEFAULT_GROUPS = "2,2,2,2";
+/** 段间休息：大节之间 20 分钟，第 2、3 大节之间 140 分钟（午休）。 */
+export const DEFAULT_SECTION_BREAKS = "20,140,20";
+
 export function defaultPeriodRows(): PeriodRow[] {
   const rows: PeriodRow[] = [];
   for (let weekday = 1; weekday <= 7; weekday++) {
@@ -172,6 +259,9 @@ export function defaultPeriodRows(): PeriodRow[] {
       startTime: "08:00",
       lessonMinutes: 45,
       breakMinutes: 10,
+      groups: DEFAULT_GROUPS,
+      sectionBreaks: DEFAULT_SECTION_BREAKS,
+      sectionBreakMinutes: 20,
     });
   }
   return rows;
@@ -198,7 +288,16 @@ export function copyPeriodDay(rows: PeriodRow[], fromWeekday: number, mode: "mon
   const targets = mode === "mon-fri" ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5, 6, 7];
   return rows.map((r) =>
     targets.includes(r.weekday)
-      ? { ...r, count: src.count, startTime: src.startTime, lessonMinutes: src.lessonMinutes, breakMinutes: src.breakMinutes }
+      ? {
+          ...r,
+          count: src.count,
+          startTime: src.startTime,
+          lessonMinutes: src.lessonMinutes,
+          breakMinutes: src.breakMinutes,
+          groups: src.groups,
+          sectionBreaks: src.sectionBreaks,
+          sectionBreakMinutes: src.sectionBreakMinutes,
+        }
       : { ...r },
   );
 }
@@ -273,6 +372,23 @@ export function validatePeriods(input: PeriodInput): Issue[] {
     }
     if (!Number.isInteger(row.breakMinutes) || row.breakMinutes < 0 || row.breakMinutes > 120) {
       issues.push({ field: "breakMinutes", message: `${WEEKDAY_LABELS[row.weekday] ?? row.weekday}课间需为 0–120 分钟` });
+    }
+    // E-1：分组必须加起来等于节数，否则节次表会和用户的直觉不符。
+    if (parseGroups(row.groups, row.count) === null) {
+      issues.push({
+        field: "groups",
+        message: `${WEEKDAY_LABELS[row.weekday] ?? row.weekday}大节分组 ${row.groups ?? ""} 不合法：需为逗号分隔的正整数且合计等于 ${row.count}`,
+      });
+    }
+    const breakParts = (row.sectionBreaks ?? "").split(/[,，\s]+/).filter((p) => p !== "");
+    for (const part of breakParts) {
+      if (!/^\d{1,3}$/.test(part)) {
+        issues.push({
+          field: "sectionBreaks",
+          message: `${WEEKDAY_LABELS[row.weekday] ?? row.weekday}段间休息需为逗号分隔的非负整数（分钟）`,
+        });
+        break;
+      }
     }
     const day = buildDaySlots(row);
     if (day === null) {
@@ -459,8 +575,41 @@ export function shouldCreateNewSchedule(commit: CommitState | null, semester: Se
 }
 
 // ---------------------------------------------------------------------------
-// 步骤导航
+// 完成步按钮（A-6）
 // ---------------------------------------------------------------------------
+
+export interface FinishAction {
+  /** 按钮真实文案：必须与点击后的落点一致。 */
+  label: string;
+  /** 落点说明，渲染在按钮旁边。 */
+  hint: string;
+}
+
+/**
+ * A-6：第 5 步按钮文案过去恒为"进入我的课表"，但选 PDF 来源时实际跳的是导入页。
+ * 文案必须由「所选来源 + 是否已提交」两者共同决定，不能写死。
+ */
+export function finishActionLabel(source: SourceId | null, committed: boolean): FinishAction {
+  const option = SOURCE_OPTIONS.find((o) => o.id === source);
+  if (!option) {
+    return {
+      label: committed ? "进入我的课表" : "保存并进入我的课表",
+      hint: "尚未选择课表来源：保存后进入课表视图，可稍后手工录入或导入。",
+    };
+  }
+  if (option.id === "course-import") {
+    return {
+      label: committed ? "前往课表导入" : "保存并开始导入课表",
+      hint: "保存学期草稿与作息后跳到课表导入页；识别并校对后发布到这份草稿。",
+    };
+  }
+  return {
+    label: committed ? "进入我的课表" : "保存并进入我的课表",
+    hint: "保存学期草稿与作息后进入课表视图，可在其中手工录入课程。",
+  };
+}
+
+/** 步骤导航 */
 
 export function stepIndex(step: StepId): number {
   return STEP_ORDER.indexOf(step);
@@ -543,6 +692,9 @@ export function decodeWizardState(raw: unknown): WizardState {
       startTime: str(r.startTime, def.startTime),
       lessonMinutes: num(r.lessonMinutes, def.lessonMinutes),
       breakMinutes: num(r.breakMinutes, def.breakMinutes),
+      groups: str(r.groups, def.groups ?? ""),
+      sectionBreaks: str(r.sectionBreaks, def.sectionBreaks ?? ""),
+      sectionBreakMinutes: num(r.sectionBreakMinutes, def.sectionBreakMinutes ?? 20),
     };
   });
   const periods: PeriodInput = {

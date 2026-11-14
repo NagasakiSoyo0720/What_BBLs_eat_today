@@ -3,9 +3,11 @@
 // 全部业务规则位于 ./core/*；本文件不写规则。
 
 import { registerPlugin, type PluginContext } from "../../../../frontend/src/registry";
+import { classifyError, probeFailure } from "../../../../frontend/src/errors";
 import { parseWriteResult, reasonText, type WriteResultLike } from "./core/api";
 import {
   accountRows,
+  buildHandoffText,
   formatTimestamp,
   guardAdminChange,
   isAdmin,
@@ -162,7 +164,8 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
   const stored = await ctx.host.dataStoreGet(PLUGIN_ID, "wizard");
   let state = wizard.decodeWizardState(stored);
   let issues: wizard.Issue[] = [];
-  let flash: { text: string; tone: Tone } | null = null;
+  /** A-3：机器串收进 detail，折叠在「技术细节」里，不当主文案。 */
+  let flash: { text: string; tone: Tone; detail?: string } | null = null;
   /** 已提交后又在「学期 / 节次」步改过输入：完成页需按版本更新而非重复新建。 */
   let dirtySinceCommit = false;
 
@@ -273,11 +276,27 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         draw();
         return;
       }
+      const previous = current.serverUrl || "未配置";
+      // A-2：先握手再报成功。configSet 内部顺序是「探测 → 落盘 → 重绑」，
+      // 探测失败不写配置，因此界面可以直接说"仍使用原地址"，不会出现假成功。
+      let probe: Awaited<ReturnType<Ctx["host"]["configSet"]>>;
       try {
-        // 先保存服务器地址（首启指纹占位），再登录；登录失败留在本步提示。
-        await ctx.host.configSet(v.normalizedUrl, v.nextFingerprint, input.fingerprintConfirmed);
+        probe = await ctx.host.configSet(v.normalizedUrl, v.nextFingerprint, input.fingerprintConfirmed);
       } catch (e) {
-        flash = { text: `保存配置失败：${errText(e)}`, tone: "danger" };
+        const h = classifyError(e);
+        flash = { text: `${h.title}。${h.next}`, tone: "danger", detail: h.raw };
+        state = { ...state, server: input };
+        draw();
+        return;
+      }
+      if (!probe.ok) {
+        const h = probeFailure(probe);
+        flash = {
+          text: `${h.title}。新地址未保存，仍在使用「${previous}」。${h.next}`,
+          tone: "danger",
+          detail: h.raw,
+        };
+        state = { ...state, server: input };
         draw();
         return;
       }
@@ -285,15 +304,16 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
       try {
         await ctx.host.sessionLogin(input.username, input.password);
       } catch (e) {
+        const h = classifyError(e);
+        flash = { text: `地址已连通，但登录没成功：${h.title}。${h.next}`, tone: "danger", detail: h.raw };
         state = { ...state, server: input };
-        flash = { text: `登录失败：${errText(e)}。请检查用户名与固定密码后重试。`, tone: "danger" };
         draw();
         return;
       }
       loggedIn = true;
       state = { ...state, server: { ...input, password: "" } };
       issues = [];
-      flash = { text: "服务器已保存，登录成功。", tone: "success" };
+      flash = { text: `服务器握手通过并已登录（${probe.hello?.serverVersion ?? "版本未知"}）。`, tone: "success" };
       await setStep("semester");
     }
   };
@@ -350,6 +370,8 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
       start: HTMLInputElement;
       lesson: HTMLInputElement;
       brk: HTMLInputElement;
+      groups: HTMLInputElement;
+      sectionBreaks: HTMLInputElement;
     }> = [];
     const rows: Array<Array<Node | string>> = [];
     for (const row of state.periods.rows) {
@@ -359,7 +381,12 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
       const start = textInput("time", row.startTime, `per-start-${row.weekday}`);
       const lesson = textInput("number", String(row.lessonMinutes), `per-lesson-${row.weekday}`);
       const brk = textInput("number", String(row.breakMinutes), `per-break-${row.weekday}`);
-      rowInputs.push({ weekday: row.weekday, count, start, lesson, brk });
+      // E-1：大节分组 + 段间休息（午休就是一个大的段间休息）。
+      const groups = textInput("text", row.groups ?? "", `per-groups-${row.weekday}`);
+      groups.placeholder = "2,2,2,2";
+      const sectionBreaks = textInput("text", row.sectionBreaks ?? "", `per-sbreaks-${row.weekday}`);
+      sectionBreaks.placeholder = "20,140,20";
+      rowInputs.push({ weekday: row.weekday, count, start, lesson, brk, groups, sectionBreaks });
       const endTime = wizard.dayEndTime(row);
       const endCell = node("span", "tnum", endTime ?? "—");
       rows.push([
@@ -368,10 +395,23 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         start,
         lesson,
         brk,
+        groups,
+        sectionBreaks,
         endCell,
       ]);
     }
-    add(card, table(["星期", "节数", "首节开始", "每节分钟", "课间分钟", "测算结束"], rows));
+    add(
+      card,
+      table(["星期", "节数", "首节开始", "每节分钟", "大节课间", "大节分组", "段间休息", "测算结束"], rows),
+    );
+    add(
+      card,
+      node(
+        "p",
+        "muted",
+        "大节分组：每段包含几小节（如 2,2,2,2）；段间休息：段与段之间的分钟数（如 20,140,20，140 即午休）。分组留空表示逐节连排。",
+      ),
+    );
 
     const readRows = (): wizard.PeriodRow[] =>
       rowInputs.map((r) => ({
@@ -380,6 +420,9 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         startTime: r.start.value,
         lessonMinutes: Number(r.lesson.value),
         breakMinutes: Number(r.brk.value),
+        groups: r.groups.value,
+        sectionBreaks: r.sectionBreaks.value,
+        sectionBreakMinutes: 20,
       }));
 
     const refresh = (): void => {
@@ -393,7 +436,38 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
           ...state,
           periods: { ...wizard.defaultPeriodInput(state.semester.name), name: name.value || wizard.periodNameFor(state.semester.name) },
         };
-        flash = { text: "已填入默认模板：请核对后勾选确认。", tone: "warning" };
+        flash = { text: "已填入默认模板：4 大节连排 + 午休（08:00–17:40），请核对后勾选确认。", tone: "warning" };
+        void persist().then(draw);
+      },
+      { secondary: true },
+    );
+    // E-1：一键把当前节数按「2 小节一段」重排，并把午休放到第 2、3 段之间。
+    const bigBlocks = button(
+      "按大节重排（含午休）",
+      () => {
+        const next = readRows().map((row) => {
+          if (row.count === 0) return row;
+          const sizes: number[] = [];
+          let left = row.count;
+          while (left > 0) {
+            const size = Math.min(2, left);
+            sizes.push(size);
+            left -= size;
+          }
+          const breaks = sizes
+            .slice(0, -1)
+            .map((_, index) => (index === 1 ? 140 : row.sectionBreakMinutes ?? 20));
+          return {
+            ...row,
+            // 大节内部 45 分钟一节 + 10 分钟课间，段间按上面设定的休息。
+            lessonMinutes: row.lessonMinutes || 45,
+            breakMinutes: row.breakMinutes,
+            groups: sizes.join(","),
+            sectionBreaks: breaks.join(","),
+          };
+        });
+        state = { ...state, periods: { ...state.periods, name: name.value, rows: next } };
+        flash = { text: "已按大节重排：每 2 小节一段，第 2、3 段之间为 140 分钟午休。请核对结束时间。", tone: "warning" };
         void persist().then(draw);
       },
       { secondary: true },
@@ -416,7 +490,7 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
     );
     const recalc = button("重新测算结束时间", refresh, { secondary: true });
     const toolbar = node("div", "toolbar");
-    add(toolbar, template, copyMonFri, copyAll, recalc);
+    add(toolbar, template, bigBlocks, copyMonFri, copyAll, recalc);
     add(card, toolbar);
 
     const confirm = checkbox("per-template-confirm", "我已确认将使用以上作息（默认模板须确认）", state.periods.templateConfirmed);
@@ -508,7 +582,10 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
     if (state.commit) {
       add(card, notice("学期草稿与作息配置已在服务器创建。", "success"));
     }
-    const enter = button(state.commit ? "进入我的课表" : "保存并进入我的课表", () => void finish());
+    // A-6：按钮文案必须反映真实落点（选 PDF 来源时跳的是导入页，不是课表页）。
+    const action = wizard.finishActionLabel(state.source, state.commit !== null);
+    add(card, node("p", "muted", action.hint));
+    const enter = button(action.label, () => void finish());
     const nav = node("div", "toolbar");
     add(nav, enter);
     add(card, nav);
@@ -540,7 +617,13 @@ async function safeWrite(ctx: Ctx, method: string, path: string, body: unknown):
   try {
     return await ctx.host.dataWrite(method, path, body);
   } catch (e) {
-    return { status: 0, body: { code: "HOST_UNAVAILABLE", message: errText(e) } };
+    const raw = errText(e);
+    // A-4：区分"网络没送到"和"内核不可用"，否则用户看到"未知错误"会以为数据已保存。
+    const offline = /transport|tls|dns|timed out|connect/i.test(raw);
+    return {
+      status: 0,
+      body: { code: offline ? "OFFLINE" : "HOST_UNAVAILABLE", message: raw },
+    };
   }
 }
 
@@ -603,6 +686,8 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
   const currentId = stringField(session, ["id"]);
   let users = toUserRows(await ctx.host.dataQuery("users"));
   let flash: { text: string; tone: Tone } | null = null;
+  /** E-2：建号成功后要交给同学的信息（不进同步通道，只在本次会话里显示）。 */
+  let handoff: { username: string; displayName: string } | null = null;
 
   const reload = async (): Promise<void> => {
     users = toUserRows(await ctx.host.dataQuery("users"));
@@ -625,10 +710,18 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
     add(root, pageHead("账号管理", "建号、启用/停用、角色调整与吊销会话；最后一名管理员受保护。"));
     add(root, notice("账号列表来自本地同步镜像；所有写操作在线直连服务器，以服务器校验为准。", "info"));
     add(root, flashBlock(flash));
+    if (handoff) add(root, handoffCard(handoff));
 
     const create = node("section", "card");
     add(create, node("h2", "", "建号"));
-    add(create, node("p", "muted", "用户名不限格式，NFC 规范化后全局唯一；固定密码由服务器统一管理。"));
+    add(
+      create,
+      node(
+        "p",
+        "muted",
+        "用户名不限格式，NFC 规范化后全局唯一。新账号的初始密码＝服务器统一固定密码（部署服务器时在 .env 里设置的 FIXED_PASSWORD），建号成功后会给出一键复制卡片。",
+      ),
+    );
     const username = textInput("text", "", "admin-new-username");
     const display = textInput("text", "", "admin-new-display");
     display.placeholder = "留空则与用户名相同";
@@ -664,7 +757,18 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
         return;
       }
       await reload();
-      flash = { text: `已创建账号「${v.normalizedUsername}」。`, tone: "success" };
+      handoff = { username: v.normalizedUsername, displayName: display.value.trim() || v.normalizedUsername };
+      flash = { text: `已创建账号「${v.normalizedUsername}」。下面这张卡片请转给该同学。`, tone: "success" };
+      draw();
+    }
+
+    async function resetPassword(id: string, username: string): Promise<void> {
+      const out = parseWriteResult(
+        await safeWrite(ctx, "POST", `/api/v1/admin/users/${encodeURIComponent(id)}/reset-password`, {}),
+      );
+      flash = out.ok
+        ? { text: `${username} 的密码已重置为服务器统一固定密码。`, tone: "success" }
+        : { text: `重置失败：${reasonText(out)}`, tone: "danger" };
       draw();
     }
 
@@ -709,6 +813,14 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
         void patchUser(u.id, { role: target }, `${u.username} 的角色已调整为${target === "admin" ? "管理员" : "普通用户"}`);
       });
       add(actions, toggle, roleSelect);
+      // E-2：同学忘记密码/管理员换过 FIXED_PASSWORD 后的唯一恢复入口。
+      add(
+        actions,
+        button("重置密码", () => void resetPassword(u.id, u.username), {
+          secondary: true,
+          title: `把 ${u.username} 的密码重置为服务器统一固定密码`,
+        }),
+      );
       const flags: string[] = [];
       if (u.isSelf) flags.push("本人");
       if (u.lastActiveAdmin) flags.push("最后一名管理员");
@@ -1385,8 +1497,16 @@ async function renderPluginManager(
             ),
           {
             secondary: true,
-            disabled: !availability.available || !v.isEnabled,
-            title: v.isEnabled ? "" : "只有当前启用版本可停用",
+            disabled:
+              !availability.available ||
+              !v.isEnabled ||
+              group.pluginId === "onboarding-admin",
+            title:
+              group.pluginId === "onboarding-admin"
+                ? "「引导与管理」提供插件管理入口，停用后本机无法再恢复"
+                : v.isEnabled
+                  ? ""
+                  : "只有当前启用版本可停用",
           },
         ),
         button(
@@ -1475,7 +1595,11 @@ const PLUGIN_CSS = `
 .steps li { font-size: var(--text-1); color: var(--color-text-muted); border: 1px solid var(--color-border); border-radius: var(--radius-1); padding: var(--space-1) var(--space-2); }
 .steps li[aria-current="step"] { color: var(--color-accent); border-color: var(--color-accent); background: var(--color-accent-bg); font-weight: var(--weight-emph); }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--text-1); word-break: break-all; }
+.handoff { border-color: var(--color-accent); }
+.handoff pre { background: var(--color-surface-inset); border: 1px solid var(--color-border); border-radius: var(--radius-1); padding: var(--space-3); font-size: var(--text-1); overflow-x: auto; }
 .prewrap { white-space: pre-wrap; }
+.flash-detail summary { font-size: var(--text-1); color: var(--color-text-muted); cursor: pointer; margin: 0 0 var(--space-1); }
+.flash-detail p { margin: 0 0 var(--space-2); }
 .timeline { list-style: none; padding: 0; margin: 0 0 var(--space-3); }
 .timeline li { border-left: 2px solid var(--color-border); padding: 0 0 var(--space-2) var(--space-3); font-size: var(--text-2); }
 .links { display: grid; gap: var(--space-2); }
@@ -1602,10 +1726,20 @@ function notice(text: string, tone: "info" | "success" | "warning" | "danger" = 
   return node("p", `notice ${tone}`, text);
 }
 
-function flashBlock(flash: { text: string; tone: Tone } | null): HTMLElement | null {
+function flashBlock(flash: { text: string; tone: Tone; detail?: string } | null): HTMLElement | null {
   if (!flash) return null;
   const tone = flash.tone === "neutral" ? "info" : flash.tone;
-  return notice(flash.text, tone);
+  const box = node("div", "flash");
+  add(box, notice(flash.text, tone));
+  // A-3：机器串折叠在「技术细节」里，主文案只留一句人话 + 下一步。
+  if (flash.detail && flash.detail.trim() !== "") {
+    const details = document.createElement("details");
+    details.className = "flash-detail";
+    details.appendChild(node("summary", "", "技术细节"));
+    details.appendChild(node("p", "mono prewrap", flash.detail));
+    add(box, details);
+  }
+  return box;
 }
 
 function issuesBlock(issues: Array<{ field: string; message: string }>): HTMLElement | null {
@@ -1613,6 +1747,63 @@ function issuesBlock(issues: Array<{ field: string; message: string }>): HTMLEle
   const ul = node("ul", "issues");
   for (const item of issues) ul.appendChild(node("li", "", item.message));
   return ul;
+}
+
+/**
+ * E-2：建号后的交付卡。目的只有一个——让"把课表发给同学"这条路真的走得通：
+ * 同学必须能被告知「用户名 + 初始密码」，否则进不来，后面所有功能都白做。
+ */
+function handoffCard(handoff: { username: string; displayName: string }): HTMLElement {
+  const card = node("section", "card handoff");
+  add(card, node("h2", "", "把这行信息发给同学"));
+  add(
+    card,
+    defList([
+      ["用户名", node("span", "mono", handoff.username)],
+      ["昵称", handoff.displayName],
+      ["初始密码", "服务器统一固定密码（部署时的 FIXED_PASSWORD）"],
+    ]),
+  );
+  add(
+    card,
+    node(
+      "p",
+      "muted",
+      "客户端读不到密码明文（不落盘、不进同步通道），所以这里只给出口径。同学登不进来时，用下方「重置密码」把该账号恢复成默认密码，再核对服务器的 FIXED_PASSWORD。",
+    ),
+  );
+  const text = buildHandoffText(handoff);
+  const bar = node("div", "toolbar");
+  add(bar, button("复制登录说明", () => void copyText(text, bar)));
+  add(bar, button("复制用户名", () => void copyText(handoff.username, bar), { secondary: true }));
+  add(card, bar);
+  const pre = node("pre", "pi-pre prewrap", text);
+  add(card, pre);
+  return card;
+}
+
+/** 剪贴板写入 + 内联回执（不弹窗，避免打断）。 */
+async function copyText(text: string, anchor: HTMLElement): Promise<void> {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    // WebView 未授予剪贴板权限时退回到选中文本，用户可 Ctrl+C。
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+  }
+  const hint = node("span", "muted", ok ? "已复制到剪贴板" : "复制失败：请手动选中下方文本复制");
+  anchor.appendChild(hint);
+  window.setTimeout(() => hint.remove(), 4000);
 }
 
 function errText(e: unknown): string {

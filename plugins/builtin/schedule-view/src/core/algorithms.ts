@@ -2,7 +2,7 @@
 // 宿主绑定（dataQuery / dataWrite）在 effect shell（src/ui/algorithm-provider.ts），
 // 本模块不感知宿主，可脱离插件其余部分单独测试。
 //
-// 契约（pdf-import README §五）：
+// 契约（course-import README §五）：
 // - schedule-view:impact:v1  → 输入 = 发布输入或影响分析输入；输出 = 四类明细
 // - schedule-view:publish:v1 → 输入 = 发布输入；输出 = {ok, status, body}
 
@@ -117,7 +117,7 @@ function normalizeMapping(raw: unknown): EntryMappingCandidate {
   };
 }
 
-/** 影响分析直接输入（含讨论与新旧条目），与 pdf-import 发布输入区分。 */
+/** 影响分析直接输入（含讨论与新旧条目），与 course-import 发布输入区分。 */
 export function isImpactAnalysisInput(raw: unknown): boolean {
   const r = asRecord(raw);
   return (

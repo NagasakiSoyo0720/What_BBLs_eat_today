@@ -107,7 +107,7 @@ export async function renderPublishPage(ctx: PluginContext, root: HTMLElement): 
     });
     return;
   }
-  if (!requireLogin(ctx, data, content)) return;
+  if (!(await requireLogin(ctx, data, content))) return;
 
   const me = currentUserId(data);
   const own = (d: LoadedData): Schedule[] =>

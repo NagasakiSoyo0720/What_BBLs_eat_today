@@ -183,3 +183,30 @@ export function sessionName(user: unknown): string {
   const o = rec(user);
   return s(o.display_name) || s(o.username);
 }
+
+// ---------------------------------------------------------------------------
+// E-2：建号交付卡
+// ---------------------------------------------------------------------------
+
+export interface Handoff {
+  username: string;
+  displayName: string;
+}
+
+/**
+ * 交给同学的登录说明（可一键复制）。
+ * 初始密码是服务器统一固定密码，客户端不可能读到明文（ADR-10），
+ * 因此文案必须指向"部署服务器时设置的 FIXED_PASSWORD"，不能编一个密码出来。
+ */
+export function buildHandoffText(handoff: Handoff): string {
+  return [
+    "课表比对 3.0 登录信息",
+    "",
+    `用户名：${handoff.username}`,
+    `昵称：${handoff.displayName}`,
+    "初始密码：服务器统一固定密码（部署服务器时在 .env 里设置的 FIXED_PASSWORD）",
+    "",
+    "用法：打开客户端 → 登录 → 底部导航「引导与管理」→ 首次使用向导填写服务器地址。",
+    "如果提示密码错误：请让管理员在「账号管理」里点「重置密码」，再核对 FIXED_PASSWORD。",
+  ].join("\n");
+}

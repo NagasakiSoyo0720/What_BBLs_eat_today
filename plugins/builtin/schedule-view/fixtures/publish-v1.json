@@ -2,7 +2,7 @@
   "algorithm": "schedule-view:publish:v1",
   "note": "草稿条目落地（沿用 logical_entry_id）→ POST publish（携带 expectedBaseVersion）→ {ok,status,body}。",
   "input": {
-    "source": "pdf-import",
+    "source": "course-import",
     "schedule_id": "draft-1",
     "base_version": 3,
     "schedule": {

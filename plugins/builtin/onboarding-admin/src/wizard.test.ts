@@ -11,6 +11,8 @@ import {
   decodeWizardState,
   defaultPeriodInput,
   defaultPeriodRows,
+  parseGroups,
+  parseSectionBreaks,
   fingerprintHint,
   fingerprintVerdict,
   formatFingerprint,
@@ -55,7 +57,15 @@ describe("period template", () => {
     const rows = defaultPeriodRows();
     expect(rows).toHaveLength(7);
     expect(rows.filter((r) => r.count > 0).map((r) => r.weekday)).toEqual([1, 2, 3, 4, 5]);
-    expect(rows[0]).toEqual({ weekday: 1, count: 8, startTime: "08:00", lessonMinutes: 45, breakMinutes: 10 });
+    expect(rows[0]).toMatchObject({
+      weekday: 1,
+      count: 8,
+      startTime: "08:00",
+      lessonMinutes: 45,
+      breakMinutes: 10,
+      groups: "2,2,2,2",
+      sectionBreaks: "20,140,20",
+    });
   });
 
   it("computes sequential slot times without overlap", () => {
@@ -64,7 +74,11 @@ describe("period template", () => {
     expect(slots!).toHaveLength(8);
     expect(slots![0]).toMatchObject({ weekday: 1, slot_no: 1, start_time: "08:00", end_time: "08:45" });
     expect(slots![1]).toMatchObject({ slot_no: 2, start_time: "08:55", end_time: "09:40" });
-    expect(dayEndTime(defaultPeriodRows()[0])).toBe("15:10");
+    // E-1：默认模板对齐教务原文——第 3 节 10:00 起（大节间 20 分钟），
+    // 第 5 节 14:00 起（第 2、3 大节之间是午休），全天 08:00–17:40。
+    expect(slots![2]).toMatchObject({ slot_no: 3, start_time: "10:00", end_time: "10:45" });
+    expect(slots![4]).toMatchObject({ slot_no: 5, start_time: "14:00", end_time: "14:45" });
+    expect(dayEndTime(defaultPeriodRows()[0])).toBe("17:40");
   });
 
   it("supports copy to Monday–Friday and to the whole week", () => {
@@ -246,5 +260,61 @@ describe("persisted wizard state", () => {
     expect(restored.source).toBe("schedule-view");
     expect(restored.commit).toEqual({ timeConfigId: "c", scheduleId: "s", scheduleTermName: "2026 秋" });
     expect(restored.server.password).toBe("");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// E-1：大节连排 + 午休（作息模型表达真实作息）
+// ---------------------------------------------------------------------------
+
+describe("E-1 大节分组与段间休息", () => {
+  it("分组解析：合计必须等于节数", () => {
+    expect(parseGroups("2,2,2,2", 8)).toEqual([2, 2, 2, 2]);
+    expect(parseGroups("4,4", 8)).toEqual([4, 4]);
+    expect(parseGroups("2,2", 8)).toBeNull();
+    expect(parseGroups("", 3)).toEqual([1, 1, 1]);
+    expect(parseGroups(undefined, 2)).toEqual([1, 1]);
+    expect(parseGroups("a,b", 2)).toBeNull();
+  });
+
+  it("段间休息按序取，缺项回落到兜底值", () => {
+    expect(parseSectionBreaks("20,140,20", 10, 4)).toEqual([20, 140, 20]);
+    expect(parseSectionBreaks("", 25, 3)).toEqual([25, 25]);
+    expect(parseSectionBreaks(undefined, undefined, 2)).toEqual([10]);
+  });
+
+  it("4 大节 + 午休 的作息与教务一致", () => {
+    const row = { weekday: 1, count: 8, startTime: "08:00", lessonMinutes: 45, breakMinutes: 10, groups: "2,2,2,2", sectionBreaks: "20,140,20" };
+    const slots = buildDaySlots(row)!;
+    expect(slots.map((s) => `${s.start_time}-${s.end_time}`)).toEqual([
+      "08:00-08:45",
+      "08:55-09:40",
+      "10:00-10:45",
+      "10:55-11:40",
+      "14:00-14:45",
+      "14:55-15:40",
+      "16:00-16:45",
+      "16:55-17:40",
+    ]);
+  });
+
+  it("不分组时行为与旧模型一致（逐节连排）", () => {
+    const grouped = buildDaySlots({ weekday: 1, count: 4, startTime: "08:00", lessonMinutes: 45, breakMinutes: 10, groups: "1,1,1,1", sectionBreaks: "10,10,10" })!;
+    const legacy = buildDaySlots({ weekday: 1, count: 4, startTime: "08:00", lessonMinutes: 45, breakMinutes: 10 })!;
+    expect(grouped.map((s) => s.start_time)).toEqual(legacy.map((s) => s.start_time));
+    // 未分组 + 有 sectionBreakMinutes 时也必须按课间走，不能悄悄变成 20 分钟。
+    const ungrouped = buildDaySlots({
+      weekday: 1,
+      count: 4,
+      startTime: "08:00",
+      lessonMinutes: 45,
+      breakMinutes: 10,
+      sectionBreakMinutes: 20,
+    })!;
+    expect(ungrouped.map((s) => s.start_time)).toEqual(legacy.map((s) => s.start_time));
+  });
+
+  it("超出当日 23:59 返回 null（不跨日）", () => {
+    expect(buildDaySlots({ weekday: 1, count: 8, startTime: "22:00", lessonMinutes: 45, breakMinutes: 10 })).toBeNull();
   });
 });

@@ -88,7 +88,7 @@ export async function renderTimeConfigPage(
     });
     return;
   }
-  if (!requireLogin(ctx, data, content)) return;
+  if (!(await requireLogin(ctx, data, content))) return;
 
   const state = initialState(data);
   const api: ConfigApi = {
@@ -127,12 +127,16 @@ function renderConfigBody(
   content.replaceChildren();
   if (state.message) content.appendChild(notice("success", state.message));
   if (state.errors.length > 0) content.appendChild(errorBox(state.errors));
+  // C-1：先渲染空态会调用 replaceChildren()，把随后 append 的建表表单一起清掉，
+  // 结果是"零配置 → 空白页 → 用户无路可走"。表单先挂上，空态渲染到独立容器。
   content.appendChild(buildCreateForm(ctx, content, state, api));
 
   const configs = ownConfigs(data);
   if (configs.length === 0) {
+    const slot = el("div");
+    content.appendChild(slot);
     ctx.states.renderEmpty(
-      content,
+      slot,
       "还没有节次时间配置",
       "先确认默认作息模板创建一份配置；之后可在编辑器中改为自己的作息。",
     );

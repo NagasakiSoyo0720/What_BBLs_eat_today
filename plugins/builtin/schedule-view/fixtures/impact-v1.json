@@ -1,8 +1,8 @@
 {
   "algorithm": "schedule-view:impact:v1",
-  "note": "发布输入（pdf-import README §五）对照当前已发布基线；矩阵行：未变/改名/移到他日/新增无关。",
+  "note": "发布输入（course-import README §五）对照当前已发布基线；矩阵行：未变/改名/移到他日/新增无关。",
   "input": {
-    "source": "pdf-import",
+    "source": "course-import",
     "schedule_id": "draft-1",
     "base_version": 3,
     "schedule": {

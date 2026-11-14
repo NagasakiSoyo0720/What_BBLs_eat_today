@@ -66,6 +66,22 @@ export function buildDraftFromPublishedRequest(scheduleId: string): WriteRequest
   return { method: "PATCH", path: `/api/v1/schedules/${scheduleId}`, body: {} };
 }
 
+/**
+ * 换绑草稿的作息配置（PATCH 只校验配置存在，不校验条目）。
+ * 场景：用户在导入页把作息补到 9–13 节（PUT 会克隆出新 config id），
+ * 已存在的草稿仍绑旧配置——不换绑就会在发布时因「节次未定义」恒 400。
+ */
+export function buildDraftRebindRequest(
+  scheduleId: string,
+  timeConfigId: string,
+): WriteRequest {
+  return {
+    method: "PATCH",
+    path: `/api/v1/schedules/${scheduleId}`,
+    body: { time_config_id: timeConfigId },
+  };
+}
+
 export interface CreateScheduleInput {
   term_name: string;
   term_start_date: string;
@@ -357,7 +373,7 @@ export function writeFailureReason(outcome: WriteOutcome): string {
 }
 
 // ---------------------------------------------------------------------------
-// 跨插件发布契约（ADR-MAIN-37；输入形状见 pdf-import README §五）
+// 跨插件发布契约（ADR-MAIN-37；输入形状见 course-import README §五）
 // ---------------------------------------------------------------------------
 
 export interface PublishScheduleInfo {
@@ -415,7 +431,7 @@ function normalizeIncomingEntry(raw: unknown, totalWeeks: number): IncomingEntry
 }
 
 /**
- * 归一化外部发布输入（pdf-import）：接受 snake_case / camelCase，
+ * 归一化外部发布输入（course-import）：接受 snake_case / camelCase，
  * 未知字段忽略；缺失字段取中性值，由服务器与影响分析再次拒绝。
  */
 export function normalizePublishContractInput(raw: unknown): PublishContractInput {
@@ -594,7 +610,7 @@ export function planDraftEntrySync(
   return plan;
 }
 
-/** 发布算法响应（pdf-import 解释器接受的显式成功/失败信号）。 */
+/** 发布算法响应（course-import 解释器接受的显式成功/失败信号）。 */
 export interface PublishContractResponse {
   ok: boolean;
   status?: number;

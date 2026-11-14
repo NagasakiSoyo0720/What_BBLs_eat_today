@@ -326,7 +326,7 @@ describe("回滚请求", () => {
   });
 });
 
-describe("跨插件发布契约（pdf-import 输入）", () => {
+describe("跨插件发布契约（course-import 输入）", () => {
   const incoming = {
     weekday: 1,
     start_slot_no: 1,
@@ -359,7 +359,7 @@ describe("跨插件发布契约（pdf-import 输入）", () => {
 
   it("归一化 snake_case 与 camelCase 输入", () => {
     const snake = normalizePublishContractInput({
-      source: "pdf-import",
+      source: "course-import",
       schedule_id: "draft",
       base_version: 3,
       schedule: {
@@ -377,7 +377,7 @@ describe("跨插件发布契约（pdf-import 输入）", () => {
     expect(snake.entries[0]?.weeks).toEqual([1, 2]);
 
     const camel = normalizePublishContractInput({
-      source: "pdf-import",
+      source: "course-import",
       scheduleId: "draft",
       baseVersion: 3,
       schedule: {

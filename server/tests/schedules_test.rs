@@ -529,6 +529,47 @@ async fn schedule_entry_semantics_rejected() {
     assert_eq!(s, 400);
 }
 
+/// 发布时会重新跑一遍不变量：草稿绑定的作息缺少条目用到的节次 → 400 VALIDATION_ERROR。
+/// 这条路径是客户端唯一拿不到「创建期校验」的机会：草稿可以合法建出来，
+/// 之后把 time_config_id 换小（PATCH 只校验配置存在），发布时才炸。
+#[tokio::test]
+async fn publish_rejects_entries_not_defined_in_time_config() {
+    let (app, state) = test_app();
+    let (_uid, token) = new_user(&state, "alice");
+    let cid = api_create_config(&app, &token, "两节作息", base_slots()).await;
+    let (sid, _lid) = api_create_draft(&app, &token, &cid).await;
+
+    let small = api_create_config(
+        &app,
+        &token,
+        "只有第一节",
+        vec![slot(1, 1, "第1节", "08:00", "08:45")],
+    )
+    .await;
+    let (s, body) = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/schedules/{sid}"),
+        Some(&token),
+        Some(json!({ "time_config_id": small })),
+    )
+    .await;
+    assert_eq!(s, 200, "{body}");
+
+    let (s, body) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/schedules/{sid}/publish"),
+        Some(&token),
+        Some(json!({ "expectedBaseVersion": 0 })),
+    )
+    .await;
+    assert_eq!(s, 400, "publish should reject missing slot: {body}");
+    assert_eq!(body["code"], json!("VALIDATION_ERROR"));
+    let codes = field_codes(s, &body);
+    assert!(has_code(&codes, "$record", "not fully defined"), "{codes:?}");
+}
+
 // ---------------------------------------------------------------------------
 // PATCH：草稿编辑 / 已发布建草稿副本
 // ---------------------------------------------------------------------------

@@ -68,6 +68,11 @@ export function explainCode(code: string): string {
       return "课表版本冲突，请重新同步后再试";
     case "INTERNAL_ERROR":
       return "服务器内部错误，可稍后重试";
+    // A-4：传输失败不是"未知错误"——它意味着这次写入根本没送达服务器。
+    case "OFFLINE":
+      return "请求未送达服务器（网络不可用），本次修改没有保存";
+    case "HOST_UNAVAILABLE":
+      return "本机内核不可用（未在桌面客户端内运行），本次修改没有保存";
     default:
       return code === "" ? "未知错误" : `错误码 ${code}`;
   }

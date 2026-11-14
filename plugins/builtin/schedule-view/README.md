@@ -26,7 +26,7 @@
 
 ### 算法提供器（ADR-MAIN-37）
 
-本插件提供两个前端算法，供 `pdf-import` 等插件经 `algorithms.invoke` 调用。输入契约与 `pdf-import` 的 `PublishInput` 一致（字段同时接受 snake_case 与 camelCase），因此调用方无需为本插件做特殊分支：
+本插件提供两个前端算法，供 `course-import` 等插件经 `algorithms.invoke` 调用。输入契约与 `course-import` 的 `PublishInput` 一致（字段同时接受 snake_case 与 camelCase），因此调用方无需为本插件做特殊分支：
 
 ```ts
 {
@@ -123,7 +123,7 @@ npx tsc -p ../plugins/builtin/schedule-view/tsconfig.json --noEmit
 
 ## 变更说明
 
-- `0.1.0`：首个版本。节次时间配置编辑器（0–30 节/天、复制、默认模板确认、PUT 克隆提示）、比例周视图与窄屏形态、条件查询与稳定排序、草稿条目增删改（逻辑身份）、发布影响七行矩阵、409 差异确认与重放、历史版本及回滚草稿；提供 `schedule-view:impact:v1` 与 `schedule-view:publish:v1` 两个算法，输入兼容 `pdf-import` 的发布输入，发布时同步草稿条目（PATCH/POST/DELETE）并带 `expectedBaseVersion`。
+- `0.1.0`：首个版本。节次时间配置编辑器（0–30 节/天、复制、默认模板确认、PUT 克隆提示）、比例周视图与窄屏形态、条件查询与稳定排序、草稿条目增删改（逻辑身份）、发布影响七行矩阵、409 差异确认与重放、历史版本及回滚草稿；提供 `schedule-view:impact:v1` 与 `schedule-view:publish:v1` 两个算法，输入兼容 `course-import` 的发布输入，发布时同步草稿条目（PATCH/POST/DELETE）并带 `expectedBaseVersion`。
 
 ## 许可
 

@@ -1,6 +1,6 @@
 // 插件页面壳（§8.1：只做挂载、四态与导航；无业务规则）。
 import type { PluginContext } from "../../../../../frontend/src/registry";
-import { el } from "./dom";
+import { el, notice } from "./dom";
 import { PLUGIN_CSS } from "./styles";
 import type { LoadedData } from "./data";
 
@@ -42,12 +42,34 @@ export function mountPage(ctx: PluginContext, root: HTMLElement, active: Tab): P
   return { surface: surface.shadow, content };
 }
 
-export function requireLogin(
+/**
+ * C-4：未登录时的处理。
+ * 有本机缓存就降级为「离线只读」——断网时用户仍然要能看自己的课表，
+ * 一律退回"尚未登录"会把已同步的数据凭空藏起来。
+ */
+export async function requireLogin(
   ctx: PluginContext,
   data: LoadedData,
   content: HTMLElement,
-): boolean {
+  options: { readOnly?: boolean } = {},
+): Promise<boolean> {
   if (data.currentUser) return true;
+  if (options.readOnly && data.schedules.length > 0) {
+    let cutoff = "";
+    try {
+      const status = await ctx.host.syncStatus();
+      cutoff = status.lastSyncAt ? `数据截至 ${status.lastSyncAt}` : "数据截至上次同步";
+    } catch {
+      cutoff = "数据截至上次同步";
+    }
+    content.appendChild(
+      notice(
+        "warn",
+        `离线只读：尚未登录，以下内容来自本机缓存（${cutoff}）。需要发布或编辑请先登录。`,
+      ),
+    );
+    return true;
+  }
   ctx.states.renderEmpty(
     content,
     "尚未登录",

@@ -94,7 +94,7 @@ function fixtureHost(): AlgorithmHost {
   }).host;
 }
 
-describe("schedule-view:impact:v1（与 pdf-import 发布输入兼容）", () => {
+describe("schedule-view:impact:v1（与 course-import 发布输入兼容）", () => {
   it("夹具：四项明细与矩阵行判定一致", async () => {
     const report = await runImpactAlgorithm(impactFixture.input, fixtureHost());
     expect(reportCounts(report)).toEqual(impactFixture.expected.counts);
@@ -219,6 +219,36 @@ describe("schedule-view:publish:v1", () => {
     expect(response).toEqual(publishFixture.expected.response);
   });
 
+  it("草稿绑的是旧作息：先 PATCH 换绑到新配置，再同步条目并发布", async () => {
+    const draft = publishFixture.draft;
+    const input = {
+      ...publishFixture.input,
+      schedule: { ...publishFixture.input.schedule, time_config_id: "tc2" },
+    };
+    const { host, writes } = makeHost(
+      {
+        schedules: draft.schedules,
+        entries: draft.entries,
+        weeks: draft.weeks,
+        reflections: [],
+        messages: [],
+        slots: impactFixture.base.slots,
+      },
+      { publish: publishFixture.hostPublishResponse },
+    );
+    const response = await runPublishAlgorithm(input, host);
+    expect(response.ok).toBe(true);
+    const rebind = writes.find(
+      (w) => w.method === "PATCH" && w.path === "/api/v1/schedules/draft-1",
+    );
+    expect(rebind?.body).toEqual({ time_config_id: "tc2" });
+    // 换绑必须发生在条目写入之前，否则条目仍按旧作息校验。
+    expect(writes.indexOf(rebind!)).toBeLessThan(
+      writes.findIndex((w) => w.path.endsWith("/entries")),
+    );
+    expect(writes[writes.length - 1]?.path).toBe("/api/v1/schedules/draft-1/publish");
+  });
+
   it("409 乐观锁冲突：如实返回失败，不伪造成功", async () => {
     const draft = publishFixture.draft;
     const { host, writes } = makeHost(
@@ -239,6 +269,31 @@ describe("schedule-view:publish:v1", () => {
     expect(response.error).toContain("版本冲突");
     const last = writes[writes.length - 1];
     expect(last?.path).toBe("/api/v1/schedules/draft-1/publish");
+  });
+
+  it("该学期尚未发布：先写入草稿条目再发布，不能发出空课表", async () => {
+    const draft = publishFixture.draft;
+    const draftOnly = draft.schedules.filter((s: { status?: string }) => s.status === "draft");
+    const input = {
+      ...publishFixture.input,
+      base_version: 0,
+      entries: [publishFixture.input.entries[0]],
+    };
+    const { host, writes } = makeHost({
+      schedules: draftOnly,
+      entries: [],
+      weeks: [],
+      reflections: [],
+      messages: [],
+      slots: impactFixture.base.slots,
+    });
+    const response = await runPublishAlgorithm(input, host);
+    expect(response.ok).toBe(true);
+    const entryWrite = writes.find((w) => w.path === "/api/v1/schedules/draft-1/entries");
+    expect(entryWrite?.method).toBe("POST");
+    const publishWrite = writes[writes.length - 1];
+    expect(publishWrite?.path).toBe("/api/v1/schedules/draft-1/publish");
+    expect(publishWrite?.body).toEqual({ expectedBaseVersion: 0 });
   });
 
   it("歧义映射阻断：不发送任何写请求", async () => {

@@ -13,7 +13,7 @@ export { ALGORITHM_IMPACT, ALGORITHM_PUBLISH } from "./core/algorithms";
 /**
  * 前端算法注册通道（registry.registerAlgorithm）由前端骨架提供；
  * 内核尚未合并该导出时返回 null 并跳过注册（不影响插件 UI 自带功能）。
- * 一旦可用，两个算法按 ADR-MAIN-37 契约注册，供 pdf-import 经
+ * 一旦可用，两个算法按 ADR-MAIN-37 契约注册，供 course-import 经
  * algorithms.invoke 调用。
  */
 function algorithmRegistrar(): AlgorithmRegistrar | null {

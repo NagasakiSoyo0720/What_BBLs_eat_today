@@ -214,8 +214,18 @@ export function buildDiscussions(
 }
 
 export async function sendWrite(ctx: PluginContext, request: WriteRequest): Promise<WriteOutcome> {
-  const result = await ctx.host.dataWrite(request.method, request.path, request.body ?? null);
-  return classifyWriteResult(result);
+  try {
+    const result = await ctx.host.dataWrite(request.method, request.path, request.body ?? null);
+    return classifyWriteResult(result);
+  } catch (error) {
+    // A-4：传输失败必须说"未送达"，不能落进"未知错误"让用户以为已保存。
+    const raw = error instanceof Error ? error.message : String(error);
+    const offline = /transport|tls|dns|timed out|connect/i.test(raw);
+    return classifyWriteResult({
+      status: 0,
+      body: { code: offline ? "OFFLINE" : "HOST_UNAVAILABLE", message: raw },
+    });
+  }
 }
 
 export function scheduleEntries(

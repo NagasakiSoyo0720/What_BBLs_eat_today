@@ -1,6 +1,6 @@
 // 算法提供器 effect shell（ADR-MAIN-37）：只做宿主取数/写入、调用 pure core、
 // 返回契约响应。业务判定（映射、影响矩阵、请求组装）全部在 src/core/。
-// 外部调用方：pdf-import 经 host.algorithmsInvoke("schedule-view:impact:v1" |
+// 外部调用方：course-import 经 host.algorithmsInvoke("schedule-view:impact:v1" |
 // "schedule-view:publish:v1", 发布输入)。
 
 import {
@@ -21,6 +21,7 @@ import {
 import {
   buildContractCreateRequest,
   buildContractPublishRequest,
+  buildDraftRebindRequest,
   createdScheduleId,
   normalizePublishContractInput,
   pickBaseSchedule,
@@ -225,17 +226,27 @@ async function publishExistingDraft(
   const context = await loadBaseContext(contract, host);
   const report = context ? analyzeWith(context, contract) : emptyImpactReport();
   if (report.ambiguousMappings.length > 0) return shapePublishBlocked(report);
-  if (context && contract.entries.length > 0) {
-    const draftEntries = entriesWithWeeks(
-      context.snapshot.entries,
-      context.snapshot.weeks,
-      scheduleId,
+  // 该学期首次发布时 loadBaseContext 为 null（没有已发布基线），
+  // 但条目仍必须写进草稿，否则会静默发布出一张空课表。
+  const snapshot = context ? context.snapshot : await loadSnapshot(host);
+  const desiredConfig = contract.schedule.time_config_id;
+  const draftRow = snapshot.schedules.find((s) => s.id === scheduleId);
+  if (draftRow && desiredConfig && draftRow.time_config_id !== desiredConfig) {
+    // 用户补节次后服务器给的是新配置 id（PUT 一律克隆），草稿还绑着旧的 →
+    // 不换绑的话发布时会因「节次未定义」恒 400。
+    const failed = await writeAll(
+      [buildDraftRebindRequest(scheduleId, desiredConfig)],
+      host,
     );
+    if (failed) return failed;
+  }
+  if (contract.entries.length > 0) {
+    const draftEntries = entriesWithWeeks(snapshot.entries, snapshot.weeks, scheduleId);
     const plan = planDraftEntrySync(scheduleId, draftEntries, contract.entries);
     const failed = await writeAll(plan.requests, host);
     if (failed) return failed;
   }
-  const expected = contract.baseVersion ?? context?.base.version ?? 0;
+  const expected = context?.base.version ?? contract.baseVersion ?? 0;
   const publishRequest = buildContractPublishRequest(scheduleId, expected);
   const published = await host.dataWrite(
     publishRequest.method,
