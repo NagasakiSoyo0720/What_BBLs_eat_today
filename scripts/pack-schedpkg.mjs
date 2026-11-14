@@ -166,7 +166,19 @@ function sha256FileLike(entries) {
   return h.digest("hex");
 }
 
-const SKIP_DIRS = new Set(["node_modules", ".git", ".DS_Store", "target", ".toolchain"]);
+const SKIP_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "target",
+  ".toolchain",
+  "coverage",
+  // 测试目录与夹具不进包：§7.3 的"内容"清单只有 manifest/README/LICENSE/docs/src|dist，
+  // 而夹具里往往含真实课表（真实用户数据），§7.8 明令不得随包发布。
+  "fixtures",
+  "__tests__",
+]);
+/** 测试文件不进包（同上：不是包内容的一部分，且常带真实样本）。 */
+const SKIP_FILE_RE = /\.(test|spec)\.(ts|tsx|js|mjs|cjs)$/i;
 
 function walk(dir, relBase = "") {
   const out = [];
@@ -179,6 +191,7 @@ function walk(dir, relBase = "") {
       if (SKIP_DIRS.has(name)) continue;
       out.push(...walk(abs, rel));
     } else if (st.isFile()) {
+      if (name === ".DS_Store" || SKIP_FILE_RE.test(name)) continue;
       out.push({ name: rel.replaceAll("\\", "/"), abs });
     }
   }
@@ -248,6 +261,10 @@ function forbiddenName(name) {
   const base = name.split("/").pop();
   if (base === ".env" || base === ".env.example") return true;
   if (/\.(db|db-wal|db-shm|pem|key)$/i.test(base)) return true;
+  // 测试与夹具不是包内容（§7.3），夹具还常带真实课表（§7.8）。放在这里兜底：
+  // 即使哪天 walk 的跳过规则被改坏，verify 也会直接把包判失败。
+  if (SKIP_FILE_RE.test(base)) return true;
+  if (name.startsWith("fixtures/") || name.includes("/fixtures/")) return true;
   return name.startsWith("target/") || name.includes("/target/") || name.includes("node_modules/");
 }
 
@@ -409,7 +426,7 @@ try {
   } else if (cmd === "system") {
     console.log(packSystem(outDir));
   } else if (cmd === "all") {
-    for (const name of ["onboarding-admin", "schedule-view", "pdf-import", "compare", "discussion"]) {
+    for (const name of ["onboarding-admin", "schedule-view", "course-import", "compare", "discussion"]) {
       console.log(packPlugin(path.join(ROOT, "plugins", "builtin", name), outDir));
     }
     console.log(packSystem(outDir));

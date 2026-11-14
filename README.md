@@ -2,9 +2,17 @@
 
 6 人熟人玩具项目。一切皆插件；Rust 内核 + Tauri 2 客户端 + headless 服务器。
 
-- 执行规格：`课表比对系统_执行规格_V3.md`（SPEC-3.0 / DEV-GUIDE-3.0 / PLUGIN-GUIDE-3.0）
-- 实施记录与阶段门禁：`IMPLEMENTATION_REPORT.md`
-- 开发环境：`source scripts/dev-env.sh`（便携 Rust 工具链位于 `.toolchain/`，不改全局环境）
+## 文档地图
+
+| 文档 | 作用 |
+|---|---|
+| `课表比对系统_执行规格_V3.md`（仓库外，`D:\Documents\`） | **唯一权威**：SPEC-3.0 / DEV-GUIDE-3.0 / PLUGIN-GUIDE-3.0 |
+| `IMPLEMENTATION_REPORT.md` | 实施记录、阶段门禁、逐章自检 |
+| `docs/开发改造规范.md` / `docs/插件开发规范.md` | 第 7、8 节副本，经 `GET /api/dev-guide` 公开，随包分发 |
+| `docs/架构现状-3.0.0.md` | 当前代码结构实况 |
+| `docs/交接记录/` | 历史交接文档（按日期存档） |
+| `DELIVERY-2026-11-14/` | 2026-11-14 交付快照（含当时的规格副本，作为历史存档保留） |
+| `.work/` | **本地工作区**：诊断脚本、探针、真实样本证据。不入库、不进包、不随交付；见 `.work/README.md` |
 
 ## 构建与测试
 
@@ -14,6 +22,11 @@ cargo test --workspace          # Rust：core / server / client
 cd frontend && npm test         # 前端：Vitest（含与 Rust 共用的比对黄金夹具）
 cd frontend && npm run build    # 前端产物 -> frontend/dist
 ```
+
+> ⚠️ 本机已知限制：`cargo test --workspace --all-targets` 会因 `tauri::generate_context!`
+> 复制 bcmap 资源被拒（os error 5）而失败。**按包/按 test 分开跑**：
+> `cargo test -p sched-core`、`cargo test -p sched-client --lib`、
+> `cargo test -p sched-client --test kernel_test`。
 
 Windows 安装包（含源码快照与 devkit）：
 

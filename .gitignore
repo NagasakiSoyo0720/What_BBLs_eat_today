@@ -1,14 +1,28 @@
+# 构建产物与工具链（本机自带，不入库）
 /target
 /.toolchain
 /.worktrees
-/.work
 /release
 client/resources/
-node_modules/
+client/gen/
+
+# 前端产物：只保留 index.html 作为 dist 骨架，其余由构建生成
 frontend/dist/*
 !frontend/dist/index.html
-client/gen/
+node_modules/
+
+# 工作区：临时脚本、探针、本地证据（含真实课表/PDF，绝不入库）
+/.work
+# WorkBuddy 会话/项目数据
+/.workbuddy
+# 一次性审计包（已归档到 .work/archive）
+/audit-package
+/audit-package.zip
+
+# 运行数据与秘密
 *.db
 *.db-wal
 *.db-shm
 .env
+*.log
+/DELIVERY-*/audit-package.zip
