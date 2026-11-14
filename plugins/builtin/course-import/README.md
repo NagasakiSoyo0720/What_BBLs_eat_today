@@ -1,10 +1,20 @@
-# PDF 课表导入（pdf-import）
+# 课表导入（course-import）
 
-内置插件，`pluginId = pdf-import`。在本机把教务系统导出的 PDF 课表解析为结构化课程草稿，
-经字段映射、质量检查、人工校正与显式确认后，交由课表视图（schedule-view）的发布算法落库。
-原 PDF 字节不出本机，确认之前不改变任何已发布课表。
+内置插件，`pluginId = course-import`（前身 `pdf-import` 1.0.0）。在本机把教务系统导出的课表
+解析为结构化课程草稿，经字段映射、质量检查、人工校正与显式确认后，交由课表视图
+（schedule-view）的发布算法落库。原始文件字节不出本机，确认之前不改变任何已发布课表。
 
-- 路由：`#/plugins/pdf-import`
+**四条来源**（产物统一为 `FieldRow[]`，之后共用同一套流程）：
+
+| 来源 | 读取方式 | 模块 |
+|---|---|---|
+| PDF | vendored pdfjs 文本层 + 坐标网格重建 | `core/layout.ts` |
+| Excel `.xlsx` | 自读 ZIP + OOXML（含合并单元格铺满） | `core/xlsx.ts` + `shell/tableFiles.ts` |
+| CSV / TSV / TXT | 分隔符嗅探 + 引号转义 | `core/grid.ts` |
+| HTML 表格 | 标签扫描（colspan/rowspan） | `core/htmlTable.ts` |
+| 粘贴 | 教务整表复制 / JSON / Markdown 表 / 一行一门课 | `core/paste.ts` + `core/edu.ts` |
+
+- 路由：`#/plugins/course-import`
 - 导航项：`导入`
 - 入口：`src/index.ts`
 - 运行环境：**runtime: webview only**（`runtimeDependencies: []`，无 webview 之外运行时）
@@ -13,7 +23,7 @@
 
 | 步骤 | 行为 | 失败/边界表现 |
 |---|---|---|
-| 1 校验 | 扩展名 `.pdf`、MIME、文件头 `%PDF`、≤20MB、≤50 页、未加密 | 逐条列出问题（错误三要素：什么/为什么/怎么办）；可换文件或转手工录入 |
+| 1 选源与校验 | PDF：扩展名/MIME/`%PDF`/≤20MB/≤50 页/未加密；表格类：扩展名 + ZIP 目录/表格结构 | 逐条列出问题（错误三要素：什么/为什么/怎么办）；可换文件或转手工录入 |
 | 2 提取文本层 | 用 vendored pdfjs 在 webview 内存中读取每页文本项 | 无文本层（扫描件）→ 明确提示「转手工录入」，绝不生成空课表或伪造课程；损坏/加密/超页数分别给出专属提示 |
 | 3 规范化 | CRLF/NFKC/零宽字符/全角空格/重复空格归一，保留 `raw_text` | 仅记录移除的空行数，不丢原始文本 |
 | 4 字段映射 | 星期、节次、课程、教师、地点、周次；节次经绑定的作息时间配置解析为真实起止时间 | 解析不出的行全部进入「未映射行」清单并附原因，可一键转手工新增 |
@@ -23,9 +33,9 @@
 
 ## 二、扩展点（manifest `provides`）
 
-- `routes`：`#/plugins/pdf-import`（含子路径）
+- `routes`：`#/plugins/course-import`（含子路径）
 - `navItems`：`导入`
-- `importers`：`[{ "fileTypes": ["application/pdf"], "entry": "src/index.ts" }]`
+- `importers`：`application/pdf`、`…spreadsheetml.sheet`、`text/csv`、`text/tab-separated-values`、`text/html`
 - `algorithms`：空。本插件只消费课表视图算法，不提供算法，故无算法输入输出夹具（§8.7.2 不适用）。
   发布/影响契约的样例见下文「五、发布契约」。
 
@@ -56,7 +66,7 @@
 
 ```json
 {
-  "source": "pdf-import",
+  "source": "course-import",
   "schedule_id": "已有草稿 ID 或 null",
   "base_version": 3,
   "schedule": {
@@ -95,11 +105,11 @@ ambiguousMappings` 及等价的 snake_case 字段。
 ## 六、集成点（主 Agent 必做）
 
 1. **注册插件**：在 `frontend/src/main.ts` 的 boot 之前加入
-   `import "../../../plugins/builtin/pdf-import/src/index";`
+   `import "../../../plugins/builtin/course-import/src/index";`
    （路径相对 `frontend/src/main.ts`；插件自注册路由与导航。）
-2. **vendored pdfjs 产物**：构建后把 `frontend/vendor/pdfjs/` 复制到 `frontend/dist/vendor/pdfjs/`
-   （`build.mjs` **未改动**，按任务边界不在此单元修改）。壳以运行时相对 URL
-   `/vendor/pdfjs/pdf.min.mjs` 动态 `import()`，worker 为 `/vendor/pdfjs/pdf.worker.min.mjs`；
+2. **vendored pdfjs 产物**：`frontend/vendor/pdfjs/` 由 `build.mjs` 整体拷到 `frontend/dist/vendor/pdfjs/`。
+   壳以运行时相对 URL `/vendor/pdfjs/pdf.min.mjs` 动态 `import()`，worker 为 `/vendor/pdfjs/pdf.worker.min.mjs`；
+   `cmaps/` 下的 `.bcmap` 也必须随包分发，否则中文 PDF（Type0 + UniGB-UCS2-H 等预定义 CMap）解不出文本层。
    esbuild 无法静态分析该动态导入，不会把 pdfjs 打进插件包。
    若 Tauri/开发服务器静态目录不同，仅需调整 `src/shell/extract.ts` 的 `PDFJS_VENDOR_BASE`。
 3. **确认打包/加载顺序**：`dist/vendor/pdfjs` 必须随应用分发，否则第 2 步报 `PDFJS_LOAD_FAILED`
@@ -113,7 +123,7 @@ ambiguousMappings` 及等价的 snake_case 字段。
 ```bash
 cd frontend
 npx vitest run                     # 全量：本插件 89 个用例 + 前端既有用例
-npx tsc -p ../plugins/builtin/pdf-import --noEmit   # 插件类型检查（strict）
+npx tsc -p ../plugins/builtin/course-import --noEmit   # 插件类型检查（strict）
 ```
 
 用例分布：`validate.test.ts` 21、`fields.test.ts` 25、`quality.test.ts` 17、`draft.test.ts` 8、
@@ -121,14 +131,15 @@ npx tsc -p ../plugins/builtin/pdf-import --noEmit   # 插件类型检查（stric
 
 ```bash
 grep -rnE "document|window\.|fetch\(|localStorage|Date\.now|Math\.random|algorithmsInvoke" \
-  plugins/builtin/pdf-import/src/core --include=*.ts | grep -v "\.test\.ts"
+  plugins/builtin/course-import/src/core --include=*.ts | grep -v "\.test\.ts"
 ```
 
 ## 八、环境与依赖声明
 
 - `runtime: webview only`；`runtimeDependencies: []`。不要求用户安装 Python/Node 或修改全局环境。
-- vendored：**pdfjs-dist 6.5.438**（官方 npm registry 获取），仅取
-  `build/pdf.min.mjs`（474,284 字节）与 `build/pdf.worker.min.mjs`（1,271,915 字节），
+- vendored：**pdfjs-dist 6.5.438**（官方 npm registry 获取），取
+  `build/pdf.min.mjs`（474,284 字节）、`build/pdf.worker.min.mjs`（1,271,915 字节）与
+  `cmaps/`（169 个 `.bcmap`，约 1.11 MB；中文预定义 CMap 必需），
   许可证 Apache-2.0，全文见 `frontend/vendor/pdfjs/LICENSE`。
   安装时用 `npm install --no-save pdfjs-dist` 取产物、`npm uninstall --no-save pdfjs-dist` 清理，
   `frontend/package.json` 未新增依赖。

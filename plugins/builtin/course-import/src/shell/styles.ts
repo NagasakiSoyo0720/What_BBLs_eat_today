@@ -21,7 +21,8 @@ export const PLUGIN_CSS = `
 .pi-step[data-state="blocked"] {
   border-color: var(--color-danger-border); background: var(--color-danger-bg); color: var(--color-text);
 }
-.pi-step[data-state="skipped"] { border-style: dashed; }
+.pi-step[data-state="skipped"] { border-style: dashed; background: var(--color-surface-inset); opacity: 0.72; }
+.pi-step[data-state="skipped"] .pi-step-no { color: var(--color-text-muted); font-weight: var(--weight-body); }
 .pi-section {
   border: 1px solid var(--color-border); border-radius: var(--radius-2);
   background: var(--color-surface); padding: var(--space-4); margin-bottom: var(--space-4);
@@ -32,6 +33,11 @@ export const PLUGIN_CSS = `
   margin-left: var(--space-2);
 }
 .pi-muted { color: var(--color-text-muted); font-size: var(--text-1); }
+.pi-diagnostics { border: 1px solid var(--color-border); border-radius: var(--radius-2); padding: var(--space-3); margin: var(--space-3) 0; background: var(--color-surface); }
+.pi-diagnostics summary { cursor: pointer; font-size: var(--text-2); }
+.pi-diagnostics pre { background: var(--color-surface-inset); padding: var(--space-2); border-radius: var(--radius-1); font-size: var(--text-1); overflow-x: auto; }
+.pi-paste { width: 100%; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--text-1); border: 1px solid var(--color-border); border-radius: var(--radius-1); padding: var(--space-2); background: var(--color-surface); color: var(--color-text); resize: vertical; }
+.pi-paste-preview { margin: var(--space-3) 0; }
 .pi-danger-text { color: var(--color-danger); }
 .pi-warn-text { color: var(--color-warning); font-size: var(--text-1); }
 .pi-success-text { color: var(--color-success); }
@@ -103,6 +109,30 @@ export const PLUGIN_CSS = `
 .pi-issue-ref { color: var(--color-text-muted); font-size: var(--text-1); }
 .pi-drop { border: 1px dashed var(--color-border); border-radius: var(--radius-2); padding: var(--space-6) var(--space-4); text-align: center; background: var(--color-surface); }
 .pi-drop input[type="file"] { max-width: 100%; }
+.pi-source-card { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-2); padding: var(--space-4); background: var(--color-surface); display: flex; flex-direction: column; gap: var(--space-3); }
+.pi-source-head { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
+.pi-source-head h3 { margin: 0; font-size: var(--text-2); }
+.pi-edu-fields { display: flex; flex-direction: column; gap: var(--space-2); }
+.pi-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.pi-field-label { font-size: var(--text-1); color: var(--color-text-muted); }
+.pi-input {
+  width: 100%; padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border); border-radius: var(--radius-1);
+  background: var(--color-surface-inset); color: var(--color-text);
+  font-size: var(--text-2);
+}
+.pi-input:focus { outline: 2px solid var(--color-accent); outline-offset: -1px; }
+/* 同格多节课：角落一个小按钮，逐层切换，只影响当前格 */
+.pi-layer-cell { position: relative; padding-right: var(--space-6); }
+.pi-layer-toggle {
+  position: absolute; top: 2px; right: 2px;
+  min-width: 26px; padding: 0 4px;
+  font-size: var(--text-1); line-height: 16px;
+  border: 1px solid var(--color-border); border-radius: var(--radius-1);
+  background: var(--color-accent-bg); color: var(--color-text);
+  cursor: pointer;
+}
+.pi-layer-toggle:hover { background: var(--color-accent); color: var(--color-surface); }
 .pi-pre {
   max-height: 280px; overflow: auto; margin: var(--space-2) 0 0; padding: var(--space-3);
   border: 1px solid var(--color-border-subtle); border-radius: var(--radius-1);
@@ -127,6 +157,26 @@ export const PLUGIN_CSS = `
 .pi-confirm-reasons li { margin-bottom: var(--space-1); }
 .pi-impact-table { margin-top: var(--space-2); }
 .pi-summary-line { margin: var(--space-1) 0; }
+.pi-grid-preview {
+  border: 1px solid var(--color-border); border-radius: var(--radius-2);
+  background: var(--color-surface-inset); padding: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.pi-grid-preview > summary {
+  cursor: pointer; font-weight: var(--weight-emph); font-size: var(--text-2);
+}
+.pi-md { margin-top: var(--space-2); overflow-x: auto; }
+.pi-md h3 { font-size: var(--text-2); margin: var(--space-3) 0 var(--space-2); }
+.pi-md table { width: 100%; border-collapse: collapse; margin-bottom: var(--space-2); }
+.pi-md th, .pi-md td {
+  border: 1px solid var(--color-border); padding: var(--space-1) var(--space-2);
+  font-size: var(--text-1); text-align: left; vertical-align: top;
+}
+.pi-md th {
+  background: var(--color-surface); color: var(--color-text-muted); white-space: nowrap;
+}
+.pi-md ul { margin: var(--space-2) 0; padding-left: var(--space-4); font-size: var(--text-1); }
+.pi-md p { font-size: var(--text-1); color: var(--color-text-muted); margin: var(--space-1) 0; }
 @media (max-width: 980px) {
   .pi-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

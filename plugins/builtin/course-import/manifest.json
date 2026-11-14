@@ -1,26 +1,32 @@
 {
   "kind": "plugin",
-  "pluginId": "pdf-import",
-  "name": "PDF 课表导入",
-  "version": "1.0.0",
+  "pluginId": "course-import",
+  "name": "课表导入",
+  "version": "2.0.0",
   "author": "system",
-  "description": "在本机解析 PDF 课表文本层，经字段映射、质量检查与人工校正确认后，交由课表视图发布；原文件不出本机。",
+  "description": "把教务系统导出的课表变成可发布的结构化课程：支持 PDF 文本层、Excel（.xlsx）、CSV/TSV、HTML 表格，以及直接粘贴教务课表。全部在本机解析，原文件不出本机。",
   "devGuideVersion": "DEV-GUIDE-3.0",
   "pluginGuideVersion": "PLUGIN-GUIDE-3.0",
   "minKernelVersion": "3.0.0",
   "maxKernelVersion": "3.x",
   "entry": "src/index.ts",
   "sha256": "",
-  "changelog": "首版：本地 PDF 文本层解析、字段映射、质量检查、草稿校正确认，经课表视图发布算法落库。",
+  "changelog": "2.0.0：由 pdf-import 1.0.0 重命名并扩展为多格式导入（PDF / xlsx / csv / tsv / html / 教务整表粘贴），四条来源共用同一套网格换算与发布流程。1.0.0：本地 PDF 文本层解析、字段映射、质量检查、草稿校正，经课表视图发布算法落库。",
   "requiresHostApi": ["data.query", "data.write", "algorithms.invoke"],
   "runtimeDependencies": [],
   "provides": {
-    "routes": ["#/plugins/pdf-import"],
+    "routes": ["#/plugins/course-import"],
     "navItems": ["导入"],
     "algorithms": [],
     "importers": [
       {
-        "fileTypes": ["application/pdf"],
+        "fileTypes": [
+          "application/pdf",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "text/csv",
+          "text/tab-separated-values",
+          "text/html"
+        ],
         "entry": "src/index.ts"
       }
     ]

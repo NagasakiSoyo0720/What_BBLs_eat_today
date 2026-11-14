@@ -61,13 +61,41 @@ export function toPublishEntries(entries: DraftEntry[]): PublishEntry[] {
   }));
 }
 
+/** 已发布课表的最小投影（只用于推导发布基线）。 */
+export interface PublishedScheduleLike {
+  owner_id: string;
+  term_name: string;
+  status: string;
+  version: number;
+  is_current?: boolean;
+}
+
+/**
+ * §6.2/§11.8：`expectedBaseVersion` 的语义是「被替换的已发布版本」，首次发布为 0。
+ * 不能拿草稿自身的 version 当基线——向导新建的草稿就是 v1，会造成恒 409。
+ */
+export function publishedBaseVersion(
+  published: readonly PublishedScheduleLike[],
+  scope: { ownerId: string; termName: string },
+): number {
+  const same = published.filter(
+    (s) =>
+      s.status === "published" &&
+      s.owner_id === scope.ownerId &&
+      s.term_name === scope.termName,
+  );
+  const current = same.find((s) => s.is_current === true);
+  if (current) return current.version;
+  return same.reduce((max, s) => Math.max(max, s.version), 0);
+}
+
 export function buildPublishInput(
   binding: ScheduleBinding,
   entries: DraftEntry[],
   baseVersion: number | null = null,
 ): PublishInput {
   return {
-    source: "pdf-import",
+    source: "course-import",
     schedule_id: binding.scheduleId,
     base_version: baseVersion,
     schedule: {
@@ -147,6 +175,51 @@ function failureOutcome(raw: unknown, blocker: string): AlgorithmOutcome {
   return { ok: false, blockers: [blocker], warnings: [], raw };
 }
 
+/**
+ * 从服务器错误体里取出人能读的明细：优先逐字段 message，其次顶层 message / error。
+ * 只有状态码、没有明细的错误对使用者没有价值——那正是「发布返回 HTTP 400」的由来。
+ */
+function httpErrorDetail(...candidates: unknown[]): string | null {
+  for (const candidate of candidates) {
+    const obj = asObject(candidate);
+    if (!obj) continue;
+    const fields = Array.isArray(obj.fields) ? obj.fields : [];
+    const messages: string[] = [];
+    for (const field of fields) {
+      const f = asObject(field);
+      const message = f && typeof f.message === "string" ? f.message : null;
+      if (message && !messages.includes(message)) messages.push(message);
+    }
+    if (messages.length > 0) return messages.join("；");
+    for (const key of ["message", "error", "detail"] as const) {
+      const text = obj[key];
+      if (typeof text === "string" && text.length > 0) return text;
+    }
+  }
+  return null;
+}
+
+function httpFailure(raw: unknown, label: string, status: number, ...bodies: unknown[]): AlgorithmOutcome {
+  let detail = httpErrorDetail(...bodies);
+  if (!detail) {
+    // 兜底：宁可贴出原始报文，也不要只留一个状态码。
+    for (const body of bodies) {
+      if (body === null || body === undefined) continue;
+      const text = typeof body === "string" ? body : JSON.stringify(body);
+      if (text && text !== "{}" && text !== "null") {
+        detail = text.length > 400 ? `${text.slice(0, 400)}…` : text;
+        break;
+      }
+    }
+  }
+  return {
+    ok: false,
+    blockers: [detail ? `${label}返回 HTTP ${status}：${detail}` : `${label}返回 HTTP ${status}`],
+    warnings: [],
+    raw,
+  };
+}
+
 /** 影响分析响应：无 blockers 即视为可发布。 */
 export function interpretImpact(raw: unknown): AlgorithmOutcome {
   if (raw === null || raw === undefined) {
@@ -160,7 +233,7 @@ export function interpretImpact(raw: unknown): AlgorithmOutcome {
 
   const status = numericStatus(obj.status);
   if (status !== null && (status < 200 || status >= 300)) {
-    return { ok: false, blockers: [`影响分析返回 HTTP ${status}`], warnings: [], raw };
+    return httpFailure(raw, "影响分析", status, obj.body, obj);
   }
 
   const blockers = collectBlockers(obj, raw);
@@ -189,12 +262,7 @@ export function interpretPublish(raw: unknown): AlgorithmOutcome {
   const statusNumber = numericStatus(obj.status) ?? numericStatus(effective.status);
 
   if (statusNumber !== null && (statusNumber < 200 || statusNumber >= 300)) {
-    return {
-      ok: false,
-      blockers: [`发布返回 HTTP ${statusNumber}`],
-      warnings: [],
-      raw,
-    };
+    return httpFailure(raw, "发布", statusNumber, effective, obj);
   }
 
   const blockers = collectBlockers(effective, raw);

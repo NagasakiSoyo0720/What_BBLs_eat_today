@@ -14,6 +14,50 @@ export interface QualityInput {
   totalWeeks?: number;
 }
 
+// ---------------------------------------------------------------------------
+// B-4：置信度三档（界面必须写明阈值，不能只丢一个百分比）
+// ---------------------------------------------------------------------------
+
+export type ConfidenceTier = "high" | "medium" | "low";
+
+/** 三档阈值：≥0.85 高；≥0.65 中；其余低。 */
+export const CONFIDENCE_THRESHOLDS = Object.freeze({ high: 0.85, medium: 0.65 });
+
+export function confidenceTier(score: number): ConfidenceTier {
+  if (score >= CONFIDENCE_THRESHOLDS.high) return "high";
+  if (score >= CONFIDENCE_THRESHOLDS.medium) return "medium";
+  return "low";
+}
+
+export function tierLabel(tier: ConfidenceTier): string {
+  if (tier === "high") return "高";
+  if (tier === "medium") return "中";
+  return "低";
+}
+
+export function tierCriterionText(): string {
+  return `置信度分档：高 ≥${CONFIDENCE_THRESHOLDS.high * 100}%・中 ≥${CONFIDENCE_THRESHOLDS.medium * 100}%・低 <${CONFIDENCE_THRESHOLDS.medium * 100}%（启发式得分，不是正确率）`;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  weekday: "星期",
+  slots: "节次",
+  weeks: "周次",
+  courseName: "课程名",
+  teacher: "教师",
+  location: "地点",
+  truncated: "截断",
+  row: "整行",
+};
+
+/**
+ * B-4：低置信度按字段标注（"教师？"），而不是整行贴一个"低置信度"。
+ * 用户需要知道该核对哪一列，否则只能逐格复查。
+ */
+export function lowConfidenceFieldLabels(fields: string[]): string[] {
+  return fields.map((f) => `${FIELD_LABELS[f] ?? f}？`);
+}
+
 function courseKey(entry: DraftEntry): string {
   return entry.courseName.trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -172,10 +216,16 @@ export function qualityChecks(entries: DraftEntry[], input: QualityInput = {}): 
     } else if (knownSlots.length > 0) {
       const missing = missingConfigSlots(knownSlots, entry);
       if (missing.length > 0) {
+        // 服务器在 publish 时以「节次必须完整定义在时间配置中」为硬不变量
+        // （core resolve_entry_interval 返回 None → 400 VALIDATION_ERROR），
+        // 客户端若只当警告放行，用户只会在发布时看到一句 HTTP 400。
         issues.push({
           code: "UNKNOWN_SLOT",
-          severity: "warning",
-          message: `${entry.courseName || "未命名课程"}：${weekdayLabel(entry.weekday)}的时间配置缺少第 ${missing.join(", ")} 节，无法映射真实时间。`,
+          severity: "error",
+          message:
+            `${entry.courseName || "未命名课程"}：${weekdayLabel(entry.weekday)}的作息缺少第 ${missing.join(", ")} 节，` +
+            "服务器会以 400 拒绝发布。请到课表视图「作息时间」补齐这些节次" +
+            "（可先在某一天「追加节次」，再用「复制到周一至周五」同步）。",
           entryIds: [entry.id],
           fields: ["slots"],
         });

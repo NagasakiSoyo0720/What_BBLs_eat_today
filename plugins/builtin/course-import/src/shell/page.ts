@@ -2,6 +2,7 @@
 // 只做四件事：调用主机 API、调用 pure core、把结果渲染到本插件 Shadow Root、响应用户操作。
 // 业务规则（校验/映射/质量/去重/发布输入与响应解释）全部在 src/core/。
 import type { PluginContext } from "../../../../../frontend/src/registry";
+import type { RecentImportFile } from "../../../../../frontend/src/host";
 import type { ErrorInfo } from "../../../../../frontend/src/ui/states";
 import type {
   AlgorithmOutcome,
@@ -20,7 +21,40 @@ import type {
 import { describeIssues, noTextLayerIssue, validatePdfMeta } from "../core/validate";
 import { normalizeText } from "../core/normalize";
 import { formatTimeRange, mapFields, resolveTimes, weekdayLabel } from "../core/fields";
-import { qualityChecks, dedupe } from "../core/quality";
+import { gridsToMarkdown, mapFromLayouts, markdownToHtml } from "../core/layout";
+import {
+  CONFIDENCE_THRESHOLDS,
+  confidenceTier,
+  dedupe,
+  lowConfidenceFieldLabels,
+  qualityChecks,
+  tierCriterionText,
+  tierLabel,
+} from "../core/quality";
+import {
+  buildDiagnostics,
+  diagnosticsText,
+  failureReasons,
+  type ParseDiagnostics,
+} from "../core/diagnostics";
+import { parsePaste, pasteSummary, type PasteResult } from "../core/paste";
+import {
+  buildEduAgentBrief,
+  DEFAULT_MENU_PATH,
+  EMPTY_PROFILE,
+  normalizeEduProfile,
+  parseEduGridText,
+  type EduProfile,
+} from "../core/edu";
+import { rowsFromGrid } from "../core/grid";
+import { gridFromBytes, kindOf, readTableFile, TableFileError } from "./tableFiles";
+import { gridFromHtml } from "../core/htmlTable";
+import { gridFromDelimited } from "../core/grid";
+
+/** 插件私有命名空间；必须与 manifest 的 pluginId 一致（§8.5）。 */
+const PLUGIN_ID = "course-import";
+/** 教务入口配置在私有存储里的键。 */
+const EDU_PROFILE_KEY = "edu-profile";
 import {
   addEntry,
   createDraft,
@@ -34,6 +68,7 @@ import {
 import {
   buildPublishInput,
   impactSummary,
+  publishedBaseVersion,
   validateBinding,
 } from "../core/publish";
 import { PdfExtractionError, extractPdf, signatureOf } from "./extract";
@@ -76,6 +111,7 @@ interface ScheduleRow {
   time_config_id: string;
   status: string;
   version: number;
+  is_current: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -144,6 +180,7 @@ function asSchedule(value: Obj): ScheduleRow | null {
     time_config_id: asStr(value.time_config_id),
     status: asStr(value.status),
     version: asInt(value.version, 1),
+    is_current: value.is_current === true,
   };
 }
 
@@ -161,15 +198,31 @@ interface PageState {
   configs: ConfigRow[];
   slots: SlotRow[];
   schedules: ScheduleRow[];
+  publishedSchedules: ScheduleRow[];
   selectedConfigId: string | null;
 
   manualMode: boolean;
+  /** D-3：粘贴校对结果模式（与 manualMode 互斥）。 */
+  pasteMode: boolean;
+  pasteText: string;
+  pasteResult: PasteResult | null;
+  /** 教务入口配置（学校名 / 登录地址 / 菜单文字），存在插件私有命名空间。 */
+  eduProfile: EduProfile;
+  /** 下载目录里最近的课表候选文件（用户点「从下载目录找课表」后填充）。 */
+  recentFiles: RecentImportFile[];
+  /** 同格多节课的当前显示层：格子键 → 层序号。 */
+  layerIndex: Record<string, number>;
   fileName: string;
   meta: PdfMeta | null;
   validation: ValidationResult | null;
   textLayer: TextLayerInfo | null;
   normalized: NormalizedText | null;
   map: MapResult;
+  /** 网格重建出的 Markdown；空串表示版面不是表格，已回退线性映射。 */
+  gridMarkdown: string;
+  gridPages: number;
+  /** B-0：解析路径诊断（走向、门槛差在哪、未映射占比）。 */
+  diagnostics: ParseDiagnostics | null;
   draft: DraftState;
   quality: QualityReport;
 
@@ -270,6 +323,32 @@ function severityLabel(severity: "error" | "warning" | "info"): { text: string; 
 // 页面
 // ---------------------------------------------------------------------------
 
+/** B-0：把诊断信息复制到剪贴板（失败时回退到选中文本，不打断流程）。 */
+async function copyDiagnostics(state: PageState, anchor: HTMLElement): Promise<void> {
+  const diagnostics = state.diagnostics;
+  if (!diagnostics) return;
+  const text = diagnosticsText(diagnostics);
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+  }
+  const hint = el("span", "pi-muted", ok ? "已复制" : "复制失败：请手动选中下方文本");
+  anchor.appendChild(hint);
+  window.setTimeout(() => hint.remove(), 4000);
+}
+
 export function mountPdfImport(root: HTMLElement, ctx: PluginContext): void {
   const surface = ctx.createSurface(root);
   const style = el("style");
@@ -281,6 +360,18 @@ export function mountPdfImport(root: HTMLElement, ctx: PluginContext): void {
 
 class PdfImportPage {
   private state: PageState;
+
+  /**
+   * 正在进行中的动作（键 → 已开始）。
+   *
+   * 为什么要它：内置浏览器打开/抓取都是「一次点击 = 一次对教务的访问」。
+   * 连点会让同一动作排队重复执行——既慢（每次都重新 spawn/等待），也会让教务那边
+   * 看到密集请求。所以同一动作在飞的时候，后续点击直接忽略，按钮同时置灰。
+   */
+  private readonly inFlight = new Set<string>();
+  /** 动作冷却：同一动作最短间隔，挡住"手快连按两下"。 */
+  private readonly lastFiredAt = new Map<string, number>();
+  private static readonly COOLDOWN_MS = 1200;
 
   constructor(
     private readonly root: HTMLElement,
@@ -294,14 +385,24 @@ class PdfImportPage {
       configs: [],
       slots: [],
       schedules: [],
+      publishedSchedules: [],
       selectedConfigId: null,
       manualMode: false,
+      pasteMode: false,
+      pasteText: "",
+      pasteResult: null,
+      eduProfile: EMPTY_PROFILE,
+      recentFiles: [],
+      layerIndex: {},
       fileName: "",
       meta: null,
       validation: null,
       textLayer: null,
       normalized: null,
       map: emptyMap(),
+      gridMarkdown: "",
+      gridPages: 0,
+      diagnostics: null,
       draft: createDraft([]),
       quality: qualityChecks([]),
       binding: {
@@ -362,8 +463,31 @@ class PdfImportPage {
         "algorithms.invoke 不可用：无法调用课表视图的发布与影响分析（§8.3）。确认后请按草稿手工录入。",
       );
     }
+    await this.loadEduProfile();
 
     this.state.stage = "select";
+    this.render();
+  }
+
+  /** 读回上次填的教务入口；读不到就用空配置（说明文本会退化成通用步骤）。 */
+  private async loadEduProfile(): Promise<void> {
+    try {
+      const raw = await this.ctx.host.dataStoreGet(PLUGIN_ID, EDU_PROFILE_KEY);
+      this.state.eduProfile = normalizeEduProfile(raw);
+    } catch {
+      this.state.eduProfile = EMPTY_PROFILE;
+    }
+  }
+
+  private async saveEduProfile(patch: Partial<EduProfile>): Promise<void> {
+    const next = { ...this.state.eduProfile, ...patch };
+    this.state.eduProfile = next;
+    try {
+      await this.ctx.host.dataStoreSet(PLUGIN_ID, EDU_PROFILE_KEY, next);
+      this.addNotice("教务入口已保存在本机（插件私有存储，不同步、不上传）。");
+    } catch (error) {
+      this.addNotice(`教务入口未能写入本机存储：${String(error)}`);
+    }
     this.render();
   }
 
@@ -396,12 +520,16 @@ class PdfImportPage {
     const user = this.state.user;
     if (!user) return;
     try {
-      const rows = asRows(
-        await this.ctx.host.dataQuery("schedules", { owner_id: user.id, status: "draft" }),
-      );
-      this.state.schedules = rows
+      const [draftRows, publishedRows] = await Promise.all([
+        this.ctx.host.dataQuery("schedules", { owner_id: user.id, status: "draft" }),
+        this.ctx.host.dataQuery("schedules", { owner_id: user.id, status: "published" }),
+      ]);
+      this.state.schedules = asRows(draftRows)
         .map(asSchedule)
         .filter((s): s is ScheduleRow => s !== null && s.status === "draft");
+      this.state.publishedSchedules = asRows(publishedRows)
+        .map(asSchedule)
+        .filter((s): s is ScheduleRow => s !== null && s.status === "published");
     } catch (error) {
       this.addNotice(`读取草稿课表失败：${String(error)}。可继续解析，发布时需填写学期信息。`);
     }
@@ -488,6 +616,8 @@ class PdfImportPage {
 
     page.appendChild(this.renderNotices());
     page.appendChild(this.renderNormalize());
+    const paste = this.renderPaste();
+    if (paste) page.appendChild(paste);
     page.appendChild(this.renderMapping());
     page.appendChild(this.renderQuality());
     page.appendChild(this.renderDraft());
@@ -496,7 +626,7 @@ class PdfImportPage {
 
   private renderStepper(): HTMLElement {
     const labels = [
-      "校验文件",
+      "选择来源",
       "提取文本层",
       "规范化",
       "字段映射",
@@ -537,10 +667,22 @@ class PdfImportPage {
       return states.map(() => "done");
     }
     const parsed = !this.state.manualMode && this.state.meta !== null;
+    if (this.state.pasteMode) {
+      // 粘贴通道同样跳过文件相关的三步；来源不是 PDF，就不该显示"校验完成"。
+      states[0] = "skipped";
+      states[1] = "skipped";
+      states[2] = "skipped";
+      states[3] = this.state.draft.entries.length > 0 ? "done" : "active";
+      states[4] = this.state.quality.blockers.length > 0 ? "blocked" : "done";
+      states[5] = "active";
+      return states;
+    }
     states[0] = parsed ? "done" : "skipped";
     states[1] = parsed ? "done" : "skipped";
     states[2] = parsed ? "done" : "skipped";
-    states[3] = "done";
+    // A-5：手工录入模式没有解析行，「字段映射」不是"完成"而是"跳过"——
+    // 步骤条说"完成"会让用户以为系统识别过课表，进而在草稿为空时怀疑数据被吞。
+    states[3] = parsed ? "done" : "skipped";
     states[4] = this.state.quality.blockers.length > 0 ? "blocked" : "done";
     states[5] = "active";
     return states;
@@ -562,7 +704,8 @@ class PdfImportPage {
 
   private renderSelect(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 1 步 · 校验并选择 PDF");
+    const h2 = el("h2", "", "第 1 步 · 选择课表来源");
+    h2.appendChild(el("span", "pi-step-tag", "教务系统导入 / 上传 PDF / 手工录入，三条路同权"));
     section.appendChild(h2);
 
     if (this.state.fileError) {
@@ -571,11 +714,21 @@ class PdfImportPage {
       this.ctx.states.renderError(status, this.state.fileError);
     }
 
+    // ---- 来源 A：教务系统（AI 代为操作 / 本人手动复制）----
+    section.appendChild(this.renderEduSource());
+
+    // ---- 来源 B：上传 PDF ----
+    const pdfBox = el("div", "pi-source-card");
+    const pdfHead = el("div", "pi-source-head");
+    pdfHead.appendChild(el("h3", "", "上传课表文件"));
+    pdfHead.appendChild(el("span", "pi-step-tag", "PDF / Excel / CSV / HTML，本机解析，原文件不出本机"));
+    pdfBox.appendChild(pdfHead);
+
     const drop = el("div", "pi-drop");
     const input = el("input");
     input.type = "file";
-    input.accept = ".pdf,application/pdf";
-    input.setAttribute("aria-label", "选择 PDF 文件");
+    input.accept = ".pdf,.xlsx,.csv,.tsv,.txt,.html,.htm";
+    input.setAttribute("aria-label", "选择课表文件");
     input.addEventListener("change", () => {
       const file = input.files && input.files[0];
       input.value = "";
@@ -586,24 +739,193 @@ class PdfImportPage {
       el(
         "p",
         "pi-muted",
-        "接受 .pdf，≤20MB、≤50 页、未加密；文件头必须是 %PDF。扫描件没有文本层时会明确提示转手工录入。",
+        "支持 .pdf（≤20MB、≤50 页、未加密）・.xlsx（教务导出的 Excel）・.csv / .tsv / .txt ・.html。PDF 走文本层解析；表格类文件直接读单元格。",
       ),
     );
-    section.appendChild(drop);
+    pdfBox.appendChild(drop);
 
     const privacy = el("ul", "pi-muted");
     privacy.appendChild(el("li", "", "原文件只在本机内存中解析，不上传服务器、不写入日志、不落盘。"));
     privacy.appendChild(el("li", "", "解析失败不会生成空课表，也不会编造课程；未识别的行会原样列出。"));
     privacy.appendChild(el("li", "", "可跳过文件，直接手工录入课程。"));
-    section.appendChild(privacy);
+    pdfBox.appendChild(privacy);
+    section.appendChild(pdfBox);
 
     const actions = el("div", "pi-actions");
     actions.appendChild(button("直接手工录入", () => this.startManual(), "secondary"));
+    // D-3：解析不了也要有路走——粘贴通道与选文件同权，放在第一步而不是藏起来。
+    actions.appendChild(button("粘贴课表文本", () => this.startPaste(), "secondary"));
     section.appendChild(actions);
     return section;
   }
 
+  /**
+   * 来源 A：教务系统。
+   *
+   * 两条设计红线：
+   * 1. **不内建代登录**——一旦代持第三方账密并发起登录，就把凭据与反爬风险搬进本程序
+   *    （ADR-10 的诚实威胁模型），而且各校教务（正方/强智/URP）登录方式各不相同，
+   *    写死一套必然很快失效。取数交给用户自己的 Agent 或本人，程序只消费结果。
+   * 2. **不预置任何学校的地址**——学校和入口由用户填写，存在插件私有命名空间（§8.5）。
+   */
+  private renderEduSource(): HTMLElement {
+    const box = el("div", "pi-source-card");
+    const head = el("div", "pi-source-head");
+    head.appendChild(el("h3", "", "从教务系统导入"));
+    head.appendChild(el("span", "pi-step-tag", "不代持账号密码，不联网取数"));
+    box.appendChild(head);
+
+    box.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        "两种操作方式：① 让本机 Agent 代你操作——把下面生成的说明交给它，它登录你学校的教务系统取课表并整理成结构化文本；② 你自己在教务网页里打开课表，整表复制后粘到「粘贴课表文本」。两种方式都只在本机产生文本，原网页与账号密码都不进本程序。",
+      ),
+    );
+
+    // 教务入口：只有「登录地址」会影响说明文本；填了才会写入具体地址。
+    const profile = this.state.eduProfile;
+    const fields = el("div", "pi-edu-fields");
+    const input = (
+      label: string,
+      value: string,
+      placeholder: string,
+      onSave: (next: string) => void,
+    ): HTMLElement => {
+      const wrap = el("label", "pi-field");
+      wrap.appendChild(el("span", "pi-field-label", label));
+      const box = el("input", "pi-input");
+      box.type = "text";
+      box.value = value;
+      box.placeholder = placeholder;
+      box.addEventListener("change", () => onSave(box.value));
+      wrap.appendChild(box);
+      return wrap;
+    };
+
+    fields.appendChild(
+      input("学校（可选）", profile.school, "例：某某大学", (v) => {
+        void this.saveEduProfile({ school: v });
+      }),
+    );
+    fields.appendChild(
+      input("教务登录地址", profile.loginUrl, "https://教务地址/jwglxt/…", (v) => {
+        void this.saveEduProfile({ loginUrl: v });
+      }),
+    );
+    fields.appendChild(
+      input("课表菜单路径", profile.menuPath, DEFAULT_MENU_PATH, (v) => {
+        void this.saveEduProfile({ menuPath: v });
+      }),
+    );
+    box.appendChild(fields);
+
+    box.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        profile.loginUrl.trim() === ""
+          ? "没填教务入口也能用：说明文本会退化成通用步骤（自己找到学校教务系统即可）。填上地址后，说明里会带上具体入口。"
+          : "教务入口只保存在本机（插件私有存储），不同步到服务器，也不会写进任何日志。",
+      ),
+    );
+
+    const briefArea = el("textarea", "pi-paste");
+    briefArea.rows = 8;
+    briefArea.value = buildEduAgentBrief({
+      profile,
+      termName: this.state.binding.termName,
+      totalWeeks: this.state.binding.totalWeeks,
+    });
+    briefArea.setAttribute("aria-label", "教务取数说明（可复制给 Agent）");
+    briefArea.readOnly = true;
+    box.appendChild(briefArea);
+
+    const actions = el("div", "pi-actions");
+    actions.appendChild(button("复制说明（交给 Agent）", () => {
+      void this.copyText(briefArea.value, "教务取数说明已复制；交给本机 Agent 或自己照着做。");
+    }));
+    // 打开/抓取都是一次点击 = 一次对教务的实际访问：在飞时置灰并改文案，
+    // 冷却期内的点击由 runAction 直接挡掉，避免连点重复访问。
+    const busyOpen = this.inFlight.has("edu-open");
+    const busyCapture = this.inFlight.has("edu-capture");
+    const openButton = button(
+      busyOpen ? "正在启动浏览器…" : "用内置浏览器打开教务",
+      () => void this.openEduInAppBrowser(),
+    );
+    openButton.disabled = busyOpen;
+    actions.appendChild(openButton);
+    const captureButton = button(
+      busyCapture ? "正在读取页面…" : "抓取当前页面",
+      () => void this.captureFromBrowser(),
+      "secondary",
+    );
+    captureButton.disabled = busyCapture;
+    actions.appendChild(captureButton);
+    actions.appendChild(button("用系统浏览器打开", () => void this.openEduPortal(), "secondary"));
+    actions.appendChild(button("从下载目录找课表", () => void this.scanDownloads(), "secondary"));
+    actions.appendChild(button("我已拿到课表文本，去粘贴", () => this.startPaste(), "secondary"));
+    box.appendChild(actions);
+
+    // 候选文件列表：导出完直接点，不用再去文件管理器里翻。
+    if (this.state.recentFiles.length > 0) {
+      const list = el("ul", "pi-issue-list");
+      for (const file of this.state.recentFiles) {
+        const item = el("li", "pi-issue");
+        const head = el("div", "pi-issue-head");
+        head.appendChild(el("span", "", file.name));
+        head.appendChild(
+          el("span", "pi-issue-ref tnum", `${Math.max(1, Math.round(file.size / 1024))} KB`),
+        );
+        item.appendChild(head);
+        const op = el("div", "pi-actions");
+        op.appendChild(
+          button("用这个文件", () => void this.importRecentFile(file), "secondary"),
+        );
+        item.appendChild(op);
+        list.appendChild(item);
+      }
+      box.appendChild(el("p", "pi-muted", "下载目录里最近的课表文件（按修改时间倒序）："));
+      box.appendChild(list);
+    }
+
+    box.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        "安全边界：本程序不接收、不保存、不转发你的教务账号与密码；也不会代你发起任何教务登录请求。",
+      ),
+    );
+    return box;
+  }
+
+  /** 复制到剪贴板；webview 里 clipboard 可能被拒，降级为"选中文本，请按 Ctrl+C"。 */
+  private async copyText(text: string, okMessage: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.addNotice(okMessage);
+    } catch {
+      this.addNotice("无法直接写入剪贴板：文本已选中，请按 Ctrl+C 复制。");
+      const selection = window.getSelection();
+      if (selection) {
+        const range = document.createRange();
+        const active = document.activeElement;
+        if (active instanceof HTMLTextAreaElement) active.select();
+        else selection.removeAllRanges();
+        void range;
+      }
+    }
+    this.render();
+  }
+
   private async onFile(file: File): Promise<void> {
+    // 非 PDF：表格类文件（xlsx / csv / html）走另一条解析链，产物同样是 FieldRow[]。
+    const kind = kindOf(file.name);
+    if (kind !== null) {
+      await this.onTableFile(file);
+      return;
+    }
+
     this.state.stage = "parsing";
     this.state.fileError = null;
     this.state.publishError = null;
@@ -673,9 +995,37 @@ class PdfImportPage {
 
       this.state.manualMode = false;
       this.state.normalized = normalizeText(output.text);
-      this.state.map = mapFields(this.state.normalized, {
+      const gridMap = mapFromLayouts(output.layouts, {
         totalWeeks: this.state.binding.totalWeeks,
       });
+      // B-0：两条路径都跑一遍，才有"网格 vs 线性 vs 未映射"的对比数字；
+      // 线性映射本身很便宜，但对诊断价值极高（它说明降级会错成什么样）。
+      const linearMap = mapFields(this.state.normalized, {
+        totalWeeks: this.state.binding.totalWeeks,
+      });
+      const diagnostics = buildDiagnostics({
+        pageCount: output.layouts.length,
+        gridPages: gridMap.grids.length,
+        gridRows: gridMap.rows.length,
+        linearRows: linearMap.rows.length,
+        unmappedCount: gridMap.rows.length > 0 ? gridMap.unmapped.length : linearMap.unmapped.length,
+        pages: gridMap.diagnostics,
+      });
+      this.state.diagnostics = diagnostics;
+
+      if (gridMap.rows.length > 0) {
+        // 表格式版面：星期与节次直接来自坐标结构，比线性文本映射可靠得多。
+        this.state.map = { rows: gridMap.rows, unmapped: gridMap.unmapped };
+        this.state.gridMarkdown = gridsToMarkdown(gridMap.grids);
+        this.state.gridPages = gridMap.grids.length;
+      } else {
+        // B-6：版面不受支持时不硬产出——宁可 0 行，也不给出会污染发布的错数据。
+        this.state.map = diagnostics.unsupported
+          ? { rows: [], unmapped: linearMap.unmapped }
+          : linearMap;
+        this.state.gridMarkdown = "";
+        this.state.gridPages = 0;
+      }
       this.state.draft = createDraft(this.state.map.rows);
       this.state.reviewedAck = false;
       this.state.overlapAck = false;
@@ -703,6 +1053,227 @@ class PdfImportPage {
     }
   }
 
+  /**
+   * 表格类来源（xlsx / csv / tsv / txt / html）。
+   *
+   * 与 PDF 通道的唯一差别是"怎么拿到网格"：拿到之后同样进
+   * createDraft → 质量检测 → 影响分析 → 发布，不另开一套流程。
+   */
+  private async onTableFile(file: File): Promise<void> {
+    this.state.stage = "parsing";
+    this.state.fileError = null;
+    this.state.publishError = null;
+    this.render();
+
+    let grid: string[][];
+    try {
+      grid = await readTableFile(file);
+    } catch (error) {
+      const why = error instanceof TableFileError ? error.message : String(error);
+      this.failFile("无法读取该文件", why, "换一个文件或改用粘贴", () => this.clearFileError());
+      return;
+    }
+
+    this.applyTableGrid(file.name, grid);
+  }
+
+  /**
+   * 用系统浏览器打开教务入口。
+   *
+   * 为什么是系统浏览器而不是内嵌窗口：登录态、扫码、短信验证都由浏览器自己处理，
+   * 账密不经过本程序的任何代码路径（ADR-10）。配合下面的「下载目录回收」，
+   * 链路对用户是闭合的：点打开 → 登录 → 导出 → 点回收。
+   */
+  private async openEduPortal(): Promise<void> {
+    const url = this.state.eduProfile.loginUrl.trim();
+    if (url === "") {
+      this.addNotice("先在「教务登录地址」里填上你学校的入口，再点打开。");
+      this.render();
+      return;
+    }
+    try {
+      await this.ctx.host.openExternal(url);
+      this.addNotice("已在系统浏览器打开教务系统。登录后导出课表（Excel/CSV），再点「从下载目录找课表」。");
+    } catch (error) {
+      this.addNotice(`打开浏览器失败：${String(error)}`);
+    }
+    this.render();
+  }
+
+  /**
+   * 用「内置浏览器」打开教务：独立 profile + 本地调试端口。
+   *
+   * 与系统浏览器的差别只有一个——这个实例带调试端口，程序能只读它当前页面的表格，
+   * 于是"点一下就把课表拿回来"才成立。账号密码仍然只由用户在这个窗口里输入。
+   */
+  /**
+   * 单次点击的有效执行：在飞时忽略后续点击，冷却期内也忽略。
+   *
+   * 内置浏览器的「打开 / 抓取」都是**一次点击 = 一次对教务的实际访问**，
+   * 连点没有意义，只会让同一动作排队重复执行。返回 false 表示这次点击被挡掉了。
+   */
+  private async runAction(key: string, work: () => Promise<void>): Promise<boolean> {
+    if (this.inFlight.has(key)) return false;
+    const now = Date.now();
+    if (now - (this.lastFiredAt.get(key) ?? 0) < PdfImportPage.COOLDOWN_MS) return false;
+    this.inFlight.add(key);
+    this.lastFiredAt.set(key, now);
+    this.render(); // 立刻把按钮切成"进行中"，用户知道点到了
+    try {
+      await work();
+    } finally {
+      this.inFlight.delete(key);
+      this.render();
+    }
+    return true;
+  }
+
+  private async openEduInAppBrowser(): Promise<void> {
+    const url = this.state.eduProfile.loginUrl.trim();
+    if (url === "") {
+      this.addNotice("先在「教务登录地址」里填上你学校的入口，再点内置浏览器打开。");
+      this.render();
+      return;
+    }
+    await this.runAction("edu-open", async () => {
+      this.addNotice("正在启动内置浏览器（首次启动约 1–3 秒）…");
+      this.render();
+      try {
+        const opened = await this.ctx.host.eduBrowserOpen(url);
+        const ms = opened.elapsedMs ?? 0;
+        // 慢的时候把耗时拆开写清楚（找端口 / 启动浏览器），下次定位不用再猜。
+        const split =
+          ms >= 1000 && (opened.probeMs ?? 0) + (opened.launchMs ?? 0) > 0
+            ? `，其中找端口 ${opened.probeMs ?? 0} ms、启动浏览器 ${opened.launchMs ?? 0} ms`
+            : "";
+        this.addNotice(
+          opened.reused === true
+            ? `内置浏览器已在运行，已把窗口提到前台（${ms} ms${split}，端口 ${opened.port}）：登录并进入课表页后点「抓取当前页面」。`
+            : `内置浏览器已打开（${ms} ms${split}，端口 ${opened.port}，独立配置目录）：登录并进入课表页，然后点「抓取当前页面」。`,
+        );
+      } catch (error) {
+        this.addNotice(`启动内置浏览器失败：${String(error)}`);
+      }
+    });
+  }
+
+  /** 抓取内置浏览器当前页面的课表并直接进草稿。 */
+  private async captureFromBrowser(): Promise<void> {
+    await this.runAction("edu-capture", async () => {
+      this.state.stage = "parsing";
+      this.addNotice("正在读取浏览器当前页面（等页面加载完再取，最多 12 秒）…");
+      this.render();
+      try {
+        const captured = await this.ctx.host.eduBrowserCapture();
+        const content = captured.content ?? "";
+        const where = captured.pageTitle?.trim() || captured.pageUrl || "";
+        const ms = captured.elapsedMs ?? 0;
+        if (content.trim() === "") {
+          this.addNotice(
+            where === ""
+              ? `抓到的页面是空的（用了 ${ms} ms）：确认浏览器里已经打开了课表页面。`
+              : `抓到的页面是空的（当前停在「${where}」，用了 ${ms} ms）：在这个窗口里进到课表页，再点一次「抓取当前页面」。`,
+          );
+          this.state.stage = "select";
+          return;
+        }
+        const grid =
+          captured.kind === "html"
+            ? gridFromHtml(content)
+            : gridFromDelimited(content);
+        if (grid.length === 0) {
+          this.addNotice(
+            where === ""
+              ? `抓到的页面里没有表格（用了 ${ms} ms）：请确认停在课表页，而不是登录页或首页。`
+              : `「${where}」里没有可识别的表格（用了 ${ms} ms）：请确认停在课表页，而不是登录页或首页。`,
+          );
+          this.state.stage = "select";
+          return;
+        }
+        this.addNotice(`已从「${where || "当前页面"}」抓取（${ms} ms）。`);
+        this.applyTableGrid(where === "" ? "内置浏览器抓取" : `内置浏览器抓取（${where}）`, grid);
+      } catch (error) {
+        this.addNotice(`抓取失败：${String(error)}`);
+        this.state.stage = "select";
+      }
+    });
+  }
+
+  /** 扫描下载目录，列出最近 24 小时内的课表候选文件。 */
+  private async scanDownloads(): Promise<void> {
+    try {
+      this.state.recentFiles = await this.ctx.host.recentImportFiles(10);
+      if (this.state.recentFiles.length === 0) {
+        this.addNotice(
+          "下载目录里最近 24 小时没有课表文件（.xlsx/.csv/.tsv/.txt/.html）。若刚导出，确认文件确实存到了「下载」目录。",
+        );
+      }
+    } catch (error) {
+      this.addNotice(`扫描下载目录失败：${String(error)}`);
+    }
+    this.render();
+  }
+
+  /** 读回选中的候选文件并直接进草稿（PDF 仍走上传通道，因为它要文本层解析）。 */
+  private async importRecentFile(file: RecentImportFile): Promise<void> {
+    if (file.name.toLowerCase().endsWith(".pdf")) {
+      this.addNotice("PDF 请用上面的「上传课表文件」入口，它需要走文本层解析。");
+      this.render();
+      return;
+    }
+    try {
+      const read = await this.ctx.host.readImportFile(file.path);
+      const grid = await gridFromBytes(read.name, new Uint8Array(read.bytes));
+      this.applyTableGrid(read.name, grid);
+    } catch (error) {
+      this.addNotice(`读取「${file.name}」失败：${String(error)}`);
+      this.render();
+    }
+  }
+
+  /** 网格 → 草稿（表格类来源共用；PDF 走自己的 mapFromLayouts 路径）。 */
+  private applyTableGrid(name: string, grid: string[][]): void {
+    const result = rowsFromGrid(grid, this.state.binding.totalWeeks);
+    if (result.rows.length === 0) {
+      this.failFile(
+        "没有从表格里读出课程",
+        result.issues[0]?.message ?? "表格里没有识别到「星期一…星期日」表头。",
+        "改用粘贴课表文本",
+        () => this.startPaste(),
+      );
+      return;
+    }
+    this.state.fileName = name;
+    this.state.meta = null;
+    this.state.validation = null;
+    this.state.textLayer = null;
+    this.state.normalized = null;
+    this.state.diagnostics = null;
+    this.state.gridMarkdown = "";
+    this.state.gridPages = 0;
+    this.state.manualMode = false;
+    this.state.map = {
+      rows: result.rows,
+      unmapped: result.issues.map((issue) => ({
+        lineNo: issue.lineNo,
+        rawText: issue.snippet,
+        reason: issue.message,
+      })),
+    };
+    this.state.draft = createDraft(this.state.map.rows);
+    this.state.reviewedAck = false;
+    this.state.overlapAck = false;
+    this.state.impact = null;
+    this.state.stage = "review";
+    this.rebuildAnalysis();
+    this.addNotice(
+      `已从「${name}」读出 ${result.rows.length} 门课${
+        result.issues.length > 0 ? `；${result.issues.length} 处需人工确认` : ""
+      }。`,
+    );
+    this.render();
+  }
+
   private failFile(what: string, why: string, action: string, onAction: () => void): void {
     this.state.fileError = { what, why, action, onAction };
     this.state.stage = "select";
@@ -717,12 +1288,18 @@ class PdfImportPage {
 
   private startManual(): void {
     this.state.manualMode = true;
+    this.state.pasteMode = false;
+    this.state.pasteText = "";
+    this.state.pasteResult = null;
     this.state.fileName = "";
     this.state.meta = null;
     this.state.validation = null;
     this.state.textLayer = null;
     this.state.normalized = null;
     this.state.map = emptyMap();
+    this.state.gridMarkdown = "";
+    this.state.gridPages = 0;
+    this.state.diagnostics = null;
     this.state.draft = createDraft([]);
     this.state.fileError = null;
     this.state.impact = null;
@@ -763,6 +1340,10 @@ class PdfImportPage {
     addStat("移除空行", String(this.state.normalized?.removedEmptyLines ?? 0));
     section.appendChild(stats);
 
+    // B-0：解析走向与未映射占比必须在本步就可见，不能等到第 5 步才让用户发现不对。
+    const diagnostics = this.renderDiagnostics();
+    if (diagnostics) section.appendChild(diagnostics);
+
     if (this.state.validation && this.state.validation.issues.length > 0) {
       for (const issue of this.state.validation.issues) {
         section.appendChild(el("div", "pi-notice", issue.message));
@@ -786,6 +1367,170 @@ class PdfImportPage {
     );
     section.appendChild(actions);
     return section;
+  }
+
+  // -----------------------------------------------------------------------
+  // D-3 / D-5：粘贴通道
+  // -----------------------------------------------------------------------
+
+  /** 进入粘贴模式：清掉 PDF 解析状态，改由用户粘贴的文本产生草稿。 */
+  private startPaste(): void {
+    this.state.pasteMode = true;
+    this.state.manualMode = false;
+    this.state.pasteText = "";
+    this.state.pasteResult = null;
+    this.state.map = emptyMap();
+    this.state.gridMarkdown = "";
+    this.state.gridPages = 0;
+    this.state.diagnostics = null;
+    this.state.draft = createDraft([]);
+    this.state.fileError = null;
+    this.state.reviewedAck = false;
+    this.state.overlapAck = false;
+    this.state.stage = "review";
+    this.rebuildAnalysis();
+    this.render();
+  }
+
+  /**
+   * 粘贴通道统一入口：先试「教务课表网格」（行=节次、列=星期，教务网页/Excel 复制出来的形态），
+   * 识别不到课程再退回原有三条文法（JSON / Markdown 表 / 一行一门课）。
+   * 判定在纯函数里做，这里只负责选路，不猜内容。
+   */
+  private parseAnyPaste(text: string): PasteResult {
+    const totalWeeks = this.state.binding.totalWeeks;
+    const grid = parseEduGridText(text, totalWeeks);
+    if (grid.rows.length > 0) {
+      return { format: "edu-grid", rows: grid.rows, issues: grid.issues };
+    }
+    return parsePaste(text, totalWeeks);
+  }
+
+  private renderPaste(): HTMLElement | null {
+    if (!this.state.pasteMode) return null;
+    const section = el("section", "pi-section");
+    const h2 = el("h2", "", "粘贴校对结果");
+    h2.appendChild(el("span", "pi-step-tag", "原 PDF 不离开本机；只处理你主动粘贴的文本"));
+    section.appendChild(h2);
+    section.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        "支持四种输入，自动识别：教务课表整表复制（行=节次、列=星期）・JSON 数组（agent 输出契约）・Markdown 表格（含「课程/节次/星期」表头）・一行一门课（`周一 第1-2节 高数 6B-302 邓镇国 1-16周`）。",
+      ),
+    );
+
+    const textarea = el("textarea", "pi-paste");
+    textarea.rows = 8;
+    textarea.value = this.state.pasteText;
+    textarea.placeholder = `[{"weekday":1,"start_slot":1,"end_slot":2,"course_name":"高等数学A(上)","teacher":"邓镇国","location":"6B-302","weeks":[3,4,6,7,8]}]`;
+    textarea.setAttribute("aria-label", "粘贴校对结果");
+    textarea.addEventListener("input", () => {
+      this.state.pasteText = textarea.value;
+      this.state.pasteResult = this.parseAnyPaste(textarea.value);
+      drawPreview();
+    });
+    section.appendChild(textarea);
+
+    const preview = el("div", "pi-paste-preview");
+    section.appendChild(preview);
+
+    const drawPreview = (): void => {
+      preview.replaceChildren();
+      const result = this.state.pasteResult;
+      if (!result) return;
+      const summary = el("div", "pi-notice", pasteSummary(result));
+      summary.dataset.kind = result.issues.length > 0 ? "warn" : result.rows.length > 0 ? "success" : "info";
+      preview.appendChild(summary);
+
+      if (result.issues.length > 0) {
+        preview.appendChild(el("h3", "", `问题（${result.issues.length}）`));
+        const list = el("ul", "pi-issue-list");
+        for (const issue of result.issues) {
+          const item = el("li", "pi-issue");
+          const head = el("div", "pi-issue-head");
+          head.appendChild(badge(`第 ${issue.lineNo} 行`, "error"));
+          head.appendChild(el("span", "", issue.message));
+          item.appendChild(head);
+          if (issue.snippet) item.appendChild(el("div", "pi-raw", issue.snippet));
+          list.appendChild(item);
+        }
+        preview.appendChild(list);
+      }
+
+      if (result.rows.length > 0) {
+        const head = el("h3", "", `预览（${result.rows.length} 门课）`);
+        preview.appendChild(head);
+        const scroll = el("div", "pi-scroll");
+        const table = el("table", "pi-table");
+        const headRow = el("tr");
+        for (const label of ["星期", "节次", "课程", "教师", "地点", "周次"]) {
+          headRow.appendChild(el("th", "", label));
+        }
+        table.appendChild(headRow);
+        for (const row of result.rows) {
+          const tr = el("tr");
+          tr.appendChild(el("td", "", weekdayLabel(row.weekday)));
+          tr.appendChild(
+            el("td", "", row.startSlotNo === null ? "—" : `第 ${row.startSlotNo}–${row.endSlotNo} 节`),
+          );
+          tr.appendChild(el("td", "", row.courseName || "—"));
+          tr.appendChild(el("td", "", row.teacher ?? "—"));
+          tr.appendChild(el("td", "", row.location ?? "—"));
+          tr.appendChild(el("td", "tnum", formatWeeks(row.weeks) || "缺失"));
+          table.appendChild(tr);
+        }
+        scroll.appendChild(table);
+        preview.appendChild(scroll);
+      }
+    };
+    drawPreview();
+
+    const actions = el("div", "pi-actions");
+    actions.appendChild(
+      button(
+        "应用到草稿",
+        () => this.applyPaste(),
+        "primary",
+      ),
+    );
+    actions.appendChild(
+      button(
+        "重新选择文件",
+        () => {
+          this.state.pasteMode = false;
+          this.state.stage = "select";
+          this.render();
+        },
+        "secondary",
+      ),
+    );
+    section.appendChild(actions);
+    return section;
+  }
+
+  /** 一次点击把所有解析行装进草稿；有问题就不许应用，避免脏数据混进发布。 */
+  private applyPaste(): void {
+    const result = this.state.pasteResult;
+    if (!result || result.rows.length === 0) {
+      this.addNotice("粘贴内容里没有可应用的课程：请先修正下方问题。");
+      this.render();
+      return;
+    }
+    this.state.map = { rows: result.rows, unmapped: [] };
+    this.state.draft = createDraft(result.rows);
+    this.state.quality = qualityChecks(this.state.draft.entries, {
+      unmapped: [],
+      knownSlots: this.state.slots,
+      totalWeeks: this.state.binding.totalWeeks,
+    });
+    this.state.reviewedAck = false;
+    this.state.overlapAck = false;
+    this.rebuildAnalysis();
+    this.addNotice(
+      `已应用 ${result.rows.length} 门课${result.issues.length > 0 ? `；仍有 ${result.issues.length} 处问题未修正` : ""}。`,
+    );
+    this.render();
   }
 
   // -----------------------------------------------------------------------
@@ -836,9 +1581,38 @@ class PdfImportPage {
       );
     }
 
+    if (this.state.gridMarkdown) {
+      section.appendChild(this.renderGridPreview());
+    }
+
+    // B-0/B-6：降级路径必须当面说清；版面不受支持时直接改为"不产出 + 给出路"。
+    const diagnostics = this.state.diagnostics;
+    if (diagnostics && diagnostics.unsupported) {
+      const blocked = el("div");
+      section.appendChild(blocked);
+      this.ctx.states.renderEmpty(
+        blocked,
+        "版面不受支持，已停止生成草稿",
+        `${diagnostics.headline} 硬解析出的课程会污染发布数据，所以这里不产出任何条目。可改用「手工录入」或「粘贴校对结果」。`,
+        "转手工录入",
+        () => this.startManual(),
+      );
+      const alt = el("div", "pi-actions");
+      alt.appendChild(button("粘贴校对结果（JSON / Markdown 表格）", () => this.startPaste(), "secondary"));
+      section.appendChild(alt);
+      return section;
+    }
+    if (diagnostics && diagnostics.path !== "grid") {
+      const warn = el("div", "pi-notice", `注意：${diagnostics.headline} 请逐行核对下方映射表。`);
+      warn.dataset.kind = "warn";
+      section.appendChild(warn);
+    }
+
     const rows = this.state.map.rows;
     if (this.state.manualMode) {
       section.appendChild(el("p", "pi-muted", "手工录入模式：没有解析行，请到第 6 步新增条目。"));
+    } else if (this.state.pasteMode) {
+      section.appendChild(el("p", "pi-muted", "粘贴模式：条目来自你粘贴的文本，请逐条核对。"));
     } else if (rows.length === 0) {
       const empty = el("div");
       section.appendChild(empty);
@@ -850,6 +1624,7 @@ class PdfImportPage {
         () => this.onAddEntry(),
       );
     } else {
+      section.appendChild(el("p", "pi-muted", tierCriterionText()));
       const scroll = el("div", "pi-scroll");
       const table = el("table", "pi-table");
       const head = el("tr");
@@ -884,11 +1659,13 @@ class PdfImportPage {
         tr.appendChild(el("td", "", row.location ?? "—"));
         tr.appendChild(el("td", "tnum", formatWeeks(row.weeks) || "缺失"));
         const confidenceCell = el("td");
-        confidenceCell.appendChild(document.createTextNode(`${Math.round(row.confidence * 100)}%`));
+        // B-4：先给三档，再按字段标注该核对哪一列（"教师？"），不再整行一个"低置信度"。
+        const tier = confidenceTier(row.confidence);
+        confidenceCell.appendChild(document.createTextNode(`${tierLabel(tier)}（${Math.round(row.confidence * 100)}%）`));
         if (row.lowConfidenceFields.length > 0) {
+          const flag = badge(lowConfidenceFieldLabels(row.lowConfidenceFields).join(" "), tier === "low" ? "error" : "warn", "!");
+          flag.title = `需核对的字段：${lowConfidenceFieldLabels(row.lowConfidenceFields).join("、")}`;
           confidenceCell.appendChild(document.createTextNode(" "));
-          const flag = badge("低置信度", "warn", "!");
-          flag.title = `低置信度字段：${row.lowConfidenceFields.join("、")}`;
           confidenceCell.appendChild(flag);
         }
         tr.appendChild(confidenceCell);
@@ -905,6 +1682,84 @@ class PdfImportPage {
     }
 
     return section;
+  }
+
+  /**
+   * B-0/B-6：解析诊断面板。三件事必须说清：
+   * 1) 走的是坐标网格还是降级的线性映射；
+   * 2) 未映射占多少、每页差在哪个门槛；
+   * 3) 版面不受支持时明确"不产出"，并给手工录入/粘贴两条出路。
+   */
+  private renderDiagnostics(): HTMLElement | null {
+    const d = this.state.diagnostics;
+    if (!d || this.state.manualMode) return null;
+    const box = el("details", "pi-diagnostics");
+    box.open = true;
+    box.appendChild(el("summary", "", "解析诊断 · 走哪条路径 / 未映射占比 / 逐页门槛"));
+
+    const head = el("div", "pi-notice", d.headline);
+    head.dataset.kind = d.unsupported ? "danger" : d.path === "grid" ? "success" : "warn";
+    box.appendChild(head);
+
+    const stats = el("div", "pi-stats");
+    const addStat = (label: string, value: string): void => {
+      const stat = el("div", "pi-stat");
+      stat.appendChild(el("div", "pi-stat-label", label));
+      stat.appendChild(el("div", "pi-stat-value", value));
+      stats.appendChild(stat);
+    };
+    addStat("解析路径", d.path === "grid" ? "坐标网格" : d.path === "linear" ? "线性（降级）" : "未产出");
+    addStat("网格页数", `${d.gridPages}/${d.pageCount}`);
+    addStat("课程行", `${d.rows} 行`);
+    addStat("未映射", `${d.unmappedCount} 行（${Math.round(d.unmappedRatio * 100)}%）`);
+    box.appendChild(stats);
+
+    const reasons = failureReasons(d);
+    if (reasons.length > 0) {
+      box.appendChild(el("h3", "", `未识别为网格的页（${reasons.length}）`));
+      const ul = el("ul", "pi-issue-list");
+      for (const reason of reasons) ul.appendChild(el("li", "pi-issue", reason));
+      box.appendChild(ul);
+    }
+
+    const bar = el("div", "pi-actions");
+    bar.appendChild(button("复制诊断信息", () => void copyDiagnostics(this.state, bar), "secondary"));
+    if (d.unsupported) {
+      bar.appendChild(button("转手工录入", () => this.startManual(), "secondary"));
+      bar.appendChild(button("粘贴校对结果", () => this.startPaste(), "secondary"));
+    }
+    box.appendChild(bar);
+    box.appendChild(el("pre", "pi-pre", diagnosticsText(d)));
+    return box;
+  }
+
+  /**
+   * 第四步的结构预览：坐标网格 → Markdown → HTML。
+   * 这是给人核对的中间产物；可发布数据来自下方映射表与草稿，不从 Markdown 反解。
+   */
+  private renderGridPreview(): HTMLElement {
+    const box = el("details", "pi-grid-preview");
+    box.open = true;
+    box.appendChild(
+      el("summary", "", `表格结构识别成功（${this.state.gridPages} 页）· 按坐标重建`),
+    );
+    box.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        "下表由文本项坐标还原为「星期 × 节次」网格，并以 Markdown 渲染；可发布数据仍取自下方映射表。",
+      ),
+    );
+    const body = el("div", "pi-md");
+    body.innerHTML = markdownToHtml(this.state.gridMarkdown);
+    box.appendChild(body);
+    const source = el("details", "pi-raw");
+    source.appendChild(el("summary", "", "查看 Markdown 源码"));
+    const pre = el("pre", "pi-pre");
+    pre.textContent = this.state.gridMarkdown;
+    source.appendChild(pre);
+    box.appendChild(source);
+    return box;
   }
 
   private async onConfigChange(value: string): Promise<void> {
@@ -1036,7 +1891,7 @@ class PdfImportPage {
       el(
         "p",
         "pi-muted",
-        "低置信度条目带「!」图标与文字标识；精确重复会阻止发布；个人课程重叠需在第 5 步确认保留。",
+        "低置信度条目带「!」图标与文字标识；精确重复会阻止发布；个人课程重叠需在第 5 步确认保留。同一格有多节课时，格子右上角的 1/2 按钮可逐层切换，删除只删当前层。",
       ),
     );
 
@@ -1059,8 +1914,24 @@ class PdfImportPage {
       }
       table.appendChild(head);
 
-      for (const entry of this.state.draft.entries) {
-        table.appendChild(this.renderDraftRow(entry));
+      // 同一格（星期 + 起止节次相同）的多节课折叠成一行，角落按钮逐层切换；
+      // 其他格子各自独立，不受影响。
+      for (const group of this.groupedDraftEntries()) {
+        const index = Math.min(
+          this.state.layerIndex[group.key] ?? 0,
+          group.entries.length - 1,
+        );
+        const entry = group.entries[index]!;
+        table.appendChild(
+          this.renderDraftRow(entry, {
+            index,
+            total: group.entries.length,
+            onCycle: () => {
+              this.state.layerIndex[group.key] = (index + 1) % group.entries.length;
+              this.render();
+            },
+          }),
+        );
       }
       scroll.appendChild(table);
       section.appendChild(scroll);
@@ -1077,7 +1948,22 @@ class PdfImportPage {
     return section;
   }
 
-  private renderDraftRow(entry: DraftEntry): HTMLElement {
+  /** 按「星期 + 起止节次」把草稿条目分组；顺序沿用首次出现的位置。 */
+  private groupedDraftEntries(): Array<{ key: string; entries: DraftEntry[] }> {
+    const groups = new Map<string, DraftEntry[]>();
+    for (const entry of this.state.draft.entries) {
+      const key = `${entry.weekday ?? "-"}|${entry.startSlotNo ?? "-"}|${entry.endSlotNo ?? "-"}`;
+      const list = groups.get(key);
+      if (list) list.push(entry);
+      else groups.set(key, [entry]);
+    }
+    return [...groups.entries()].map(([key, entries]) => ({ key, entries }));
+  }
+
+  private renderDraftRow(
+    entry: DraftEntry,
+    layer?: { index: number; total: number; onCycle: () => void },
+  ): HTMLElement {
     const low = entry.lowConfidenceFields.length > 0 || entry.confidence < 0.8;
     const tr = el("tr", "pi-draft-row");
     tr.dataset.low = String(low);
@@ -1095,6 +1981,15 @@ class PdfImportPage {
       this.applyEntry(entry.id, { weekday: weekday.value ? Number(weekday.value) : null }),
     );
     weekdayCell.appendChild(weekday);
+    if (layer && layer.total > 1) {
+      weekdayCell.classList.add("pi-layer-cell");
+      const toggle = el("button", "pi-layer-toggle", `${layer.index + 1}/${layer.total}`);
+      toggle.type = "button";
+      toggle.title = "这一格有多节课：点一下切到下一层（只影响这一格）";
+      toggle.setAttribute("aria-label", `第 ${layer.index + 1} 层，共 ${layer.total} 层，点击切换`);
+      toggle.addEventListener("click", layer.onCycle);
+      weekdayCell.appendChild(toggle);
+    }
     tr.appendChild(weekdayCell);
 
     const startCell = el("td");
@@ -1155,15 +2050,23 @@ class PdfImportPage {
     tr.appendChild(weeksCell);
 
     const confidenceCell = el("td");
+    // B-4：与映射表同一套三档口径，避免同一份数据在两处显示不同结论。
+    const tier = confidenceTier(entry.confidence);
     confidenceCell.appendChild(
-      el("span", "tnum", `${Math.round(entry.confidence * 100)}%`),
+      el("span", "tnum", `${tierLabel(tier)}（${Math.round(entry.confidence * 100)}%）`),
     );
     if (low) {
       confidenceCell.appendChild(document.createElement("br"));
-      const flag = badge("低置信度", "warn", "!");
+      const flag = badge(
+        entry.lowConfidenceFields.length > 0
+          ? lowConfidenceFieldLabels(entry.lowConfidenceFields).join(" ")
+          : "整行？",
+        tier === "low" ? "error" : "warn",
+        "!",
+      );
       flag.title = entry.lowConfidenceFields.length
         ? `低置信度字段：${entry.lowConfidenceFields.join("、")}`
-        : "整体置信度低于 80%";
+        : `整体置信度低于 ${Math.round(CONFIDENCE_THRESHOLDS.high * 100)}%`;
       confidenceCell.appendChild(flag);
     }
     if (entry.conflict) {
@@ -1377,11 +2280,12 @@ class PdfImportPage {
       add("总周数", String(this.state.binding.totalWeeks));
       add("时间配置", this.configLabel(this.state.binding.timeConfigId));
       box.appendChild(grid);
+      const base = this.state.baseVersion ?? 0;
       box.appendChild(
         el(
           "p",
           "pi-muted",
-          `使用既有草稿，基线版本 v${this.state.baseVersion ?? "?"}；修改学期信息请在课表视图中进行。`,
+          `使用既有草稿，${base > 0 ? `基线版本 v${base}` : "当前无已发布版本（首次发布，基线 0）"}；修改学期信息请在课表视图中进行。`,
         ),
       );
       return box;
@@ -1468,7 +2372,10 @@ class PdfImportPage {
         totalWeeks: schedule.total_weeks,
         timeConfigId: schedule.time_config_id || this.state.selectedConfigId,
       };
-      this.state.baseVersion = schedule.version;
+      this.state.baseVersion = publishedBaseVersion(this.state.publishedSchedules, {
+        ownerId: schedule.owner_id,
+        termName: schedule.term_name,
+      });
       this.state.selectedConfigId = schedule.time_config_id || this.state.selectedConfigId;
       await this.loadSlots();
     }
@@ -1691,6 +2598,9 @@ class PdfImportPage {
     this.state.textLayer = null;
     this.state.normalized = null;
     this.state.map = emptyMap();
+    this.state.gridMarkdown = "";
+    this.state.gridPages = 0;
+    this.state.diagnostics = null;
     this.state.draft = createDraft([]);
     this.state.quality = qualityChecks([]);
     this.state.reviewedAck = false;

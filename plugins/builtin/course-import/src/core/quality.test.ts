@@ -61,7 +61,7 @@ describe("qualityChecks", () => {
     expect(issue?.severity).toBe("error");
   });
 
-  it("绑定时间配置缺少节次时警告但不阻止", () => {
+  it("绑定时间配置缺少节次时阻止确认（服务器会以 400 拒绝）", () => {
     const report = qualityChecks([entry({ endSlotNo: 4 })], {
       knownSlots: [
         { weekday: 1, slot_no: 1, start_time: "08:00", end_time: "08:45" },
@@ -69,9 +69,9 @@ describe("qualityChecks", () => {
       ],
     });
     const issue = report.issues.find((i) => i.code === "UNKNOWN_SLOT");
-    expect(issue?.severity).toBe("warning");
+    expect(issue?.severity).toBe("error");
     expect(issue?.message).toContain("3, 4");
-    expect(report.canConfirm).toBe(true);
+    expect(report.canConfirm).toBe(false);
   });
 
   it("周次超出学期总周数警告", () => {

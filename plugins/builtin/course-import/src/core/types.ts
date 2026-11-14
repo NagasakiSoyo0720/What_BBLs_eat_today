@@ -171,7 +171,7 @@ export interface PublishEntry {
 
 /** 传给 `schedule-view:publish:v1` / `schedule-view:impact:v1` 的输入契约。 */
 export interface PublishInput {
-  source: "pdf-import";
+  source: "course-import";
   schedule_id: string | null;
   base_version: number | null;
   schedule: {

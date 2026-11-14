@@ -190,3 +190,52 @@ describe("resolveTimes", () => {
     expect(resolveTimes(slots, null, 1, 2).startTime).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// B-2 / B-3 / B-5：周次作用域、截断自曝、表头跳过
+// ---------------------------------------------------------------------------
+
+describe("parseWeeks 作用域（B-2）", () => {
+  it("奇偶只作用于紧邻区间段：3-4周,6-15周(单) 保留第 4 周", () => {
+    expect(parseWeeks("(3-4节)3-4周,6-15周(单)").weeks).toEqual([3, 4, 7, 9, 11, 13, 15]);
+  });
+
+  it("整段带奇偶时仍按整段过滤", () => {
+    expect(parseWeeks("1-8周(双)").weeks).toEqual([2, 4, 6, 8]);
+    expect(parseWeeks("3-4周,6-15周(双)").weeks).toEqual([3, 4, 6, 8, 10, 12, 14]);
+  });
+
+  it("逗号列表的多段并集", () => {
+    expect(parseWeeks("1-4周,9-10周").weeks).toEqual([1, 2, 3, 4, 9, 10]);
+  });
+
+  it("不从 HH:mm 时间戳里取周次（B-6）", () => {
+    expect(parseWeeks("08:00-09:40").weeks).toEqual([]);
+    expect(parseWeeks("09:40").hasSpec).toBe(false);
+  });
+
+  it("不从 (a-b节) 里取周次", () => {
+    expect(parseWeeks("(3-4节)").weeks).toEqual([]);
+  });
+});
+
+describe("表头与截断（B-5/B-3）", () => {
+  it("星期表头行不进入草稿", () => {
+    const result = map("星期一 星期二 星期三 星期四 星期五\n周一 第1-2节 高等数学 1-16周");
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].courseName).toContain("高等数学");
+    expect(result.unmapped).toHaveLength(0);
+  });
+
+  it("括号不配对时标截断并降档", () => {
+    const result = map("周一 第1-2节 大学计算机（程序设计 1-16周");
+    const row = result.rows[0];
+    expect(row.lowConfidenceFields).toContain("truncated");
+    expect(row.warnings.join("")).toContain("括号不配对");
+  });
+
+  it("正常完整行不标截断", () => {
+    const result = map("周一 第1-2节 高等数学A(上) 1-16周 6B-302 邓镇国");
+    expect(result.rows[0].lowConfidenceFields).not.toContain("truncated");
+  });
+});

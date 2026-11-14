@@ -5,8 +5,10 @@ import {
   impactSummary,
   interpretImpact,
   interpretPublish,
+  publishedBaseVersion,
   toPublishEntries,
   validateBinding,
+  type PublishedScheduleLike,
 } from "./publish";
 
 function binding(overrides: Partial<ScheduleBinding> = {}): ScheduleBinding {
@@ -79,7 +81,7 @@ describe("validateBinding", () => {
 describe("buildPublishInput", () => {
   it("输出 snake_case 契约、排序去重周次，不携带原文件", () => {
     const input = buildPublishInput(binding(), [entry()], 3);
-    expect(input.source).toBe("pdf-import");
+    expect(input.source).toBe("course-import");
     expect(input.schedule_id).toBe("sched-1");
     expect(input.base_version).toBe(3);
     expect(input.schedule.term_name).toBe("2026-2027 第一学期");
@@ -165,6 +167,29 @@ describe("interpretPublish", () => {
     expect(outcome.blockers[0]).toContain("409");
   });
 
+  it("HTTP 400 时把服务器逐字段明细带进 blocker", () => {
+    const outcome = interpretPublish({
+      ok: false,
+      status: 400,
+      body: {
+        code: "VALIDATION_ERROR",
+        message: "validation failed",
+        fields: [
+          {
+            field: "$record",
+            code: "CONSTRAINT_VIOLATION",
+            message: "entry 'C程序设计' references weekday 1 slots 9..11 not fully defined in the time config",
+          },
+          { field: "weeks", code: "OUT_OF_RANGE", message: "week_no 20 out of range 1..=18" },
+        ],
+      },
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.blockers[0]).toContain("HTTP 400");
+    expect(outcome.blockers[0]).toContain("C程序设计");
+    expect(outcome.blockers[0]).toContain("week_no 20");
+  });
+
   it("嵌套 body.status=published 成功", () => {
     const outcome = interpretPublish({ status: 200, body: { status: "published", version: 5 } });
     expect(outcome.ok).toBe(true);
@@ -187,5 +212,48 @@ describe("impactSummary", () => {
 
   it("无影响字段返回空", () => {
     expect(impactSummary(null)).toEqual([]);
+  });
+});
+
+describe("publishedBaseVersion", () => {
+  const scope = { ownerId: "u1", termName: "2026-2027 第1学期" };
+  const published = (version: number, extra: Partial<PublishedScheduleLike> = {}) => ({
+    owner_id: "u1",
+    term_name: scope.termName,
+    status: "published",
+    version,
+    is_current: false,
+    ...extra,
+  });
+
+  it("从未发布过（只有草稿）基线为 0，不能拿草稿版本当基线", () => {
+    expect(
+      publishedBaseVersion([published(1, { status: "draft", is_current: false })], scope),
+    ).toBe(0);
+  });
+
+  it("取当前已发布版本", () => {
+    expect(
+      publishedBaseVersion(
+        [published(1), published(2, { is_current: true })],
+        scope,
+      ),
+    ).toBe(2);
+  });
+
+  it("没有 is_current 标记时取同学期最大版本", () => {
+    expect(publishedBaseVersion([published(1), published(3)], scope)).toBe(3);
+  });
+
+  it("忽略其他人的课表与其他学期", () => {
+    expect(
+      publishedBaseVersion(
+        [
+          published(5, { owner_id: "u2", is_current: true }),
+          published(4, { term_name: "2025-2026 第2学期", is_current: true }),
+        ],
+        scope,
+      ),
+    ).toBe(0);
   });
 });
