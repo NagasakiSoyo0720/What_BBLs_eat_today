@@ -136,8 +136,16 @@ impl SyncEngine {
         }
     }
 
+    /// A-2：配置变更后运行时重绑（不重启即可用新地址握手/同步）。
+    /// 惰性客户端丢弃重建，连接状态回到 `Disconnected`，下一 tick 重新握手。
+    pub fn rebind(&mut self, base_url: &str, fingerprint: &str) {
+        self.base_url = base_url.trim_end_matches('/').to_string();
+        self.fingerprint = fingerprint.trim().to_string();
+        self.client = OnceLock::new();
+        self.status = ConnectionStatus::Disconnected;
+    }
+
     /// §5.2 握手：读服务器版本与 schema 区间，客户端强制校验兼容性。
-    ///
     /// 免认证；成功返回 `hello` 原文（`serverVersion` / `schemaMin` / `schemaMax` /
     /// `devGuideVersion` / `pluginGuideVersion` / `serverTime`）并置 `Connected`；
     /// 传输或状态码失败置 `Disconnected`；区间外置 `SchemaMismatch` 并 `Err`——

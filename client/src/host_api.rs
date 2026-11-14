@@ -31,32 +31,42 @@ impl HostApi {
 
     /// data.write(request)：在线直连服务器，自动幂等键（§5.4）。
     /// 返回 {status, body}；409 等以正常返回上抛，调用方重拉重放（§5.7）。
+    ///
+    /// A-4：2xx 成功后立即拉一轮增量并广播变更实体，界面 1 tick 内重渲染；
+    /// 传输失败原样 `Err`，由调用方按"未送达"提示（不能假装已保存）。
     pub fn data_write(&self, method: &str, path: &str, body: &Value) -> Result<Value, String> {
-        let session = self.state.session.lock().unwrap();
-        let resp = match method.to_uppercase().as_str() {
-            "POST" => session.write(path, body)?,
-            "PUT" => session.put(path, body)?,
-            "PATCH" => session.patch(path, body)?,
-            "DELETE" => session.delete(path)?,
-            _ => return Err(format!("unsupported write method: {method}")),
+        let resp = {
+            let session = self.state.session.lock().unwrap();
+            match method.to_uppercase().as_str() {
+                "POST" => session.write(path, body)?,
+                "PUT" => session.put(path, body)?,
+                "PATCH" => session.patch(path, body)?,
+                "DELETE" => session.delete(path)?,
+                _ => return Err(format!("unsupported write method: {method}")),
+            }
         };
+        if (200..300).contains(&resp.status) {
+            // 写成功 → 立刻把服务器结果拉进镜像（幂等，重复拉取无副作用）。
+            self.state.poll_now();
+        }
         Ok(json!({ "status": resp.status, "body": resp.body }))
     }
 
+
     /// data.store(namespace)：插件私有 KV；namespace 必须等于 pluginId（§8.2）。
-    /// 文件落在 {data_dir}/plugin-data/{pluginId}/store.json（§8.5）。
+    ///
+    /// C-2：按用户名分区 `{data_dir}/plugin-data/{pluginId}/users/{user}/store.json`。
+    /// 3.0.0 是一台电脑多人用（同学借用管理员电脑建号/查课表），共用一份 store.json
+    /// 会把上一个账号的向导进度、用户名、scheduleId 泄漏给下一个账号。
+    /// 未登录时落到 `users/_anonymous/`，不阻塞首启引导（此时还没有账号可归属）。
     /// CR-12：每插件互斥 + 临时文件原子 rename；损坏 JSON 先备份再报错，不静默当空。
     pub fn data_store_set(&self, plugin_id: &str, key: &str, value: &Value) -> Result<(), String> {
         validate_plugin_id(plugin_id)?;
         let lock = self.state.store_lock(plugin_id);
         let _guard = lock.lock().unwrap();
-        let dir = self
-            .state
-            .config
-            .resolve(&self.state.data_dir, "pluginData")?
-            .join(plugin_id);
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join("store.json");
+        let path = self.store_path(plugin_id)?;
+        let dir = path.parent().ok_or_else(|| "plugin store path has no parent".to_string())?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         let mut map = read_store(&path)?;
         map.insert(key.to_string(), value.clone());
         let tmp = dir.join(format!("store.json.tmp-{}", uuid::Uuid::new_v4()));
@@ -68,15 +78,36 @@ impl HostApi {
         validate_plugin_id(plugin_id)?;
         let lock = self.state.store_lock(plugin_id);
         let _guard = lock.lock().unwrap();
-        let path = self
-            .state
-            .config
-            .resolve(&self.state.data_dir, "pluginData")?
-            .join(plugin_id)
-            .join("store.json");
+        let path = self.store_path(plugin_id)?;
         let map = read_store(&path)?;
         Ok(map.get(key).cloned())
     }
+
+    /// C-2：当前账号在插件私有存储里的落点；首次访问时顺带迁移旧版共用文件。
+    fn store_path(&self, plugin_id: &str) -> Result<std::path::PathBuf, String> {
+        let root = self
+            .state
+            .config
+            .resolve(&self.state.data_dir, "pluginData")?
+            .join(plugin_id);
+        let username = self.current_username();
+        migrate_legacy_store(&root, &username)?;
+        Ok(root.join("users").join(partition_of(&username)).join("store.json"))
+    }
+
+    /// 当前登录用户名（未登录时为空串 → 落到 `_anonymous` 分区）。
+    fn current_username(&self) -> String {
+        self.state
+            .session
+            .lock()
+            .unwrap()
+            .current_user()
+            .and_then(|u| u.get("username"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    }
+
 
     /// sync.status()：连接状态与数据截止时间（§5.3 界面显示）。
     pub fn sync_status(&self) -> Value {
@@ -138,6 +169,88 @@ impl HostApi {
     pub fn ui_states(&self) -> Value {
         json!(["empty", "loading", "error", "forbidden"])
     }
+}
+
+/// C-2：用户名 → 目录名。保留安全字符，对其余字符做可逆的 hex 编码，
+/// 避免中文/空格/斜杠造成路径穿越或不同用户名落到同一目录。
+pub fn partition_of(username: &str) -> String {
+    let trimmed = username.trim();
+    if trimmed.is_empty() {
+        return "_anonymous".to_string();
+    }
+    let mut out = String::new();
+    for ch in trimmed.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' || ch == '-' {
+            out.push(ch);
+        } else {
+            let mut buf = [0u8; 4];
+            for byte in ch.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    // 防止 "." / ".." 之类的路径段。
+    if out == "." || out == ".." {
+        return format!("_legacy-{out}");
+    }
+    out
+}
+
+/// C-2：旧版共用 `store.json` 的归属判定。
+///
+/// 旧文件是 `{key: value}` 的 KV 表（如 `{"wizard":{"server":{"username":"alice"}}}`），
+/// 用户名不在顶层，因此这里递归找第一个非空 `username`；找不到才判为无法归属。
+pub fn legacy_owner(store: &Value) -> Option<String> {
+    fn find(value: &Value, depth: usize) -> Option<String> {
+        if depth > 5 {
+            return None;
+        }
+        match value {
+            Value::Object(map) => {
+                if let Some(name) = map.get("username").and_then(Value::as_str) {
+                    if !name.trim().is_empty() {
+                        return Some(name.trim().to_string());
+                    }
+                }
+                for (_, child) in map {
+                    if let Some(found) = find(child, depth + 1) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            Value::Array(items) => items.iter().find_map(|item| find(item, depth + 1)),
+            _ => None,
+        }
+    }
+    find(store, 0)
+}
+
+/// C-2：首次访问时把旧版共用文件迁到分区目录。
+///
+/// 规则（§10 风险与回退）：判得出归属就放该账号；判不出放 `users/_legacy/`；
+/// 原文件改名成 `store.legacy.bak` **不删除**，判错也能人工找回。
+pub fn migrate_legacy_store(root: &std::path::Path, username: &str) -> Result<(), String> {
+    let legacy = root.join("store.json");
+    if !legacy.exists() {
+        return Ok(());
+    }
+    let users_dir = root.join("users");
+    let text = std::fs::read_to_string(&legacy).map_err(|e| format!("read legacy store: {e}"))?;
+    let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    let owner = legacy_owner(&parsed).unwrap_or_else(|| "_legacy".to_string());
+    // 归属与当前账号不一致时仍迁到归属账号名下（数据跟着人走，不跟着当前登录者走）。
+    let target_dir = users_dir.join(partition_of(&owner));
+    std::fs::create_dir_all(&target_dir).map_err(|e| format!("create {}: {e}", target_dir.display()))?;
+    let target = target_dir.join("store.json");
+    if !target.exists() {
+        std::fs::write(&target, text.as_bytes())
+            .map_err(|e| format!("write {}: {e}", target.display()))?;
+    }
+    let backup = root.join("store.legacy.bak");
+    std::fs::rename(&legacy, &backup).map_err(|e| format!("archive legacy store: {e}"))?;
+    tracing::info!(owner = %owner, current = %username, "plugin store migrated to per-user partition");
+    Ok(())
 }
 
 /// §8.2：pluginId 为 slug（小写字母、数字、中划线）。

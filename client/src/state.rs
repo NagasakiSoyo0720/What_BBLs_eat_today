@@ -21,6 +21,9 @@ const MAX_CONTINUE_PAGES: usize = 20;
 
 pub struct KernelState {
     pub config: Config,
+    /// A-2：配置保存成功后的运行时副本（`config` 是启动快照，不再回写）。
+    /// 没有它，改完地址后 `config_get` 仍返回旧地址——界面会显示一个已经失效的服务器。
+    pub runtime_config: Mutex<Option<Config>>,
     pub data_dir: PathBuf,
     pub platform: Box<dyn Platform>,
     pub session: Mutex<SessionManager>,
@@ -44,6 +47,7 @@ impl KernelState {
         let engine = SyncEngine::new(mirror, &config.server_url, &config.cert_fingerprint);
         Ok(Arc::new(Self {
             config,
+            runtime_config: Mutex::new(None),
             data_dir: data_dir.to_path_buf(),
             platform,
             session: Mutex::new(session),
@@ -70,10 +74,71 @@ impl KernelState {
         self.on_sync.lock().unwrap().push(cb);
     }
 
-    fn notify_sync(&self, entities: &[String]) {
+    pub fn notify_sync(&self, entities: &[String]) {
         for cb in self.on_sync.lock().unwrap().iter() {
             cb(entities);
         }
+    }
+
+    /// A-2：配置变更后把新地址/指纹装进运行中的会话与同步引擎。
+    /// 只改内存态；落盘由调用方（config_set）按"探测成功才保存"的顺序执行。
+    pub fn apply_config(&self, config: &Config) -> Result<(), String> {
+        self.session
+            .lock()
+            .unwrap()
+            .rebind(&config.server_url, &config.cert_fingerprint)?;
+        self.engine
+            .lock()
+            .unwrap()
+            .rebind(&config.server_url, &config.cert_fingerprint);
+        *self.runtime_config.lock().unwrap() = Some(config.clone());
+        Ok(())
+    }
+
+    /// 当前生效的配置：优先运行时副本，否则启动快照。
+    pub fn effective_config(&self) -> Config {
+        self.runtime_config
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| self.config.clone())
+    }
+
+    /// A-4：写成功后立即拉一轮增量，让界面在 1 tick 内看到自己刚写的数据。
+    ///
+    /// 过去写路径只把结果交给调用方，本地镜像要等下一个 30 秒轮询 tick 才更新，
+    /// 用户看到"已保存但列表没变"，会误以为失败并重复提交。
+    /// 这里做 best-effort：最多 3 页，任何失败都静默吞掉（写本身已经成功，
+    /// 不能因为刷新失败把整次操作判为失败）。返回变更实体清单供界面重渲染。
+    pub fn poll_now(&self) -> Vec<String> {
+        let cookie = match self.session.lock().unwrap().cookie() {
+            Some(c) => c.to_string(),
+            None => return Vec::new(),
+        };
+        let mut entities: Vec<String> = Vec::new();
+        for _ in 0..3 {
+            let outcome = self.engine.lock().unwrap().poll_once(&cookie);
+            match outcome {
+                Ok(o) => {
+                    if o.applied > 0 {
+                        entities.extend(o.entities.clone());
+                    }
+                    if !o.has_more {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "post-write refresh failed");
+                    break;
+                }
+            }
+        }
+        entities.sort();
+        entities.dedup();
+        if !entities.is_empty() {
+            self.notify_sync(&entities);
+        }
+        entities
     }
 
     /// 轮询线程：活跃 30s / 闲置 120s（§5.3）；失败不自动重试风暴，

@@ -243,4 +243,26 @@ impl SessionManager {
     pub fn fingerprint(&self) -> &str {
         self.client.fingerprint()
     }
+
+    /// A-2：运行时切换到新的服务器地址/指纹（配置保存成功后调用）。
+    /// 已持有令牌则保留——令牌有效性由服务器判定，重启之外不该迫使重新登录。
+    pub fn rebind(&mut self, base_url: &str, fingerprint: &str) -> Result<(), String> {
+        let client = PinnedClient::new(base_url, fingerprint).map_err(transport_error)?;
+        self.client = client;
+        self.base_url = base_url.trim_end_matches('/').to_string();
+        Ok(())
+    }
+
+    /// C-5：把已持久化的令牌装回会话（启动静默恢复登录态用）。
+    /// 不校验有效期——由调用方随后用 `read("/api/v1/users/me")` 判定。
+    pub fn adopt_token(&mut self, token: &str, user: Value) {
+        self.cookie = Some(token.to_string());
+        self.user = Some(user);
+    }
+
+    /// 清空本地会话（令牌失效/用户退出时用）。
+    pub fn clear(&mut self) {
+        self.cookie = None;
+        self.user = None;
+    }
 }

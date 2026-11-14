@@ -938,6 +938,10 @@ Section Uninstall
   ; （卸载登记 UNINSTKEY 已在上方删除；更新模式下随后由新安装重写）。
   DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
   DeleteRegKey /ifempty SHCTX "${MANUKEY}"
+  ; MUI_LANGDLL 的 "Installer Language" 固定写 HKCU；perMachine 安装时 SHCTX=HKLM，
+  ; 只删 SHCTX 会留下 HKCU 残余，故单独清理。
+  DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+  DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
   DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
   ; Delete app data if the checkbox is selected

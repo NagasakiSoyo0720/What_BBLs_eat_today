@@ -99,6 +99,73 @@ export const host = {
     return (await invoke("data_store_get", { pluginId, key })) as unknown | null;
   },
 
+  /** 用系统默认浏览器打开外部地址（仅 http/https；用于打开教务系统）。 */
+  async openExternal(url: string): Promise<void> {
+    if (!inTauri()) {
+      window.open(url, "_blank", "noopener");
+      return;
+    }
+    await invoke("open_external_url", { url });
+  },
+
+  /** 下载目录里最近的课表候选文件（按修改时间倒序）。 */
+  async recentImportFiles(limit = 20): Promise<RecentImportFile[]> {
+    if (!inTauri()) return [];
+    return (await invoke("recent_import_files", { limit })) as RecentImportFile[];
+  },
+
+  /** 读回下载目录内一个课表文件的字节（内核侧校验根目录与白名单）。 */
+  async readImportFile(path: string): Promise<{ name: string; bytes: number[] }> {
+    if (!inTauri()) throw new Error("仅桌面端支持从下载目录读回文件");
+    return (await invoke("read_import_file", { path })) as { name: string; bytes: number[] };
+  },
+
+  /** 启动带调试端口的独立浏览器（Edge/Chrome）打开教务入口。 */
+  async eduBrowserOpen(
+    url: string,
+  ): Promise<{
+    port: number;
+    browser: string;
+    reused?: boolean;
+    elapsedMs?: number;
+    probeMs?: number;
+    launchMs?: number;
+  }> {
+    if (!inTauri()) throw new Error("仅桌面端支持内置浏览器");
+    return (await invoke("edu_browser_open", { url })) as {
+      port: number;
+      browser: string;
+      reused?: boolean;
+      elapsedMs?: number;
+      probeMs?: number;
+      launchMs?: number;
+    };
+  },
+
+  /** 抓取内置浏览器当前页面的课表（{kind:"html"|"text", content, pageUrl?, pageTitle?, elapsedMs?}）。 */
+  async eduBrowserCapture(): Promise<{
+    kind: string;
+    content: string;
+    pageUrl?: string;
+    pageTitle?: string;
+    elapsedMs?: number;
+  }> {
+    if (!inTauri()) throw new Error("仅桌面端支持内置浏览器");
+    return (await invoke("edu_browser_capture")) as {
+      kind: string;
+      content: string;
+      pageUrl?: string;
+      pageTitle?: string;
+      elapsedMs?: number;
+    };
+  },
+
+  /** 内置浏览器当前指向的页面。 */
+  async eduBrowserStatus(): Promise<EduBrowserStatus> {
+    if (!inTauri()) return { running: false };
+    return (await invoke("edu_browser_status")) as EduBrowserStatus;
+  },
+
   async syncStatus(): Promise<SyncStatus> {
     if (!inTauri()) return { status: "Disconnected", lastSyncAt: null, cursor: 0 };
     return (await invoke("sync_status")) as SyncStatus;
@@ -197,9 +264,29 @@ export const host = {
     };
   },
 
-  async configSet(serverUrl: string, certFingerprint: string, fingerprintConfirmed: boolean): Promise<void> {
-    if (!inTauri()) return;
-    await invoke("config_set", { serverUrl, certFingerprint, fingerprintConfirmed });
+  async configSet(
+    serverUrl: string,
+    certFingerprint: string,
+    fingerprintConfirmed: boolean,
+  ): Promise<import("./errors").ConfigProbe> {
+    if (!inTauri()) return { ok: true, stage: "unknown", message: "dev mode" };
+    return (await invoke("config_set", {
+      serverUrl,
+      certFingerprint,
+      fingerprintConfirmed,
+    })) as import("./errors").ConfigProbe;
+  },
+
+  /** A-2：只探测不保存（保存前先握手）。 */
+  async configProbe(serverUrl: string, certFingerprint: string): Promise<import("./errors").ConfigProbe> {
+    if (!inTauri()) return { ok: true, stage: "unknown", message: "dev mode" };
+    return (await invoke("config_probe", { serverUrl, certFingerprint })) as import("./errors").ConfigProbe;
+  },
+
+  /** A-4：显式重新同步（清空本地镜像后全量重拉）。 */
+  async syncResync(): Promise<{ applied: number; cursor: number; entities: string[] }> {
+    if (!inTauri()) return { applied: 0, cursor: 0, entities: [] };
+    return (await invoke("sync_resync")) as { applied: number; cursor: number; entities: string[] };
   },
 
   async dataDirMigrate(newDir: string): Promise<void> {
@@ -225,3 +312,19 @@ export const host = {
 };
 
 export type Host = typeof host;
+
+/** 下载目录里的课表候选文件（内核扫描结果）。 */
+export interface RecentImportFile {
+  name: string;
+  path: string;
+  modifiedMs: number;
+  size: number;
+}
+
+/** 内置浏览器的运行状态。 */
+export interface EduBrowserStatus {
+  running: boolean;
+  port?: number;
+  pageUrl?: string | null;
+  pageTitle?: string | null;
+}

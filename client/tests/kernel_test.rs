@@ -702,7 +702,13 @@ fn plugin_store_concurrent_writes_do_not_lose_keys_and_corruption_is_reported() 
         }
     }
 
-    let dir = tmp.path().join("plugin-data").join("kv-plugin");
+    // C-2：私有存储按用户名分区；未登录时落在 _anonymous 分区。
+    let dir = tmp
+        .path()
+        .join("plugin-data")
+        .join("kv-plugin")
+        .join("users")
+        .join("_anonymous");
     let store = dir.join("store.json");
     std::fs::write(&store, "{not valid json").unwrap();
     let err = api.data_store_get("kv-plugin", "k-0-0").unwrap_err();
@@ -831,4 +837,76 @@ fn builtin_plugins_seeded_once_and_user_state_preserved() {
     let compare: Vec<&Value> = list.iter().filter(|r| r["pluginId"] == json!("compare")).collect();
     assert_eq!(compare.len(), 1);
     assert_eq!(compare[0]["status"], json!("disabled"));
+}
+
+#[test]
+fn plugin_manager_entry_cannot_be_disabled() {
+    let tmp = TempDir::new().unwrap();
+    let config = Config {
+        server_url: "https://127.0.0.1:1".into(),
+        cert_fingerprint: "ab".repeat(32),
+        paths: Default::default(),
+    };
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+
+    let mut reg = PluginRegistry::open(tmp.path(), &config).unwrap();
+    let err = reg.disable("onboarding-admin", "3.0.0").unwrap_err();
+    assert!(err.contains("plugin manager"), "{err}");
+
+    // 状态保持 enabled，重启后 UI 仍可进入插件管理
+    let list = reg.list().unwrap();
+    let admin: Vec<&Value> = list
+        .iter()
+        .filter(|r| r["pluginId"] == json!("onboarding-admin"))
+        .collect();
+    assert_eq!(admin.len(), 1);
+    assert_eq!(admin[0]["status"], json!("enabled"));
+}
+
+// ---------------------------------------------------------------------------
+// C-2：插件私有存储按用户名分区 + 旧版共用文件迁移
+// ---------------------------------------------------------------------------
+
+#[test]
+fn plugin_store_is_partitioned_per_user_and_legacy_file_is_migrated() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config();
+    config.save(tmp.path()).unwrap();
+    sched_client::data_dir::ensure_layout(tmp.path(), &config).unwrap();
+
+    let plugin_dir = tmp.path().join("plugin-data").join("onboarding-admin");
+    std::fs::create_dir_all(&plugin_dir).unwrap();
+    // 旧版共用文件：内容里带着上一个账号的 username。
+    std::fs::write(
+        plugin_dir.join("store.json"),
+        r#"{"wizard":{"step":"done","server":{"username":"alice"}}}"#,
+    )
+    .unwrap();
+
+    let state = KernelState::boot(tmp.path(), Box::new(WindowsPlatform)).unwrap();
+    let api = HostApi::new(state);
+    // 未登录时读的是空分区，不应看到 alice 的向导进度。
+    assert_eq!(api.data_store_get("onboarding-admin", "wizard").unwrap(), None);
+
+    // 迁移结果：alice 的分区拿到旧数据，原文件改名备份而非删除。
+    let migrated = plugin_dir
+        .join("users")
+        .join("alice")
+        .join("store.json");
+    assert!(migrated.exists(), "旧数据应迁到内容声明的账号分区");
+    assert!(plugin_dir.join("store.legacy.bak").exists(), "原文件必须保留备份");
+    let text = std::fs::read_to_string(&migrated).unwrap();
+    assert!(text.contains("done"));
+}
+
+#[test]
+fn partition_names_cannot_escape_the_plugin_directory() {
+    assert_eq!(sched_client::host_api::partition_of("admin"), "admin");
+    assert_eq!(sched_client::host_api::partition_of(""), "_anonymous");
+    assert_eq!(sched_client::host_api::partition_of("  "), "_anonymous");
+    assert_eq!(sched_client::host_api::partition_of(".."), "_legacy-..");
+    // 中文/斜杠一律编码，不会产生路径分隔符。
+    let encoded = sched_client::host_api::partition_of("张三/../x");
+    assert!(!encoded.contains('/') && !encoded.contains('\\'));
 }

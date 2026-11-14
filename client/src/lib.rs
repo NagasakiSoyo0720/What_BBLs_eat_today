@@ -1,10 +1,14 @@
 pub mod config;
 pub mod data_dir;
+pub mod edu_browser;
 pub mod first_run;
 pub mod host_api;
 pub mod http;
+pub mod import_discovery;
 pub mod mirror;
+pub mod persist;
 pub mod plugin_loader;
+pub mod probe;
 pub mod session;
 pub mod state;
 pub mod sync_engine;

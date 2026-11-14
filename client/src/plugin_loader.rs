@@ -286,12 +286,33 @@ pub fn resolve_entry(root: &Path, entry: &str) -> Result<PathBuf, String> {
 pub const BUILTIN_PLUGINS: &[(&str, &str)] = &[
     ("onboarding-admin", "3.0.0"),
     ("schedule-view", "0.1.0"),
-    ("pdf-import", "1.0.0"),
+    ("course-import", "2.0.0"),
     ("compare", "1.0.0"),
     ("discussion", "3.0.0"),
 ];
 
+/// §4.6：插件管理入口所在插件；停用后本机没有可用的恢复 UI，因此禁止停用。
+pub const REQUIRED_PLUGINS: &[&str] = &["onboarding-admin"];
+
+/// 已退休的内置插件：改名/合并后，旧记录置为 uninstalled，
+/// 免得插件管理页留着一个"已安装但没有目录"的幽灵条目。
+pub const RETIRED_PLUGINS: &[(&str, &str)] = &[("pdf-import", "1.0.0")];
+
+fn retire_plugins(db: &rusqlite::Connection) -> Result<(), String> {
+    for (id, version) in RETIRED_PLUGINS {
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        db.execute(
+            "UPDATE plugin_records SET status = 'uninstalled', uninstalled_at = ?3
+             WHERE plugin_id = ?1 AND version = ?2 AND status != 'uninstalled'",
+            rusqlite::params![id, version, now],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn seed_builtins(db: &rusqlite::Connection) -> Result<(), String> {
+    retire_plugins(db)?;
     for (id, version) in BUILTIN_PLUGINS {
         let same_version: i64 = db
             .query_row(
@@ -441,6 +462,11 @@ impl PluginRegistry {
     }
 
     pub fn disable(&mut self, plugin_id: &str, version: &str) -> Result<(), String> {
+        if REQUIRED_PLUGINS.contains(&plugin_id) {
+            return Err(format!(
+                "{plugin_id} provides the plugin manager entry; disabling it would lock the UI out (4.6)"
+            ));
+        }
         self.require_record(plugin_id, version)?;
         self.db
             .execute(
