@@ -1179,3 +1179,35 @@ async fn idempotency_scoped_per_user() {
     assert_eq!(s2, 201);
     assert_ne!(b1["config"]["id"], b2["config"]["id"], "(user_id,key) 去重不跨用户");
 }
+
+#[tokio::test]
+async fn entry_extras_roundtrip_and_size_limit() {
+    let (app, state) = test_app();
+    let (_uid, token) = new_user(&state, "alice");
+    let cid = api_create_config(&app, &token, "常规作息", base_slots()).await;
+
+    let extras = r#"{"credits":"5.0","assessment":"考试"}"#;
+    let mut body = draft_body(&cid);
+    body["entries"][0]["extras"] = json!(extras);
+    let (s, created) = call(&app, "POST", "/api/v1/schedules", Some(&token), Some(body)).await;
+    assert_eq!(s, 201, "{created}");
+    assert_eq!(created["entries"][0]["extras"], json!(extras));
+
+    let sid = created["schedule"]["id"].as_str().unwrap();
+    let (s, detail) = call(
+        &app,
+        "GET",
+        &format!("/api/v1/schedules/{sid}"),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(s, 200, "{detail}");
+    assert_eq!(detail["entries"][0]["extras"], json!(extras));
+
+    // 超过 8KB 的 extras 直接 400，不写库
+    let mut bad = draft_body(&cid);
+    bad["entries"][0]["extras"] = json!("x".repeat(9000));
+    let (s, _) = call(&app, "POST", "/api/v1/schedules", Some(&token), Some(bad)).await;
+    assert_eq!(s, 400);
+}
