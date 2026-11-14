@@ -33,6 +33,7 @@ fn entry(id: &str, lid: &str, weekday: i64, s: i64, e: i64, name: &str) -> Sched
         teacher: Some("丘维声".to_string()),
         location: Some("一教302".to_string()),
         confidence: None,
+        extras: None,
         created_at: "2026-02-20T10:00:00Z".to_string(),
         updated_at: "2026-02-20T10:00:00Z".to_string(),
         schema_version: 1,

@@ -225,6 +225,10 @@ pub struct ScheduleEntry {
     pub location: Option<String>,
     /// REAL NULL —— 识别置信度
     pub confidence: Option<f64>,
+    /// 可选扩展字段（JSON 文本，由导入插件定义，内核不解释）。
+    /// NULL 表示未采集；旧客户端不传该字段时也落到 NULL。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extras: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     pub schema_version: i64,

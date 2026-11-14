@@ -44,10 +44,14 @@ const CAPTURE_EXPR: &str = r#"(() => {
   // 学期下拉框通常列着多个学期（含历史学期）：只取「当前选中项」，
   // 并放在 heads 之前，避免整页正则先撞上旧学期。
   const selected = [];
+  const form = [];
   document.querySelectorAll("select").forEach((sel) => {
     const option = sel.options && sel.options[sel.selectedIndex];
     const value = clean(option ? option.text : "");
-    if (value !== "" && selected.indexOf(value) === -1) selected.push(value);
+    if (value !== "") {
+      if (selected.indexOf(value) === -1) selected.push(value);
+      form.push({ name: sel.name || "", id: sel.id || "", text: value });
+    }
   });
   const heads = [];
   const titleNodes = document.querySelectorAll("h1,h2,h3,h4,h5,h6,.title,.header,.banner,#header,.navbar");
@@ -62,6 +66,7 @@ const CAPTURE_EXPR: &str = r#"(() => {
     content: html || pageText,
     pageText: pageText,
     heads: hints,
+    form: form,
     tables: tables.length,
     url: location.href,
     title: document.title

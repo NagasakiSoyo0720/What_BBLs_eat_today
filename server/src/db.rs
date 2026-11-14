@@ -28,7 +28,25 @@ fn pragmas(conn: &Connection) -> Result<(), rusqlite::Error> {
 }
 
 pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
-    conn.execute_batch(include_str!("schema.sql"))
+    conn.execute_batch(include_str!("schema.sql"))?;
+    // ADR-7 只增不改：CREATE TABLE IF NOT EXISTS 不会给旧库补列。
+    // extras 是 3.0 的增量列（可选 JSON 文本），旧库启动时补上，旧数据保持 NULL。
+    if !has_column(conn, "schedule_entries", "extras")? {
+        conn.execute("ALTER TABLE schedule_entries ADD COLUMN extras TEXT", [])?;
+    }
+    Ok(())
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, rusqlite::Error> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub fn init_admin(

@@ -40,6 +40,7 @@ fn entry(weekday: i64, start_slot_no: i64, end_slot_no: i64) -> ScheduleEntry {
         teacher: Some("张明理".to_string()),
         location: Some("教一-305".to_string()),
         confidence: None,
+        extras: None,
         created_at: "2026-09-01T00:00:00Z".to_string(),
         updated_at: "2026-09-01T00:00:00Z".to_string(),
         schema_version: 1,

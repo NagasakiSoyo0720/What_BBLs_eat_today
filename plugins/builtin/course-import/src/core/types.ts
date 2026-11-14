@@ -76,6 +76,12 @@ export interface FieldRow {
   confidence: number;
   lowConfidenceFields: string[];
   warnings: string[];
+  /**
+   * 抓取到的可选字段（课程属性）。
+   * 键是字段类型，值是原文；空串表示「保留字段框但值已清空」。
+   * 这些字段只在本机草稿里使用，是否上传由字段开关决定。
+   */
+  extras?: Record<string, string>;
 }
 
 /** 未能映射为课程的行；必须原样展示给用户（§6.3 第 5 步、验收 11.6）。 */
@@ -106,6 +112,8 @@ export interface DraftEntry {
   source: "parsed" | "manual";
   /** 个人课程重叠且用户明确保留后置 true（§6.3 第 6 步）。 */
   conflict: boolean;
+  /** 可选字段（同 FieldRow.extras）；空串代表空框，是否上传由字段开关决定。 */
+  extras?: Record<string, string>;
 }
 
 export interface DraftState {
@@ -167,6 +175,8 @@ export interface PublishEntry {
   confidence: number;
   weeks: number[];
   conflict: boolean;
+  /** 可选扩展字段的 JSON 文本；null/缺省表示不上传。 */
+  extras?: string | null;
 }
 
 /** 传给 `schedule-view:publish:v1` / `schedule-view:impact:v1` 的输入契约。 */

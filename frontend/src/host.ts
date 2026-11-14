@@ -153,6 +153,7 @@ export const host = {
     content: string;
     pageText?: string;
     heads?: string[];
+    form?: Array<{ name?: string; id?: string; text?: string }>;
     pageUrl?: string;
     pageTitle?: string;
     elapsedMs?: number;
@@ -163,6 +164,7 @@ export const host = {
       content: string;
       pageText?: string;
       heads?: string[];
+      form?: Array<{ name?: string; id?: string; text?: string }>;
       pageUrl?: string;
       pageTitle?: string;
       elapsedMs?: number;

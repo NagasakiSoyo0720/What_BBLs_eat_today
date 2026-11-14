@@ -14,6 +14,7 @@ function toEntry(row: FieldRow, id: string): DraftEntry {
     confidence: row.confidence,
     lowConfidenceFields: [...row.lowConfidenceFields],
     rawText: row.rawText,
+    extras: row.extras ? { ...row.extras } : undefined,
     source: "parsed",
     conflict: false,
   };
@@ -59,6 +60,7 @@ export type DraftPatch = Partial<
     | "lowConfidenceFields"
     | "conflict"
     | "rawText"
+    | "extras"
   >
 >;
 

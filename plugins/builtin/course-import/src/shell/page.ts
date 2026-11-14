@@ -47,6 +47,8 @@ import {
   type EduProfile,
 } from "../core/edu";
 import { parseEduPageMeta, type EduPageMeta } from "../core/eduPage";
+import { attachCourseExtras, extractCourseBlocks } from "../core/courseFields";
+import { DEFAULT_FIELD_ENABLED, fieldsFor } from "../core/optionalFields";
 import { rowsFromGrid } from "../core/grid";
 import { gridFromBytes, kindOf, readTableFile, TableFileError } from "./tableFiles";
 import { gridFromHtml } from "../core/htmlTable";
@@ -213,6 +215,14 @@ interface PageState {
   recentFiles: RecentImportFile[];
   /** 同格多节课的当前显示层：格子键 → 层序号。 */
   layerIndex: Record<string, number>;
+  /** 抓取识别的页面元信息（学期/学年/学号等）；手工导入时为 null。 */
+  eduMeta: EduPageMeta | null;
+  /** 可选字段开关：key → 是否显示/上传。 */
+  fieldEnabled: Record<string, boolean>;
+  /** 已展开“扩展字段”的草稿条目 id。 */
+  extrasOpen: Set<string>;
+  /** 学期级非 binding 字段（学年/学期序号/姓名/学号/班级/学院/专业），仅本机。 */
+  termFields: Record<string, string>;
   fileName: string;
   meta: PdfMeta | null;
   validation: ValidationResult | null;
@@ -395,6 +405,10 @@ class PdfImportPage {
       eduProfile: EMPTY_PROFILE,
       recentFiles: [],
       layerIndex: {},
+      eduMeta: null,
+      fieldEnabled: { ...DEFAULT_FIELD_ENABLED },
+      extrasOpen: new Set<string>(),
+      termFields: {},
       fileName: "",
       meta: null,
       validation: null,
@@ -1193,11 +1207,18 @@ class PdfImportPage {
         }
         this.addNotice(`已从「${where || "当前页面"}」抓取（${ms} ms）。`);
         // 页面上看得见的学期/学号/班级：抓取层已一并带回，这里解析成字段。
-        const meta = parseEduPageMeta({ text: captured.pageText, heads: captured.heads });
+        const meta = parseEduPageMeta({
+          text: captured.pageText,
+          heads: captured.heads,
+          form: captured.form,
+        });
+        // 课程格里的扩展字段（学分/考核方式/教学班…）按课程块解析后挂到行上。
+        const blocks = captured.kind === "html" ? extractCourseBlocks(content) : [];
         this.applyTableGrid(
           where === "" ? "内置浏览器抓取" : `内置浏览器抓取（${where}）`,
           grid,
           meta,
+          blocks,
         );
       } catch (error) {
         this.addNotice(`抓取失败：${String(error)}`);
@@ -1239,7 +1260,12 @@ class PdfImportPage {
   }
 
   /** 网格 → 草稿（表格类来源共用；PDF 走自己的 mapFromLayouts 路径）。 */
-  private applyTableGrid(name: string, grid: string[][], meta?: EduPageMeta): void {
+  private applyTableGrid(
+    name: string,
+    grid: string[][],
+    meta?: EduPageMeta,
+    blocks: ReturnType<typeof extractCourseBlocks> = [],
+  ): void {
     const result = rowsFromGrid(grid, this.state.binding.totalWeeks);
     if (result.rows.length === 0) {
       this.failFile(
@@ -1250,6 +1276,8 @@ class PdfImportPage {
       );
       return;
     }
+    // 扩展字段按「课程名+教师+地点」挂到行；匹配不上就保留核心字段，不编造。
+    const rows = blocks.length > 0 ? attachCourseExtras(result.rows, blocks) : result.rows;
     // 页面元信息只在界面层用：学期为空才自动填，已有值不覆盖；学号/姓名不写入草稿。
     const metaNotes: string[] = [];
     if (meta) {
@@ -1267,6 +1295,22 @@ class PdfImportPage {
         .filter((part) => part !== "")
         .join("，");
       if (who !== "") metaNotes.push(`识别到 ${who}（仅本机显示，不写入课表）`);
+      const termParts = [
+        meta.academicYear === "" ? "" : `学年 ${meta.academicYear}`,
+        meta.termNo === "" ? "" : `学期序号 ${meta.termNo}`,
+      ].filter((part) => part !== "");
+      if (termParts.length > 0) metaNotes.push(`页面表单：${termParts.join("，")}`);
+    }
+    this.state.eduMeta = meta ?? null;
+    if (meta) {
+      this.state.termFields = {
+        ...this.state.termFields,
+        academic_year: meta.academicYear,
+        term_no: meta.termNo,
+        student_name: meta.studentName,
+        student_id: meta.studentId,
+        class_name: meta.className || this.state.termFields["class_name"] || "",
+      };
     }
     this.state.fileName = name;
     this.state.meta = null;
@@ -1278,7 +1322,7 @@ class PdfImportPage {
     this.state.gridPages = 0;
     this.state.manualMode = false;
     this.state.map = {
-      rows: result.rows,
+      rows,
       unmapped: result.issues.map((issue) => ({
         lineNo: issue.lineNo,
         rawText: issue.snippet,
@@ -1292,7 +1336,7 @@ class PdfImportPage {
     this.state.stage = "review";
     this.rebuildAnalysis();
     this.addNotice(
-      `已从「${name}」读出 ${result.rows.length} 门课${
+      `已从「${name}」读出 ${rows.length} 门课${
         result.issues.length > 0 ? `；${result.issues.length} 处需人工确认` : ""
       }${metaNotes.length > 0 ? `；${metaNotes.join("；")}` : ""}。`,
     );
@@ -1957,6 +2001,9 @@ class PdfImportPage {
             },
           }),
         );
+        if (this.state.extrasOpen.has(entry.id)) {
+          table.appendChild(this.renderExtrasRow(entry));
+        }
       }
       scroll.appendChild(table);
       section.appendChild(scroll);
@@ -2108,7 +2155,58 @@ class PdfImportPage {
     actionCell.appendChild(
       button("删除", () => this.onRemoveEntry(entry.id), "secondary"),
     );
+    actionCell.appendChild(
+      button(
+        this.state.extrasOpen.has(entry.id) ? "收起字段" : "更多字段",
+        () => {
+          if (this.state.extrasOpen.has(entry.id)) this.state.extrasOpen.delete(entry.id);
+          else this.state.extrasOpen.add(entry.id);
+          this.render();
+        },
+        "secondary",
+      ),
+    );
     tr.appendChild(actionCell);
+    return tr;
+  }
+
+  /**
+   * 草稿行的扩展字段面板。
+   *
+   * 每个字段一行：勾选框（是否显示/上传）+ 输入框（值，空也保留框）。
+   * 清空输入框 = 删掉值但保留字段位；取消勾选 = 不显示也不上传。
+   */
+  private renderExtrasRow(entry: DraftEntry): HTMLElement {
+    const tr = el("tr", "pi-extras-row");
+    const td = el("td");
+    td.colSpan = 9;
+    const box = el("div", "pi-extras");
+    box.appendChild(
+      el("p", "pi-muted", "扩展字段：抓到就填；清空值保留空框；取消勾选则不上传。"),
+    );
+    const defs = [...fieldsFor("course"), ...fieldsFor("reserved")];
+    for (const def of defs) {
+      const row = el("label", "pi-extra-field");
+      const check = el("input");
+      check.type = "checkbox";
+      check.checked = this.state.fieldEnabled[def.key] !== false;
+      check.addEventListener("change", () => {
+        this.state.fieldEnabled[def.key] = check.checked;
+        this.render();
+      });
+      const input = textInput(entry.extras?.[def.key] ?? "", def.label);
+      input.disabled = !check.checked;
+      input.placeholder = def.scope === "reserved" ? "本页未提供，可手填" : "";
+      input.addEventListener("change", () => {
+        this.applyEntry(entry.id, {
+          extras: { ...(entry.extras ?? {}), [def.key]: input.value.trim() },
+        });
+      });
+      row.append(check, el("span", "pi-extra-label", def.label), input);
+      box.appendChild(row);
+    }
+    td.appendChild(box);
+    tr.appendChild(td);
     return tr;
   }
 
@@ -2272,6 +2370,49 @@ class PdfImportPage {
     return section;
   }
 
+  /**
+   * 学期级可选字段（学年/学期序号/姓名/学号/班级/学院/专业）。
+   *
+   * 与草稿行一致：勾选框控制是否显示，输入框空也保留；这些字段只在本机，
+   * 不随课表发布（term_name/起止日/总周数仍走上面的正式输入框）。
+   */
+  private renderTermFields(): HTMLElement {
+    const box = el("details", "pi-term-fields");
+    box.appendChild(el("summary", "", "页面识别字段（可选，仅本机）"));
+    box.appendChild(
+      el("p", "pi-muted", "抓到就填；清空值保留空框；取消勾选不显示。这些字段不上传。"),
+    );
+    const grid = el("div", "pi-extras");
+    const skip = new Set([
+      "term_name",
+      "term_start_date",
+      "term_end_date",
+      "total_weeks",
+      "time_config_id",
+    ]);
+    for (const def of fieldsFor("term")) {
+      if (skip.has(def.key)) continue;
+      const row = el("label", "pi-extra-field");
+      const check = el("input");
+      check.type = "checkbox";
+      check.checked = this.state.fieldEnabled[def.key] !== false;
+      check.addEventListener("change", () => {
+        this.state.fieldEnabled[def.key] = check.checked;
+        this.render();
+      });
+      const input = textInput(this.state.termFields[def.key] ?? "", def.label);
+      input.disabled = !check.checked;
+      input.addEventListener("change", () => {
+        this.state.termFields = { ...this.state.termFields, [def.key]: input.value.trim() };
+        this.render();
+      });
+      row.append(check, el("span", "pi-extra-label", def.label), input);
+      grid.appendChild(row);
+    }
+    box.appendChild(grid);
+    return box;
+  }
+
   private renderBinding(): HTMLElement {
     const box = el("div");
     box.appendChild(el("h3", "", "发布目标"));
@@ -2316,10 +2457,11 @@ class PdfImportPage {
       return box;
     }
 
+    box.appendChild(this.renderTermFields());
+
     const grid = el("div", "pi-form-grid");
     const term = el("div", "pi-field");
-    term.appendChild(el("label", "", "学期名称"));
-    const termName = textInput(this.state.binding.termName, "学期名称");
+    term.appendChild(el("label", "", "学期名称"));    const termName = textInput(this.state.binding.termName, "学期名称");
     termName.placeholder = "如 2026-2027 第一学期";
     termName.addEventListener("change", () =>
       this.applyBinding({ termName: termName.value }),
@@ -2483,6 +2625,7 @@ class PdfImportPage {
         this.state.binding,
         this.state.draft.entries,
         this.state.baseVersion,
+        this.state.fieldEnabled,
       );
       this.state.impact = await invokeImpact(this.ctx.host, input);
       if (this.state.impact.unavailable) this.state.algorithmsAvailable = false;
@@ -2517,6 +2660,7 @@ class PdfImportPage {
         this.state.binding,
         this.state.draft.entries,
         this.state.baseVersion,
+        this.state.fieldEnabled,
       );
       const outcome = await invokePublish(this.ctx.host, input);
       if (outcome.ok) {

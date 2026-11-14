@@ -10,6 +10,7 @@ import type {
   ScheduleBinding,
   ValidationIssue,
 } from "./types";
+import { DEFAULT_FIELD_ENABLED, serializeExtras } from "./optionalFields";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -47,7 +48,10 @@ export function validateBinding(binding: ScheduleBinding): ValidationIssue[] {
   return issues;
 }
 
-export function toPublishEntries(entries: DraftEntry[]): PublishEntry[] {
+export function toPublishEntries(
+  entries: DraftEntry[],
+  fieldEnabled: Record<string, boolean> = DEFAULT_FIELD_ENABLED,
+): PublishEntry[] {
   return entries.map((entry) => ({
     weekday: entry.weekday,
     start_slot_no: entry.startSlotNo,
@@ -58,6 +62,7 @@ export function toPublishEntries(entries: DraftEntry[]): PublishEntry[] {
     confidence: entry.confidence,
     weeks: Array.from(new Set(entry.weeks)).sort((a, b) => a - b),
     conflict: entry.conflict,
+    extras: serializeExtras(entry.extras, fieldEnabled),
   }));
 }
 
@@ -93,6 +98,7 @@ export function buildPublishInput(
   binding: ScheduleBinding,
   entries: DraftEntry[],
   baseVersion: number | null = null,
+  fieldEnabled: Record<string, boolean> = DEFAULT_FIELD_ENABLED,
 ): PublishInput {
   return {
     source: "course-import",
@@ -106,7 +112,7 @@ export function buildPublishInput(
       total_weeks: binding.totalWeeks,
       time_config_id: binding.timeConfigId,
     },
-    entries: toPublishEntries(entries),
+    entries: toPublishEntries(entries, fieldEnabled),
   };
 }
 

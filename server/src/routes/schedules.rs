@@ -378,6 +378,7 @@ struct EntryInput {
     teacher: Option<String>,
     location: Option<String>,
     confidence: Option<f64>,
+    extras: Option<String>,
     weeks: Vec<i64>,
 }
 
@@ -427,6 +428,19 @@ fn parse_entry_input(src: &Value, weeks_required: bool) -> R<EntryInput> {
             vec![]
         }
     };
+    // extras 是插件定义的 JSON 文本，服务器不解释内容，只限制体积（防止单条把库撑爆）。
+    let extras = match src.get("extras") {
+        Some(Value::String(s)) if s.len() > 8192 => {
+            errs.push(vfield("extras", "OUT_OF_RANGE", "extras must be at most 8192 bytes"));
+            None
+        }
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(Value::Null) | None => None,
+        Some(_) => {
+            errs.push(vfield("extras", "TYPE_ERROR", "extras must be a JSON string or null"));
+            None
+        }
+    };
     if !errs.is_empty() {
         return Err(ApiError::validation(errs));
     }
@@ -438,6 +452,7 @@ fn parse_entry_input(src: &Value, weeks_required: bool) -> R<EntryInput> {
         teacher: src.get("teacher").and_then(Value::as_str).map(|s| s.to_string()),
         location: src.get("location").and_then(Value::as_str).map(|s| s.to_string()),
         confidence: src.get("confidence").and_then(Value::as_f64),
+        extras,
         weeks,
     })
 }
@@ -448,6 +463,7 @@ fn entry_record(entry_id: &str, logical_id: &str, schedule_id: &str, ei: &EntryI
         "weekday": ei.weekday, "start_slot_no": ei.start_slot_no, "end_slot_no": ei.end_slot_no,
         "course_name": ei.course_name, "teacher": ei.teacher, "location": ei.location,
         "confidence": ei.confidence,
+        "extras": ei.extras,
         "created_at": created_at, "updated_at": updated_at, "schema_version": SCHEMA_VERSION
     })
 }
@@ -467,6 +483,7 @@ fn check_entry_semantics(ei: &EntryInput, total_weeks: i64, slots: &[TimeSlot]) 
         teacher: ei.teacher.clone(),
         location: ei.location.clone(),
         confidence: ei.confidence,
+        extras: ei.extras.clone(),
         created_at: String::new(),
         updated_at: String::new(),
         schema_version: SCHEMA_VERSION,
@@ -513,12 +530,12 @@ fn insert_entry_rows(conn: &Connection, rec: &Value, weeks: &[i64], actor: &str)
     let (eid, lid, sid) = (fs(rec, "id"), fs(rec, "logical_entry_id"), fs(rec, "schedule_id"));
     let (created, updated) = (fs(rec, "created_at"), fs(rec, "updated_at"));
     conn.execute(
-        "INSERT INTO schedule_entries (id, logical_entry_id, schedule_id, weekday, start_slot_no, end_slot_no, course_name, teacher, location, confidence, created_at, updated_at, schema_version)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+        "INSERT INTO schedule_entries (id, logical_entry_id, schedule_id, weekday, start_slot_no, end_slot_no, course_name, teacher, location, confidence, extras, created_at, updated_at, schema_version)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![
             eid, lid, sid, fi(rec, "weekday"), fi(rec, "start_slot_no"), fi(rec, "end_slot_no"),
             fs(rec, "course_name"), fo(rec, "teacher"), fo(rec, "location"), fof(rec, "confidence"),
-            created, updated, SCHEMA_VERSION
+            fo(rec, "extras"), created, updated, SCHEMA_VERSION
         ],
     )
     .map_err(sql_err)?;
@@ -846,6 +863,7 @@ fn copy_as_draft(conn: &Connection, published: &Value, actor: &str) -> R<String>
             teacher: fo(&e, "teacher"),
             location: fo(&e, "location"),
             confidence: fof(&e, "confidence"),
+            extras: fo(&e, "extras"),
             weeks: e["weeks"].as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default(),
         };
         let rec = entry_record(&uid(), &fs(&e, "logical_entry_id"), &new_id, &ei, &fs(&e, "created_at"), &ts);
@@ -1043,6 +1061,7 @@ async fn publish_schedule(
                 teacher: e.teacher.clone(),
                 location: e.location.clone(),
                 confidence: e.confidence,
+                extras: e.extras.clone(),
                 weeks: vec![],
             };
             check_entry_semantics(&ei, total_weeks, &new_slots)?;
@@ -1289,6 +1308,25 @@ async fn update_entry(
                 Some(v) => v.as_f64(),
                 None => fof(&old, "confidence"),
             },
+            extras: match body.get("extras") {
+                Some(Value::String(s)) if s.len() <= 8192 => Some(s.clone()),
+                Some(Value::Null) => None,
+                Some(Value::String(_)) => {
+                    return Err(ApiError::validation(vec![vfield(
+                        "extras",
+                        "OUT_OF_RANGE",
+                        "extras must be at most 8192 bytes",
+                    )]))
+                }
+                Some(_) => {
+                    return Err(ApiError::validation(vec![vfield(
+                        "extras",
+                        "TYPE_ERROR",
+                        "extras must be a JSON string or null",
+                    )]))
+                }
+                None => fo(&old, "extras"),
+            },
             weeks,
         };
         check_entry_semantics(&ei, fi(&sch, "total_weeks"), &slots)?;
@@ -1296,8 +1334,8 @@ async fn update_entry(
         let rec = entry_record(&entry_id, &logical_id, &sid, &ei, &fs(&old, "created_at"), &ts);
         check_record("schedule_entries", &rec)?;
         conn.execute(
-            "UPDATE schedule_entries SET weekday=?2, start_slot_no=?3, end_slot_no=?4, course_name=?5, teacher=?6, location=?7, confidence=?8, updated_at=?9 WHERE id=?1",
-            params![entry_id, ei.weekday, ei.start_slot_no, ei.end_slot_no, ei.course_name, ei.teacher, ei.location, ei.confidence, ts],
+            "UPDATE schedule_entries SET weekday=?2, start_slot_no=?3, end_slot_no=?4, course_name=?5, teacher=?6, location=?7, confidence=?8, extras=?9, updated_at=?10 WHERE id=?1",
+            params![entry_id, ei.weekday, ei.start_slot_no, ei.end_slot_no, ei.course_name, ei.teacher, ei.location, ei.confidence, &ei.extras, ts],
         )
         .map_err(sql_err)?;
         log_upsert(conn, "schedule_entries", &rec, &user.id)?;

@@ -14,6 +14,8 @@ export interface EduPageSnapshot {
   text?: string;
   /** 标题类短文本与表单当前选中项，优先于整页正文参与匹配。 */
   heads?: readonly string[];
+  /** 表单当前选中项（name/id/text），用于拆学年与学期序号。 */
+  form?: readonly { name?: string; id?: string; text?: string }[];
 }
 
 export interface EduPageMeta {
@@ -21,6 +23,10 @@ export interface EduPageMeta {
   termName: string;
   /** 命中的原句（截断），供界面说明「这个学期是从哪句话读出来的」。 */
   termEvidence: string;
+  /** 学年下拉当前值，如 2026-2027；没找到为空串。 */
+  academicYear: string;
+  /** 学期序号下拉当前值，如 1；没找到为空串。 */
+  termNo: string;
   studentName: string;
   studentId: string;
   className: string;
@@ -29,6 +35,8 @@ export interface EduPageMeta {
 export const EMPTY_PAGE_META: EduPageMeta = {
   termName: "",
   termEvidence: "",
+  academicYear: "",
+  termNo: "",
   studentName: "",
   studentId: "",
   className: "",
@@ -84,6 +92,20 @@ function findTerm(lines: readonly string[]): { termName: string; termEvidence: s
   return { termName: "", termEvidence: "" };
 }
 
+function formValue(
+  form: EduPageSnapshot["form"],
+  names: readonly string[],
+  pattern: RegExp,
+): string {
+  for (const item of form ?? []) {
+    const name = (item.name ?? "").trim();
+    if (!names.includes(name)) continue;
+    const value = normalize(item.text ?? "");
+    if (value !== "" && pattern.test(value)) return value;
+  }
+  return "";
+}
+
 /**
  * 从抓取快照里读页面元信息。
  *
@@ -97,6 +119,9 @@ export function parseEduPageMeta(snapshot: EduPageSnapshot): EduPageMeta {
   const term = findTerm(lines);
   const studentId = firstMatch(lines, STUDENT_ID);
   const className = firstMatch(lines, CLASS_NAME);
+  // 学年/学期序号只认表单 name，避免把分页 select（currentPage=15）当学期。
+  const academicYear = formValue(snapshot.form, ["xnm", "xn", "academicYear"], /^20\d{2}\s*[-—–－]\s*20\d{2}$/);
+  const termNo = formValue(snapshot.form, ["xqm", "xq", "term"], /^[1-3]$/);
 
   let studentName = firstMatch(lines, STUDENT_NAME).value;
   if (studentName === "") studentName = firstMatch(lines, NAME_FROM_TITLE).value;
@@ -104,6 +129,8 @@ export function parseEduPageMeta(snapshot: EduPageSnapshot): EduPageMeta {
   return {
     termName: term.termName,
     termEvidence: term.termEvidence,
+    academicYear,
+    termNo,
     studentName,
     studentId: studentId.value,
     className: className.value,

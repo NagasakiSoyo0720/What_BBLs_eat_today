@@ -177,6 +177,18 @@ export const PLUGIN_CSS = `
 }
 .pi-md ul { margin: var(--space-2) 0; padding-left: var(--space-4); font-size: var(--text-1); }
 .pi-md p { font-size: var(--text-1); color: var(--color-text-muted); margin: var(--space-1) 0; }
+.pi-extras-row > td { background: var(--color-surface-inset); }
+.pi-extras {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--space-2); padding: var(--space-2) 0;
+}
+.pi-extras > p { grid-column: 1 / -1; margin: 0 0 var(--space-1); }
+.pi-extra-field {
+  display: grid; grid-template-columns: auto 84px minmax(0, 1fr);
+  align-items: center; gap: var(--space-1); font-size: var(--text-1);
+}
+.pi-extra-label { color: var(--color-text-muted); white-space: nowrap; }
+.pi-extra-field input[type="text"] { min-width: 0; }
 @media (max-width: 980px) {
   .pi-steps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }

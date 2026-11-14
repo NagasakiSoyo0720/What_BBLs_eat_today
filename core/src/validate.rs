@@ -163,6 +163,7 @@ const SCHEDULE_ENTRIES: &[Field] = &[
     f("teacher", Kind::Str, false),
     f("location", Kind::Str, false),
     f("confidence", Kind::Real, false),
+    f("extras", Kind::Str, false),
     f("created_at", Kind::Str, true),
     f("updated_at", Kind::Str, true),
     f("schema_version", Kind::Int, true),
