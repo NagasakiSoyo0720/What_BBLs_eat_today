@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveEnabled, matchDisabledPluginRoute } from "./registry";
+import { resolveEnabled, matchDisabledPluginRoute, pluginRouteAllowed } from "./registry";
 
 function rec(pluginId: string, status: string): Record<string, unknown> {
   return { pluginId, status };
@@ -45,5 +45,20 @@ describe("matchDisabledPluginRoute（§6 已禁用插件路由提示）", () => 
     expect(matchDisabledPluginRoute("/plugins/compare", ["schedule-view"])).toBeNull();
     expect(matchDisabledPluginRoute("/home", ["schedule-view"])).toBeNull();
     expect(matchDisabledPluginRoute("/plugins", ["schedule-view"])).toBeNull();
+  });
+});
+
+describe("pluginRouteAllowed（§8.2 插件命名空间）", () => {
+  it("允许自身基路径与子路径、通配子路径", () => {
+    expect(pluginRouteAllowed("compare", "/plugins/compare")).toBe(true);
+    expect(pluginRouteAllowed("compare", "/plugins/compare/detail")).toBe(true);
+    expect(pluginRouteAllowed("discussion", "/plugins/discussion/*")).toBe(true);
+  });
+
+  it("拒绝核心路由、其他插件路径与相似前缀", () => {
+    expect(pluginRouteAllowed("compare", "/home")).toBe(false);
+    expect(pluginRouteAllowed("compare", "/login")).toBe(false);
+    expect(pluginRouteAllowed("compare", "/plugins/schedule-view")).toBe(false);
+    expect(pluginRouteAllowed("compare", "/plugins/compare-plus")).toBe(false);
   });
 });

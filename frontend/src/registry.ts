@@ -71,3 +71,12 @@ export function matchDisabledPluginRoute(
   const id = m?.[1];
   return id && disabledIds.includes(id) ? id : null;
 }
+
+/**
+ * §8.2/§6：插件只能注册自己命名空间 `/plugins/{pluginId}[/...]` 下的路由。
+ * 否则第三方插件可先于核心路由注册 `/home`、`/login`，把核心页面顶掉。
+ */
+export function pluginRouteAllowed(pluginId: string, pattern: string): boolean {
+  const base = `/plugins/${pluginId}`;
+  return pattern === base || pattern.startsWith(`${base}/`);
+}
