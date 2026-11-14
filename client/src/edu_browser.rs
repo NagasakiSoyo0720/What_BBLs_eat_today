@@ -20,14 +20,52 @@ use std::time::Duration;
 pub const BASE_PORT: u16 = 9333;
 const PORT_TRIES: u16 = 20;
 
-/// 取当前页面的课表：优先含星期字样的表格，其次任意表格，再退化为整页文本。
+/// 取当前页面的整页快照：课表表格 + 整页可见文本 + 标题块。
+///
+/// 为什么不再只回传一个 `<table>`：学期、学号、班级这些字段在正方模板里常放在
+/// 表格首行的 `<h6>`，在强智/URP 里又常放在表格外的页头。只认"含星期的表格"
+/// 会把它们连根切掉——页面上看得见，抓回来却没有。现在一次取数同时带回：
+/// - `content`：最像课表的那个表格的 `outerHTML`（没有则退化为整页文本），旧消费不变；
+/// - `pageText`：`body.innerText` 截断 30k，供元信息正则提取；
+/// - `heads`：标题类元素的短文本，优先于整页正文参与学期匹配。
+/// 仍然只读一次、只读文本，不碰 cookie、不注入脚本（ADR-10 / §8.5）。
 const CAPTURE_EXPR: &str = r#"(() => {
-  const looksLikeSchedule = (el) => /星期|周一|周二|周一至|星期一/.test(el.innerText || "");
+  const clean = (value) => (value || "").replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").trim();
+  const textOf = (el) => (el && (el.innerText || "")) || "";
+  const looksLikeSchedule = (el) => /星期|周一|周二|周三|周一至/.test(textOf(el));
   const tables = Array.from(document.querySelectorAll("table"));
-  const hit = tables.find(looksLikeSchedule);
-  if (hit) return { kind: "html", content: hit.outerHTML };
-  if (tables.length === 1) return { kind: "html", content: tables[0].outerHTML };
-  return { kind: "text", content: (document.body && document.body.innerText) || "" };
+  let best = null;
+  for (const table of tables) {
+    if (looksLikeSchedule(table)) { best = table; break; }
+  }
+  if (!best && tables.length === 1) best = tables[0];
+  const html = best ? best.outerHTML : "";
+  const pageText = clean(document.body ? document.body.innerText : "").slice(0, 30000);
+  // 学期下拉框通常列着多个学期（含历史学期）：只取「当前选中项」，
+  // 并放在 heads 之前，避免整页正则先撞上旧学期。
+  const selected = [];
+  document.querySelectorAll("select").forEach((sel) => {
+    const option = sel.options && sel.options[sel.selectedIndex];
+    const value = clean(option ? option.text : "");
+    if (value !== "" && selected.indexOf(value) === -1) selected.push(value);
+  });
+  const heads = [];
+  const titleNodes = document.querySelectorAll("h1,h2,h3,h4,h5,h6,.title,.header,.banner,#header,.navbar");
+  for (const node of titleNodes) {
+    const value = clean(node.innerText);
+    if (value !== "" && value.length <= 200 && heads.indexOf(value) === -1) heads.push(value);
+    if (heads.length >= 40) break;
+  }
+  const hints = selected.concat(heads);
+  return {
+    kind: html ? "html" : "text",
+    content: html || pageText,
+    pageText: pageText,
+    heads: hints,
+    tables: tables.length,
+    url: location.href,
+    title: document.title
+  };
 })()"#;
 
 /// 就绪探针：只回答"这页加载完了吗、有没有正文"，不搬运任何页面内容。
@@ -559,5 +597,13 @@ mod tests {
         assert!(CAPTURE_EXPR.contains("table"));
         assert!(CAPTURE_EXPR.contains("outerHTML"));
         assert!(CAPTURE_EXPR.contains("innerText"));
+    }
+
+    #[test]
+    fn capture_expression_ships_page_text_and_heads() {
+        // 学期/学号可能在表格外：整页文本与标题块必须一起回传，否则解析层拿不到。
+        assert!(CAPTURE_EXPR.contains("pageText"));
+        assert!(CAPTURE_EXPR.contains("heads"));
+        assert!(CAPTURE_EXPR.contains("30000"));
     }
 }

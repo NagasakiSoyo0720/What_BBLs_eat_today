@@ -46,6 +46,7 @@ import {
   parseEduGridText,
   type EduProfile,
 } from "../core/edu";
+import { parseEduPageMeta, type EduPageMeta } from "../core/eduPage";
 import { rowsFromGrid } from "../core/grid";
 import { gridFromBytes, kindOf, readTableFile, TableFileError } from "./tableFiles";
 import { gridFromHtml } from "../core/htmlTable";
@@ -1191,7 +1192,13 @@ class PdfImportPage {
           return;
         }
         this.addNotice(`已从「${where || "当前页面"}」抓取（${ms} ms）。`);
-        this.applyTableGrid(where === "" ? "内置浏览器抓取" : `内置浏览器抓取（${where}）`, grid);
+        // 页面上看得见的学期/学号/班级：抓取层已一并带回，这里解析成字段。
+        const meta = parseEduPageMeta({ text: captured.pageText, heads: captured.heads });
+        this.applyTableGrid(
+          where === "" ? "内置浏览器抓取" : `内置浏览器抓取（${where}）`,
+          grid,
+          meta,
+        );
       } catch (error) {
         this.addNotice(`抓取失败：${String(error)}`);
         this.state.stage = "select";
@@ -1232,7 +1239,7 @@ class PdfImportPage {
   }
 
   /** 网格 → 草稿（表格类来源共用；PDF 走自己的 mapFromLayouts 路径）。 */
-  private applyTableGrid(name: string, grid: string[][]): void {
+  private applyTableGrid(name: string, grid: string[][], meta?: EduPageMeta): void {
     const result = rowsFromGrid(grid, this.state.binding.totalWeeks);
     if (result.rows.length === 0) {
       this.failFile(
@@ -1242,6 +1249,24 @@ class PdfImportPage {
         () => this.startPaste(),
       );
       return;
+    }
+    // 页面元信息只在界面层用：学期为空才自动填，已有值不覆盖；学号/姓名不写入草稿。
+    const metaNotes: string[] = [];
+    if (meta) {
+      const pageTerm = meta.termName.trim();
+      const currentTerm = this.state.binding.termName.trim();
+      if (pageTerm !== "") {
+        if (currentTerm === "") {
+          this.state.binding = { ...this.state.binding, termName: pageTerm };
+          metaNotes.push(`页面学期「${pageTerm}」已填入学期名称（可改）`);
+        } else if (currentTerm !== pageTerm) {
+          metaNotes.push(`页面学期是「${pageTerm}」，当前填写「${currentTerm}」，未覆盖`);
+        }
+      }
+      const who = [meta.studentName, meta.studentId === "" ? "" : `学号 ${meta.studentId}`]
+        .filter((part) => part !== "")
+        .join("，");
+      if (who !== "") metaNotes.push(`识别到 ${who}（仅本机显示，不写入课表）`);
     }
     this.state.fileName = name;
     this.state.meta = null;
@@ -1269,7 +1294,7 @@ class PdfImportPage {
     this.addNotice(
       `已从「${name}」读出 ${result.rows.length} 门课${
         result.issues.length > 0 ? `；${result.issues.length} 处需人工确认` : ""
-      }。`,
+      }${metaNotes.length > 0 ? `；${metaNotes.join("；")}` : ""}。`,
     );
     this.render();
   }

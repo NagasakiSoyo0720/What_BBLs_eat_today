@@ -142,10 +142,17 @@ export const host = {
     };
   },
 
-  /** 抓取内置浏览器当前页面的课表（{kind:"html"|"text", content, pageUrl?, pageTitle?, elapsedMs?}）。 */
+  /**
+   * 抓取内置浏览器当前页面的整页快照。
+   *
+   * `content` 仍是最像课表的表格 HTML（没有表格时退化为整页文本）；
+   * `pageText`/`heads` 是扩面后新增的：学期、学号、班级常在这些位置，只靠表格会丢。
+   */
   async eduBrowserCapture(): Promise<{
     kind: string;
     content: string;
+    pageText?: string;
+    heads?: string[];
     pageUrl?: string;
     pageTitle?: string;
     elapsedMs?: number;
@@ -154,6 +161,8 @@ export const host = {
     return (await invoke("edu_browser_capture")) as {
       kind: string;
       content: string;
+      pageText?: string;
+      heads?: string[];
       pageUrl?: string;
       pageTitle?: string;
       elapsedMs?: number;
