@@ -1211,3 +1211,31 @@ async fn entry_extras_roundtrip_and_size_limit() {
     let (s, _) = call(&app, "POST", "/api/v1/schedules", Some(&token), Some(bad)).await;
     assert_eq!(s, 400);
 }
+
+#[tokio::test]
+async fn draft_without_time_config_is_slot_only() {
+    let (app, state) = test_app();
+    let (_uid, token) = new_user(&state, "alice");
+    // 空 time_config_id = 未提供作息；服务端应存 NULL 并跳过节次时间解析。
+    let (s, created) = call(
+        &app,
+        "POST",
+        "/api/v1/schedules",
+        Some(&token),
+        Some(draft_body("")),
+    )
+    .await;
+    assert_eq!(s, 201, "{created}");
+    assert!(created["schedule"]["time_config_id"].is_null(), "{created}");
+
+    let sid = created["schedule"]["id"].as_str().unwrap().to_string();
+    let (s, published) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/schedules/{sid}/publish"),
+        Some(&token),
+        Some(json!({ "expectedBaseVersion": 0 })),
+    )
+    .await;
+    assert_eq!(s, 200, "{published}");
+}

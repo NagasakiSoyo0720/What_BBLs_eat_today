@@ -18,7 +18,8 @@ export interface HostScheduleRow {
   term_name: string;
   term_start_date?: string;
   total_weeks?: number;
-  time_config_id: string;
+  /** null/空 = 未提供作息，只能按节次比对。 */
+  time_config_id?: string | null;
   status?: string;
   is_current?: boolean;
   version?: number;
@@ -145,7 +146,7 @@ export function assembleParticipants(args: AssembleArgs): CompareParticipant[] {
         entries: [],
       };
     }
-    const slots = (args.slots_by_config.get(schedule.time_config_id) ?? [])
+    const slots = (args.slots_by_config.get(schedule.time_config_id ?? "") ?? [])
       .map(toCompareSlot)
       .filter((s): s is CompareSlot => s !== null);
     const entries = (args.entries_by_schedule.get(schedule.id) ?? []).map(
@@ -168,6 +169,32 @@ export function assembleParticipants(args: AssembleArgs): CompareParticipant[] {
       entries,
     };
   });
+}
+
+/**
+ * 比对模式：所有有数据的参与者都有作息 → 分钟；任一缺作息 → 全体按节次。
+ *
+ * 不能混用：有作息者的「分钟」与无作息者的「节次」不在同一坐标系里。
+ */
+export function compareMode(participants: readonly CompareParticipant[]): "minutes" | "slots" {
+  const active = participants.filter((p) => p.has_published_schedule);
+  if (active.length === 0) return "minutes";
+  return active.every((p) => p.slots.length > 0) ? "minutes" : "slots";
+}
+
+/** 节次模式窗口：从第 1 节到最后一条课程的结束节（半开 +1）。 */
+export function slotWindow(participants: readonly CompareParticipant[]): {
+  start: number;
+  end: number;
+} {
+  let max = 0;
+  for (const p of participants) {
+    for (const e of p.entries) {
+      const end = Number(e.end_slot_no);
+      if (Number.isFinite(end) && end > max) max = end;
+    }
+  }
+  return { start: 1, end: Math.max(max + 1, 2) };
 }
 
 /**

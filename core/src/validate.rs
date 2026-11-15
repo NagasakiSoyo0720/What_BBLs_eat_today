@@ -133,7 +133,7 @@ const SCHEDULES: &[Field] = &[
     f("term_start_date", Kind::Str, true),
     f("term_end_date", Kind::Str, true),
     f("total_weeks", Kind::Int, true),
-    f("time_config_id", Kind::Str, true),
+    f("time_config_id", Kind::Str, false),
     f("status", Kind::Enum(SCHEDULE_STATUS_VALUES), true),
     f("is_current", Kind::Bool, true),
     f("version", Kind::Int, true),

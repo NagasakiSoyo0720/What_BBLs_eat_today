@@ -87,7 +87,8 @@ export interface CreateScheduleInput {
   term_start_date: string;
   term_end_date: string;
   total_weeks: number;
-  time_config_id: string;
+  /** null = 不提供作息，只按节次比对。 */
+  time_config_id: string | null;
 }
 
 export function buildScheduleCreateRequest(

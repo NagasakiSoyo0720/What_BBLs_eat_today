@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS schedules (
   term_start_date TEXT NOT NULL,
   term_end_date TEXT NOT NULL,
   total_weeks INTEGER NOT NULL,
-  time_config_id TEXT NOT NULL REFERENCES time_configs(id),
+  time_config_id TEXT REFERENCES time_configs(id),
   status TEXT NOT NULL CHECK(status IN ('draft','published','archived')),
   is_current INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL,

@@ -81,6 +81,26 @@ export function toMinuteIntervals(
   return out;
 }
 
+/**
+ * 节次模式换算：不依赖时间配置，直接把条目映射为「节次半开区间」。
+ * `[start_slot_no, end_slot_no + 1)`：第 1-2 节 = [1,3)，与「第 3 节开始」不相接。
+ */
+export function toSlotIntervals(
+  entries: readonly CompareEntry[],
+  weekNo: number,
+): MinuteInterval[] {
+  const out: MinuteInterval[] = [];
+  for (const entry of entries) {
+    if (!Array.isArray(entry.weeks) || !entry.weeks.includes(weekNo)) continue;
+    const start = Number(entry.start_slot_no);
+    const end = Number(entry.end_slot_no) + 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    out.push({ start, end, source_entry_ids: [entry.id] });
+  }
+  out.sort(compareIntervals);
+  return out;
+}
+
 /** 条目 id 并集：去重、字典序稳定排序（比较契约）。 */
 export function unionIds(a: readonly string[], b: readonly string[]): string[] {
   return Array.from(new Set([...a, ...b])).sort();

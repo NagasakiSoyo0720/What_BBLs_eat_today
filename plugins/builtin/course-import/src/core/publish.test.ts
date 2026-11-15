@@ -65,7 +65,6 @@ describe("validateBinding", () => {
         "TERM_NAME_REQUIRED",
         "TERM_START_INVALID",
         "TOTAL_WEEKS_INVALID",
-        "TIME_CONFIG_REQUIRED",
         "OWNER_REQUIRED",
       ]),
     );

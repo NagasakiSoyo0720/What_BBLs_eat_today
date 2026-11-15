@@ -246,7 +246,8 @@ export interface ScheduleDraftInput {
   term_start_date: string;
   term_end_date: string;
   total_weeks: number;
-  time_config_id: string;
+  /** null/空 = 不提供作息，课表只按节次比对。 */
+  time_config_id: string | null;
 }
 
 /** 新建课表草稿输入校验（镜像服务器 create_schedule 字段校验）。 */
@@ -271,9 +272,7 @@ export function validateScheduleDraftInput(input: ScheduleDraftInput): Validatio
   if (!Number.isInteger(input.total_weeks) || input.total_weeks < 1) {
     errors.push(fieldError("total_weeks", "OUT_OF_RANGE", "教学周总数必须是 >=1 的整数"));
   }
-  if (!input.time_config_id) {
-    errors.push(fieldError("time_config_id", "MISSING_FIELD", "必须选择一个节次时间配置"));
-  }
+  // 作息可选：不选配置时课表只按节次参与比对。
   return errors;
 }
 

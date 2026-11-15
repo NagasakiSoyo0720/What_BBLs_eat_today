@@ -40,8 +40,13 @@ export interface CompareWindow {
   end_minute: number;
 }
 
+/** 比对模式：minutes = 按真实分钟（默认）；slots = 只按节次（缺作息时降级）。 */
+export type CompareMode = "minutes" | "slots";
+
 /** compare:v1 输入（黄金夹具 input 字段同构）。 */
 export interface CompareInput {
+  /** 缺省 minutes；slots 模式下 window/min_free_minutes 的单位都是「节」。 */
+  mode?: CompareMode;
   week_no: number;
   window: CompareWindow;
   min_free_minutes: number;

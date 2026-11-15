@@ -488,7 +488,7 @@ fn check_entry_semantics(ei: &EntryInput, total_weeks: i64, slots: &[TimeSlot]) 
         updated_at: String::new(),
         schema_version: SCHEMA_VERSION,
     };
-    if resolve_entry_interval(&probe, slots).is_none() {
+    if !slots.is_empty() && resolve_entry_interval(&probe, slots).is_none() {
         errs.push(vfield(
             "$record",
             "CONSTRAINT_VIOLATION",
@@ -761,9 +761,6 @@ async fn create_schedule(
             Some(n) => errs.push(vfield("total_weeks", "OUT_OF_RANGE", format!("total_weeks must be >= 1, got {n}"))),
             None => errs.push(vfield("total_weeks", "MISSING_FIELD", "required field is missing: total_weeks")),
         }
-        if time_config_id.is_none() {
-            errs.push(vfield("time_config_id", "MISSING_FIELD", "required field is missing: time_config_id"));
-        }
         if s_ok && e_ok && term_end_date.unwrap() < term_start_date.unwrap() {
             errs.push(vfield("term_end_date", "CONSTRAINT_VIOLATION", "term_end_date must not precede term_start_date"));
         }
@@ -773,9 +770,15 @@ async fn create_schedule(
         }
         let (term_name, term_start_date, term_end_date) =
             (term_name.unwrap(), term_start_date.unwrap(), term_end_date.unwrap());
-        let (total_weeks, time_config_id) = (total_weeks.unwrap(), time_config_id.unwrap());
-        config_row(conn, time_config_id)?;
-        let cfg_slots = slots_typed(conn, time_config_id)?;
+        let (total_weeks, time_config_id) = (total_weeks.unwrap(), time_config_id.map(str::to_string));
+        // 无作息：只校验节次自身范围（1..=30、start<=end），不做时间配置解析。
+        let cfg_slots = match time_config_id.as_deref() {
+            Some(cid) => {
+                config_row(conn, cid)?;
+                slots_typed(conn, cid)?
+            }
+            None => Vec::new(),
+        };
 
         // ADR-MAIN-20：新草稿版本 = 同 (owner, term_name) 最大版本 + 1，
         // 避免与既有发布版本并列（revisions 排序与乐观锁基线唯一）。
@@ -801,7 +804,7 @@ async fn create_schedule(
         conn.execute(
             "INSERT INTO schedules (id, owner_id, term_name, term_start_date, term_end_date, total_weeks, time_config_id, status, is_current, version, created_at, updated_at, schema_version)
              VALUES (?1,?2,?3,?4,?5,?6,?7,'draft',0,?8,?9,?9,?10)",
-            params![schedule_id, user.id, term_name, term_start_date, term_end_date, total_weeks, time_config_id, draft_version, ts, SCHEMA_VERSION],
+            params![schedule_id, user.id, term_name, term_start_date, term_end_date, total_weeks, time_config_id.as_deref(), draft_version, ts, SCHEMA_VERSION],
         )
         .map_err(sql_err)?;
         log_upsert(conn, "schedules", &srec, &user.id)?;
@@ -847,7 +850,7 @@ fn copy_as_draft(conn: &Connection, published: &Value, actor: &str) -> R<String>
         params![
             new_id, fs(published, "owner_id"), fs(published, "term_name"),
             fs(published, "term_start_date"), fs(published, "term_end_date"),
-            fi(published, "total_weeks"), fs(published, "time_config_id"),
+            fi(published, "total_weeks"), fo(published, "time_config_id"),
             version, ts, SCHEMA_VERSION
         ],
     )
@@ -920,7 +923,7 @@ async fn patch_schedule(
 fn apply_schedule_patch(conn: &Connection, sid: &str, body: &Value, actor: &str) -> R<()> {
     let mut sch = schedule_row(conn, sid)?;
     let mut changed = false;
-    for f in ["term_start_date", "term_end_date", "time_config_id"] {
+    for f in ["term_start_date", "term_end_date"] {
         if let Some(v) = body.get(f) {
             let s = v.as_str().filter(|s| !s.is_empty()).ok_or_else(|| {
                 ApiError::validation(vec![vfield(f, "TYPE_ERROR", format!("{f} must be a non-empty string"))])
@@ -932,10 +935,25 @@ fn apply_schedule_patch(conn: &Connection, sid: &str, body: &Value, actor: &str)
                     format!("{f} must be YYYY-MM-DD, got '{s}'"),
                 )]));
             }
-            if f == "time_config_id" {
-                config_row(conn, s)?;
-            }
             sch[f] = json!(s);
+            changed = true;
+        }
+    }
+    // 作息配置可显式清空（null / 空串）= 只按节次比对。
+    if let Some(v) = body.get("time_config_id") {
+        if v.is_null() || v.as_str().map(|s| s.trim().is_empty()).unwrap_or(false) {
+            sch["time_config_id"] = Value::Null;
+            changed = true;
+        } else {
+            let s = v.as_str().ok_or_else(|| {
+                ApiError::validation(vec![vfield(
+                    "time_config_id",
+                    "TYPE_ERROR",
+                    "time_config_id must be a string, null, or omitted",
+                )])
+            })?;
+            config_row(conn, s)?;
+            sch["time_config_id"] = json!(s);
             changed = true;
         }
     }
@@ -975,7 +993,7 @@ fn apply_schedule_patch(conn: &Connection, sid: &str, body: &Value, actor: &str)
             "UPDATE schedules SET term_start_date=?2, term_end_date=?3, total_weeks=?4, time_config_id=?5, updated_at=?6 WHERE id=?1",
             params![
                 sid, fs(&sch, "term_start_date"), fs(&sch, "term_end_date"),
-                fi(&sch, "total_weeks"), fs(&sch, "time_config_id"), ts
+                fi(&sch, "total_weeks"), fo(&sch, "time_config_id"), ts
             ],
         )
         .map_err(sql_err)?;

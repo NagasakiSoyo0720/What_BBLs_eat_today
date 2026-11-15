@@ -11,9 +11,11 @@ import { parseHhmm, formatHhmm } from "./core/intervals";
 import { compare } from "./core/compare";
 import {
   assembleParticipants,
+  compareMode,
   pickSchedule,
   publishedTerms,
   scopeToWeekday,
+  slotWindow,
   termTotalWeeks,
   type HostEntryRow,
   type HostScheduleRow,
@@ -470,6 +472,8 @@ interface UiState {
   windowStart: number;
   windowEnd: number;
   windowAuto: boolean;
+  /** minutes = 真实分钟；slots = 有参与者缺作息，全体按节次。 */
+  mode: "minutes" | "slots";
   selected: string[];
   currentUserId: string | null;
 }
@@ -496,7 +500,7 @@ function mount(ctx: PluginContext, hostEl: HTMLElement): void {
     el(
       "p",
       "intro",
-      "选择 2~6 名参与者，按各自时间配置换算真实钟点后并排比对：两两冲突、共同忙碌、共同空闲。全部计算在本机完成。",
+      "选择 2~6 名参与者，按各自作息换算时间后并排比对：两两冲突、共同忙碌、共同空闲；有参与者未提供作息时自动改为按节次比对。全部计算在本机完成。",
     ),
     formHost,
     resultHost,
@@ -618,6 +622,7 @@ async function boot(
     windowStart: FALLBACK_WINDOW_START,
     windowEnd: FALLBACK_WINDOW_END,
     windowAuto: true,
+    mode: "minutes",
     selected: preferred.slice(0, MIN_PARTICIPANTS),
     currentUserId,
   };
@@ -637,7 +642,7 @@ async function boot(
     const scheduleIds = new Set<string>();
     for (const schedule of picked) {
       if (!schedule) continue;
-      configIds.add(schedule.time_config_id);
+      if (schedule.time_config_id) configIds.add(schedule.time_config_id);
       scheduleIds.add(schedule.id);
     }
     const slots = new Map<string, HostSlotRow[]>();
@@ -685,16 +690,32 @@ async function boot(
         week_rows: rows.weeks,
       });
 
+      const mode = compareMode(participants);
+      const modeChanged = state.mode !== mode;
+      if (modeChanged) {
+        state.mode = mode;
+        state.windowAuto = true;
+      }
+
       if (state.windowAuto) {
-        const days: number[] = [];
-        for (let d = state.dayFrom; d <= state.dayTo; d += 1) days.push(d);
-        const auto = computeDefaultWindowRange(participants, state.week, days);
-        if (auto) {
-          state.windowStart = auto.start_minute;
-          state.windowEnd = auto.end_minute;
-          syncWindowInputs();
+        if (mode === "slots") {
+          const range = slotWindow(participants);
+          state.windowStart = range.start;
+          state.windowEnd = range.end;
+        } else {
+          const days: number[] = [];
+          for (let d = state.dayFrom; d <= state.dayTo; d += 1) days.push(d);
+          const auto = computeDefaultWindowRange(participants, state.week, days);
+          if (auto) {
+            state.windowStart = auto.start_minute;
+            state.windowEnd = auto.end_minute;
+            syncWindowInputs();
+          }
         }
       }
+
+      // 窗口先落到 state，再按新模式重绘表单，否则节次标签会显示上一模式的分钟值。
+      if (modeChanged) renderForm();
 
       if (
         !Number.isFinite(state.windowStart) ||
@@ -703,7 +724,7 @@ async function boot(
       ) {
         ctx.states.renderError(resultHost, {
           what: "比较窗口无效",
-          why: "结束时间必须晚于开始时间",
+          why: mode === "slots" ? "结束节次必须晚于开始节次" : "结束时间必须晚于开始时间",
           action: "调整「比较窗口」后会自动重新比对",
         });
         return;
@@ -713,9 +734,17 @@ async function boot(
       for (let d = state.dayFrom; d <= state.dayTo; d += 1) {
         const dayParticipants = scopeToWeekday(participants, d);
         const input: CompareInput = {
+          mode,
           week_no: state.week,
           window: { start_minute: state.windowStart, end_minute: state.windowEnd },
-          min_free_minutes: state.minFree,
+          // 节次模式：阈值单位是节（1 节按 45 分钟折算，仅用于把用户选的分钟档位映射成节）。
+          // 0 = 不限，保持 0；其余档位至少折算 1 节。
+          min_free_minutes:
+            mode === "slots"
+              ? state.minFree === 0
+                ? 0
+                : Math.max(1, Math.round(state.minFree / 45))
+              : state.minFree,
           participants: dayParticipants,
         };
         const result = compare(input);
@@ -782,48 +811,79 @@ async function boot(
     form.appendChild(weekdayField(state, false, () => void recompute(), renderForm));
 
     // 比较窗口（可调整；自动模式随参与者/条件更新）
-    const startInput = el("input");
-    startInput.type = "time";
-    startInput.step = "300";
-    startInput.name = "window-start";
-    startInput.value = formatHhmm(state.windowStart);
-    startInput.addEventListener("change", () => {
-      const parsed = parseHhmm(startInput.value);
-      state.windowAuto = false;
-      state.windowStart = parsed === null ? Number.NaN : parsed;
-      void recompute();
-    });
-    const endInput = el("input");
-    endInput.type = "time";
-    endInput.step = "300";
-    endInput.name = "window-end";
-    endInput.value = formatHhmm(state.windowEnd);
-    endInput.addEventListener("change", () => {
-      const parsed = parseHhmm(endInput.value);
-      state.windowAuto = false;
-      state.windowEnd = parsed === null ? Number.NaN : parsed;
-      void recompute();
-    });
-    const windowField = el("div", "field");
-    const windowLabel = el("span", "field-label", "比较窗口");
-    const windowRow = el("div", "window-row");
-    windowRow.append(startInput, el("span", "to", "至"), endInput);
-    windowField.append(windowLabel, windowRow);
-    form.appendChild(windowField);
+    if (state.mode === "slots") {
+      const windowField = el("div", "field");
+      windowField.appendChild(el("span", "field-label", "比较窗口"));
+      windowField.appendChild(
+        el(
+          "span",
+          "tnum",
+          `第 ${state.windowStart}–${Math.max(state.windowStart, state.windowEnd - 1)} 节`,
+        ),
+      );
+      windowField.appendChild(
+        el("p", "hint warn", "按节次比对：有参与者未提供作息，课间与上下课时间不参与计算。"),
+      );
+      form.appendChild(windowField);
+    } else {
+      const startInput = el("input");
+      startInput.type = "time";
+      startInput.step = "300";
+      startInput.name = "window-start";
+      startInput.value = formatHhmm(state.windowStart);
+      startInput.addEventListener("change", () => {
+        const parsed = parseHhmm(startInput.value);
+        state.windowAuto = false;
+        state.windowStart = parsed === null ? Number.NaN : parsed;
+        void recompute();
+      });
+      const endInput = el("input");
+      endInput.type = "time";
+      endInput.step = "300";
+      endInput.name = "window-end";
+      endInput.value = formatHhmm(state.windowEnd);
+      endInput.addEventListener("change", () => {
+        const parsed = parseHhmm(endInput.value);
+        state.windowAuto = false;
+        state.windowEnd = parsed === null ? Number.NaN : parsed;
+        void recompute();
+      });
+      const windowField = el("div", "field");
+      const windowLabel = el("span", "field-label", "比较窗口");
+      const windowRow = el("div", "window-row");
+      windowRow.append(startInput, el("span", "to", "至"), endInput);
+      windowField.append(windowLabel, windowRow);
+      form.appendChild(windowField);
+    }
 
     // 共同空闲最短时长
     const minFreeSelect = el("select");
-    for (const minutes of MIN_FREE_OPTIONS) {
-      const option = el("option", "", minutes === 0 ? "不限" : `${minutes} 分钟`);
-      option.value = String(minutes);
-      option.selected = minutes === state.minFree;
-      minFreeSelect.appendChild(option);
+    if (state.mode === "slots") {
+      for (const slots of [0, 1, 2, 3]) {
+        const option = el("option", "", slots === 0 ? "不限" : `${slots} 节`);
+        option.value = String(slots * 45);
+        option.selected =
+          slots === 0 ? state.minFree === 0 : Math.max(1, Math.round(state.minFree / 45)) === slots;
+        minFreeSelect.appendChild(option);
+      }
+      minFreeSelect.addEventListener("change", () => {
+        state.minFree = Number(minFreeSelect.value);
+        void recompute();
+      });
+      form.appendChild(field("最短空闲（节）", minFreeSelect));
+    } else {
+      for (const minutes of MIN_FREE_OPTIONS) {
+        const option = el("option", "", minutes === 0 ? "不限" : `${minutes} 分钟`);
+        option.value = String(minutes);
+        option.selected = minutes === state.minFree;
+        minFreeSelect.appendChild(option);
+      }
+      minFreeSelect.addEventListener("change", () => {
+        state.minFree = Number(minFreeSelect.value);
+        void recompute();
+      });
+      form.appendChild(field("最短空闲", minFreeSelect));
     }
-    minFreeSelect.addEventListener("change", () => {
-      state.minFree = Number(minFreeSelect.value);
-      void recompute();
-    });
-    form.appendChild(field("最短空闲", minFreeSelect));
 
     // 恢复默认窗口
     const resetField = el("div", "field");

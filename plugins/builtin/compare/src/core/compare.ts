@@ -18,6 +18,7 @@ import {
   mergeIntervals,
   normalizeIntervals,
   toMinuteIntervals,
+  toSlotIntervals,
 } from "./intervals";
 import type {
   BusyByUser,
@@ -153,6 +154,9 @@ export function compare(input: CompareInput): CompareResult {
   const windowStart = Number(window.start_minute);
   const windowEnd = Number(window.end_minute);
   const minFree = Number(input?.min_free_minutes ?? 0);
+  // slots 模式：任一参与者没有作息时由调用方指定；所有人统一按节次区间算，
+  // 禁止把「分钟」和「节次」混在一条轴上。
+  const mode = input?.mode === "slots" ? "slots" : "minutes";
 
   const noDataUserIds: string[] = [];
   const busyByUser: BusyByUser = [];
@@ -161,7 +165,10 @@ export function compare(input: CompareInput): CompareResult {
       noDataUserIds.push(p.user_id);
       continue;
     }
-    const intervals = toMinuteIntervals(p.entries ?? [], p.slots ?? [], weekNo);
+    const intervals =
+      mode === "slots"
+        ? toSlotIntervals(p.entries ?? [], weekNo)
+        : toMinuteIntervals(p.entries ?? [], p.slots ?? [], weekNo);
     busyByUser.push([p.user_id, mergeIntervals(intervals)]);
   }
 

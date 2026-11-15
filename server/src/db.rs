@@ -34,7 +34,55 @@ pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
     if !has_column(conn, "schedule_entries", "extras")? {
         conn.execute("ALTER TABLE schedule_entries ADD COLUMN extras TEXT", [])?;
     }
+    // 3.0：time_config_id 允许 NULL（无作息用户只按节次比对）。
+    // SQLite 不能直接去掉 NOT NULL，只能重建表；外键暂时关闭，RENAME 后引用回到 schedules。
+    if column_not_null(conn, "schedules", "time_config_id")? {
+        conn.execute_batch(
+            "PRAGMA foreign_keys=OFF;
+             BEGIN;
+             CREATE TABLE schedules_new (
+               id TEXT PRIMARY KEY,
+               owner_id TEXT NOT NULL REFERENCES users(id),
+               term_name TEXT NOT NULL,
+               term_start_date TEXT NOT NULL,
+               term_end_date TEXT NOT NULL,
+               total_weeks INTEGER NOT NULL,
+               time_config_id TEXT REFERENCES time_configs(id),
+               status TEXT NOT NULL CHECK(status IN ('draft','published','archived')),
+               is_current INTEGER NOT NULL DEFAULT 0,
+               version INTEGER NOT NULL,
+               published_at TEXT,
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL,
+               schema_version INTEGER NOT NULL
+             );
+             INSERT INTO schedules_new
+               SELECT id, owner_id, term_name, term_start_date, term_end_date,
+                      total_weeks, time_config_id, status, is_current, version,
+                      published_at, created_at, updated_at, schema_version
+               FROM schedules;
+             DROP TABLE schedules;
+             ALTER TABLE schedules_new RENAME TO schedules;
+             CREATE UNIQUE INDEX IF NOT EXISTS idx_schedules_current
+               ON schedules(owner_id, term_name) WHERE is_current = 1 AND status = 'published';
+             COMMIT;
+             PRAGMA foreign_keys=ON;",
+        )?;
+    }
     Ok(())
+}
+
+fn column_not_null(conn: &Connection, table: &str, column: &str) -> Result<bool, rusqlite::Error> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            let not_null: i64 = row.get(3)?;
+            return Ok(not_null != 0);
+        }
+    }
+    Ok(false)
 }
 
 fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool, rusqlite::Error> {

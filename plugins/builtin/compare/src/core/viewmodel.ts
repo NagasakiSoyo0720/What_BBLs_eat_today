@@ -5,7 +5,7 @@
 // - 无数据参与者单独成列并标「无数据」，不参与空闲口径；
 // - 全部参与者无数据时不产出任何「空闲」声明（防止把无数据当空闲）。
 
-import { findSlot, formatHhmm, parseHhmm, toMinuteIntervals } from "./intervals";
+import { findSlot, formatHhmm, parseHhmm, toMinuteIntervals, toSlotIntervals } from "./intervals";
 import type {
   CompareEntry,
   CompareInput,
@@ -163,7 +163,23 @@ function percentOf(minute: number, windowStart: number, span: number): number {
   return round4(((minute - windowStart) / span) * 100);
 }
 
-function buildRulerTicks(windowStart: number, windowEnd: number, span: number): RulerTickView[] {
+function buildRulerTicks(
+  windowStart: number,
+  windowEnd: number,
+  span: number,
+  mode: "minutes" | "slots" = "minutes",
+): RulerTickView[] {
+  if (mode === "slots") {
+    const ticks: RulerTickView[] = [];
+    for (let slot = Math.max(1, windowStart); slot <= windowEnd; slot += 1) {
+      ticks.push({
+        minute: slot,
+        text: `第${slot}节`,
+        top_pct: percentOf(slot, windowStart, span),
+      });
+    }
+    return ticks;
+  }
   const minutes: number[] = [];
   if (windowEnd > windowStart) {
     const push = (m: number) => {
@@ -230,6 +246,15 @@ export function buildCompareView(
   options: CompareViewOptions = {},
 ): CompareDayView {
   const participants = input.participants ?? [];
+  const mode = input.mode === "slots" ? "slots" : "minutes";
+  const timeLabelOf = (start: number, end: number): string =>
+    mode === "slots"
+      ? end - 1 > start
+        ? `第 ${start}–${end - 1} 节`
+        : `第 ${start} 节`
+      : formatTimeRange(start, end);
+  const durationLabelOf = (value: number): string =>
+    mode === "slots" ? `${value} 节` : formatDuration(value);
   const weekLabel = options.week_label ?? `第 ${input.week_no} 周`;
   const weekday = options.weekday ?? 0;
   const dayLabel = weekday > 0 ? weekdayLabel(weekday) : "当日";
@@ -275,7 +300,10 @@ export function buildCompareView(
 
     const entryById = new Map<string, CompareEntry>();
     for (const entry of p.entries) entryById.set(entry.id, entry);
-    const intervals = toMinuteIntervals(p.entries, p.slots, Number(input.week_no));
+    const intervals =
+      mode === "slots"
+        ? toSlotIntervals(p.entries, Number(input.week_no))
+        : toMinuteIntervals(p.entries, p.slots, Number(input.week_no));
     base.entry_count = intervals.length;
 
     const blocks: CompareBlockView[] = [];
@@ -297,7 +325,7 @@ export function buildCompareView(
         teacher: entry?.teacher ?? "",
         start: iv.start,
         end: iv.end,
-        time_label: formatTimeRange(iv.start, iv.end),
+        time_label: timeLabelOf(iv.start, iv.end),
         top_pct: percentOf(start, windowStart, span),
         height_pct: percentOf(end, windowStart, span) - percentOf(start, windowStart, span),
         conflict: others.length > 0,
@@ -309,7 +337,8 @@ export function buildCompareView(
     base.blocks = blocks;
     base.outside_count = outside;
     base.conflict_count = blocks.filter((b) => b.conflict).length;
-    base.busy_label = intervals.length === 0 ? "无课" : `${intervals.length} 节课`;
+    base.busy_label =
+      intervals.length === 0 ? "无课" : `${intervals.length} ${mode === "slots" ? "节" : "节课"}`;
     columns.push(base);
   });
 
@@ -319,7 +348,7 @@ export function buildCompareView(
     ? result.timeline_segments.map((seg) => {
         const busyNames = seg.busy_user_ids.map(nameOf);
         const label = segmentLabel(seg.kind, seg.busy_user_ids.length, dataParticipants);
-        const timeLabel = formatTimeRange(seg.start, seg.end);
+        const timeLabel = timeLabelOf(seg.start, seg.end);
         return {
           start: seg.start,
           end: seg.end,
@@ -337,8 +366,8 @@ export function buildCompareView(
     : [];
 
   const toIntervalView = (iv: MinuteInterval): CompareIntervalView => {
-    const timeLabel = formatTimeRange(iv.start, iv.end);
-    const durationLabel = formatDuration(iv.end - iv.start);
+    const timeLabel = timeLabelOf(iv.start, iv.end);
+    const durationLabel = durationLabelOf(iv.end - iv.start);
     return {
       start: iv.start,
       end: iv.end,
@@ -361,10 +390,10 @@ export function buildCompareView(
     .map((c) => ({ user_id: c.user_id, display_name: c.display_name, label: "无数据" }));
 
   const freeNote = commonFree.length > 0
-    ? `共 ${commonFree.length} 段达到 ${threshold} 分钟`
-    : `没有达到 ${threshold} 分钟的共同空闲`;
+    ? `共 ${commonFree.length} 段达到 ${durationLabelOf(threshold)}`
+    : `没有达到 ${durationLabelOf(threshold)}的共同空闲`;
 
-  const windowLabel = formatTimeRange(windowStart, windowEnd);
+  const windowLabel = timeLabelOf(windowStart, windowEnd);
   const summary = hasAnyData
     ? `冲突 ${conflicts.count} 处 ・ 共同忙碌 ${commonBusy.length} 段 ・ 共同空闲 ${commonFree.length} 段`
     : "所选参与者均无已发布课表，不产生空闲结论";
@@ -377,10 +406,10 @@ export function buildCompareView(
     window_end: windowEnd,
     window_label: windowLabel,
     threshold_minutes: threshold,
-    threshold_label: `最短空闲 ${threshold} 分钟`,
+    threshold_label: `最短空闲 ${durationLabelOf(threshold)}`,
     title: `${dayLabel} · ${windowLabel}`,
     summary,
-    ruler_ticks: buildRulerTicks(windowStart, windowEnd, span),
+    ruler_ticks: buildRulerTicks(windowStart, windowEnd, span, mode),
     columns,
     segments,
     common_busy: commonBusy,

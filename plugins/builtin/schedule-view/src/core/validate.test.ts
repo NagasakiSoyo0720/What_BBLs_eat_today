@@ -140,7 +140,8 @@ describe("validateScheduleDraftInput", () => {
       ),
     ).toBe(true);
     expect(validateScheduleDraftInput({ ...base, total_weeks: 0 }).length).toBeGreaterThan(0);
-    expect(validateScheduleDraftInput({ ...base, time_config_id: "" }).length).toBeGreaterThan(0);
+    // 作息可选：空配置表示只按节次比对，不再报错。
+    expect(validateScheduleDraftInput({ ...base, time_config_id: "" }).length).toBe(0);
   });
 });
 

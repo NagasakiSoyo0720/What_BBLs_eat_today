@@ -1123,12 +1123,13 @@ function buildCreateForm(
   weeks.type = "number";
   grid.appendChild(field("教学周总数", weeks));
   const config = el("select");
+  config.appendChild(new Option("不提供作息（按节次比对）", ""));
   for (const c of configs) {
     const opt = el("option", "", `${c.name}（v${c.version}）`);
     opt.value = c.id;
     config.appendChild(opt);
   }
-  config.value = state.createForm.time_config_id || configs[0].id;
+  config.value = state.createForm.time_config_id || configs[0]?.id || "";
   config.addEventListener("change", () => {
     state.createForm.time_config_id = config.value;
   });
@@ -1159,7 +1160,7 @@ function buildCreateForm(
       term_start_date: state.createForm.term_start_date,
       term_end_date: state.createForm.term_end_date,
       total_weeks: Number(state.createForm.total_weeks),
-      time_config_id: config.value,
+      time_config_id: config.value || null,
     };
     const errors = validateScheduleDraftInput(input);
     if (errors.length > 0) {

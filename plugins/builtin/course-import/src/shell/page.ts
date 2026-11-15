@@ -518,7 +518,7 @@ class PdfImportPage {
       if (this.state.configs.length === 0) {
         this.state.selectedConfigId = null;
         this.state.binding.timeConfigId = null;
-        this.addNotice("没有可用的作息时间配置。请先在课表视图创建时间配置，否则无法映射真实时间与发布。");
+        this.addNotice("没有作息时间配置：课表将只按节次比对（不映射真实分钟），仍可上传与发布。");
         return;
       }
       const keep = this.state.configs.find((c) => c.id === this.state.selectedConfigId);
@@ -2500,7 +2500,19 @@ class PdfImportPage {
 
     const config = el("div", "pi-field");
     config.appendChild(el("label", "", "时间配置"));
-    config.appendChild(el("div", "", this.configLabel(this.state.binding.timeConfigId)));
+    const configSelect = el("select");
+    configSelect.setAttribute("aria-label", "时间配置");
+    configSelect.appendChild(new Option("不提供作息（按节次比对）", ""));
+    for (const item of this.state.configs) {
+      configSelect.appendChild(new Option(`${item.name} · v${item.version}`, item.id));
+    }
+    configSelect.value = this.state.binding.timeConfigId ?? "";
+    configSelect.addEventListener("change", () => {
+      this.state.selectedConfigId = configSelect.value || null;
+      this.applyBinding({ timeConfigId: configSelect.value || null });
+      if (configSelect.value) void this.loadSlots();
+    });
+    config.appendChild(configSelect);
     grid.appendChild(config);
 
     box.appendChild(grid);
@@ -2508,7 +2520,7 @@ class PdfImportPage {
   }
 
   private configLabel(configId: string | null): string {
-    if (!configId) return "未绑定";
+    if (!configId) return "未提供作息（按节次比对）";
     const config = this.state.configs.find((c) => c.id === configId);
     return config ? `${config.name} · v${config.version}` : configId;
   }

@@ -189,7 +189,9 @@ pub struct Schedule {
     /// YYYY-MM-DD 学期结束日
     pub term_end_date: String,
     pub total_weeks: i64,
-    pub time_config_id: String,
+    /// 作息配置；`None` 表示用户未提供作息，课表只按节次参与比对。
+    #[serde(default)]
+    pub time_config_id: Option<String>,
     pub status: ScheduleStatus,
     /// 列 DEFAULT 0；JSON 序列化为 true/false
     pub is_current: bool,

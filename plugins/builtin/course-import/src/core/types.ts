@@ -190,6 +190,7 @@ export interface PublishInput {
     term_start_date: string;
     term_end_date: string;
     total_weeks: number;
+    /** null = 未提供作息，只按节次比对。 */
     time_config_id: string | null;
   };
   entries: PublishEntry[];

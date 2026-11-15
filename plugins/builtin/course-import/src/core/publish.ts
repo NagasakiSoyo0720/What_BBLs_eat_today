@@ -39,9 +39,7 @@ export function validateBinding(binding: ScheduleBinding): ValidationIssue[] {
   if (!Number.isInteger(binding.totalWeeks) || binding.totalWeeks < 1 || binding.totalWeeks > 30) {
     add("TOTAL_WEEKS_INVALID", "totalWeeks", "学期总周数应为 1–30 的整数。");
   }
-  if (!binding.timeConfigId) {
-    add("TIME_CONFIG_REQUIRED", "timeConfigId", "未绑定作息时间配置。");
-  }
+  // 作息可选：不绑定时间配置时，课表只按节次参与比对（§6.4 节次模式）。
   if (!binding.ownerId) {
     add("OWNER_REQUIRED", "ownerId", "缺少课表所有者（请先登录）。");
   }
