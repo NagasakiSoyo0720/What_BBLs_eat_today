@@ -931,29 +931,35 @@ class PdfImportPage {
     box.appendChild(briefArea);
 
     const actions = el("div", "pi-actions");
-    actions.appendChild(button("复制说明（交给 Agent）", () => {
-      void this.copyText(briefArea.value, "教务取数说明已复制；交给本机 Agent 或自己照着做。");
-    }));
-    // 打开/抓取都是一次点击 = 一次对教务的实际访问：在飞时置灰并改文案，
-    // 冷却期内的点击由 runAction 直接挡掉，避免连点重复访问。
+    // 一屏一个主操作：打开/抓取放主行，其余取数方式收进「更多方式」。
     const busyOpen = this.inFlight.has("edu-open");
     const busyCapture = this.inFlight.has("edu-capture");
     const openButton = button(
       busyOpen ? "正在启动浏览器…" : "用内置浏览器打开教务",
       () => void this.openEduInAppBrowser(),
+      "primary",
     );
     openButton.disabled = busyOpen;
     actions.appendChild(openButton);
     const captureButton = button(
       busyCapture ? "正在读取页面…" : "抓取当前页面",
       () => void this.captureFromBrowser(),
-      "secondary",
     );
     captureButton.disabled = busyCapture;
     actions.appendChild(captureButton);
-    actions.appendChild(button("用系统浏览器打开", () => void this.openEduPortal(), "secondary"));
-    actions.appendChild(button("从下载目录找课表", () => void this.scanDownloads(), "secondary"));
-    actions.appendChild(button("我已拿到课表文本，去粘贴", () => this.startPaste(), "secondary"));
+    const more = document.createElement("details");
+    more.className = "pi-more";
+    const moreSummary = document.createElement("summary");
+    moreSummary.textContent = "更多方式";
+    const moreBox = el("div", "pi-more-menu");
+    moreBox.appendChild(button("复制说明（交给 Agent）", () => {
+      void this.copyText(briefArea.value, "教务取数说明已复制；交给本机 Agent 或自己照着做。");
+    }));
+    moreBox.appendChild(button("用系统浏览器打开", () => void this.openEduPortal()));
+    moreBox.appendChild(button("从下载目录找课表", () => void this.scanDownloads()));
+    moreBox.appendChild(button("我已拿到课表文本，去粘贴", () => this.startPaste()));
+    more.append(moreSummary, moreBox);
+    actions.appendChild(more);
     box.appendChild(actions);
 
     // 候选文件列表：导出完直接点，不用再去文件管理器里翻。
@@ -2435,6 +2441,7 @@ class PdfImportPage {
     const publishButton = button(
       this.state.publishLoading ? "正在提交…" : "确认并发布",
       () => void this.doPublish(),
+      "primary",
     );
     publishButton.disabled = reasons.length > 0 || this.state.publishLoading;
     if (this.state.publishLoading) publishButton.setAttribute("aria-busy", "true");

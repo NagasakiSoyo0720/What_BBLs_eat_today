@@ -13,9 +13,10 @@ export const PLUGIN_CSS = `
   font-size: var(--text-1); color: var(--color-text-muted);
   display: flex; flex-direction: column; gap: 2px; min-width: 0;
 }
-.pi-step-no { font-weight: var(--weight-title); color: var(--color-text); }
+.pi-step-no { font-family: var(--font-mono); font-weight: var(--weight-title); color: var(--color-text); }
 .pi-step[data-state="active"] {
-  border-color: var(--color-accent); background: var(--color-accent-bg); color: var(--color-text);
+  border-color: var(--color-accent); border-left: 3px solid var(--color-accent);
+  background: var(--color-accent-bg); color: var(--color-text);
 }
 .pi-step[data-state="done"] { border-color: var(--color-success); }
 .pi-step[data-state="blocked"] {
@@ -71,6 +72,14 @@ export const PLUGIN_CSS = `
 .pi-draft-row[data-conflict="true"] td { background: var(--color-danger-bg); }
 .pi-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .pi-actions button { padding: var(--space-1) var(--space-3); }
+/* 次级动作收口：不常用的取数方式进「更多方式」，主行只留一个主按钮 + 一个伴生动作。 */
+.pi-more { position: relative; }
+.pi-more > summary { list-style: none; cursor: pointer; color: var(--color-text-muted); font-size: var(--text-2); padding: var(--space-1) var(--space-2); }
+.pi-more > summary::-webkit-details-marker { display: none; }
+.pi-more > summary::after { content: " ▾"; font-size: var(--text-1); }
+.pi-more-menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 20; min-width: 200px; display: flex; flex-direction: column; gap: 2px; padding: var(--space-1); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-2); box-shadow: var(--shadow-overlay); }
+.pi-more-menu button { text-align: left; border: none; padding: var(--space-2) var(--space-3); border-radius: var(--radius-1); background: transparent; }
+.pi-more-menu button:hover { background: var(--color-surface-inset); }
 .pi-badge {
   display: inline-flex; align-items: center; gap: var(--space-1);
   font-size: var(--text-1); line-height: 1.4; padding: 0 var(--space-2);
