@@ -1284,6 +1284,13 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 四要素：目标环境=阿里云 ECS（Ubuntu 24.04，systemd，`/opt/sched`，4 用户 / 6 课表，integrity ok）；备份 `/root/sched-backup-2026-11-16-0154`（`data/` + `.env` + `sched-server-3.0.0`，18 MB）；版本 3.2.0 / 包哈希 `fb1f053c958865959558b70b275183314242b6578002f2868f47551a004a7253`（上传后二次校验一致）；回滚=换回备份里的 3.0.0 二进制，schema 未变无需回灌数据。
 - 结果：`systemctl is-active/is-enabled` 均正常；本地与公网 `hello` 均为 `serverVersion=3.2.0`、`DEV-GUIDE-3.2`、schema `[1,1]`；`/`→404、`/api/v1/users`→401、`/api/dev-guide` 23,382 B；管理员登录 200（role=admin）；日志无 error/panic；DB 仍为 4 用户 / 6 课表、integrity ok；证书与指纹未变（有效期至 2046-01-01）。临时升级包与解包目录已清理，备份保留。
 
+**发布包重建与本机升级（2026-11-16）**
+
+- 六个 `.schedpkg` 按当前工作树重打并逐个 `verify` OK：schedule-view 119,535 B、kernel 1,945,024 B、course-import 132,429 B、compare 46,582 B、discussion 42,942 B、onboarding-admin 64,103 B。
+- 安装包用 `release-defaults.json` 的生产地址与指纹重出：`setup-3.2.0-x64.exe` **315,769,371 B**，SHA-256 `949b49f1fa21d833000c3305d70c87ea801926ff0d3c33f2b1c22a03ca1dab24`；服务器包未变（`fb1f053c…7253`，与线上一致）。
+- `make-release-3.2.0.mjs` 重新归集 13 个文件并重算 `SHA256SUMS.txt`，`--verify` 全部一致。
+- 本机：静默卸载旧装 → 清理残留 → 全新安装该包；首启 `config.toml` 实测写入 `https://sched.example.com:8443` 与 `YOUR_CERT_SHA256_ELLIPSIS`，首页「尚未登录」与登录入口渲染正常，运行时无异常；`hello` 返回 3.2.0。
+
 **口径变化**：完成 63 → 74，缺证据 29 → 18（C1–C4、C7–C9、C12、D10、H9、G11 转完成；F 组按用户认可保留缺口）；H12 补记生产升级四要素。
 
 **门禁实测**
