@@ -1205,7 +1205,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | H9 | 完成 | `03-schedule.png`/`04-current-week.png`：100 分钟跨度渲染为 100px 高块，与 RM 几何字段一致 |
 | H10 | 完成 | `cargo test -p sched-client` 96 passed / 0 failed（2 ignored 为真实浏览器用例）；顺带修正两条按旧版本写的断言 |
 | H11 | 缺证据 | E2E 八场景需 U7.2 |
-| H12 | 完成 | 本轮未部署；部署四要素已写入纪律 |
+| H12 | 完成 | 2026-11-16 按四要素把生产服务器 `sched.example.com:8443` 从 3.0.0 升到 3.2.0：目标环境=阿里云 ECS（Ubuntu，systemd）；备份 `/root/sched-backup-2026-11-16-0154`（data + .env + 3.0.0 二进制）；版本 3.2.0 / 包哈希 `fb1f053c…7253`；回滚=换回备份二进制。升级后 hello=3.2.0、指纹不变、管理员登录 200、DB 4 用户/6 课表完整 |
 
 #### 合计（92/92 有条目）
 
@@ -1278,7 +1278,13 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 **门禁**：typecheck 通过、676 passed / 0 failed、build 通过、7/7 机械检查通过；客户端二进制经 `cargo tauri build --no-bundle` 重出并替换本机安装副本（原件备份在 `.work/sched-client-installed-3.2.0.exe.bak`）。
 
-**口径变化**：完成 63 → 74，缺证据 29 → 18（C1–C4、C7–C9、C12、D10、H9、G11 转完成；F 组按用户认可保留缺口）。
+**生产服务器升级（2026-11-16）**
+
+- 现状核对：`https://sched.example.com:8443` 证书指纹 `YOUR_CERT_SHA256_ELLIPSIS`，与 `scripts/release-defaults.json` 完全一致，**不需要重打包**；升级前服务器仍在 3.0.0。
+- 四要素：目标环境=阿里云 ECS（Ubuntu 24.04，systemd，`/opt/sched`，4 用户 / 6 课表，integrity ok）；备份 `/root/sched-backup-2026-11-16-0154`（`data/` + `.env` + `sched-server-3.0.0`，18 MB）；版本 3.2.0 / 包哈希 `fb1f053c958865959558b70b275183314242b6578002f2868f47551a004a7253`（上传后二次校验一致）；回滚=换回备份里的 3.0.0 二进制，schema 未变无需回灌数据。
+- 结果：`systemctl is-active/is-enabled` 均正常；本地与公网 `hello` 均为 `serverVersion=3.2.0`、`DEV-GUIDE-3.2`、schema `[1,1]`；`/`→404、`/api/v1/users`→401、`/api/dev-guide` 23,382 B；管理员登录 200（role=admin）；日志无 error/panic；DB 仍为 4 用户 / 6 课表、integrity ok；证书与指纹未变（有效期至 2046-01-01）。临时升级包与解包目录已清理，备份保留。
+
+**口径变化**：完成 63 → 74，缺证据 29 → 18（C1–C4、C7–C9、C12、D10、H9、G11 转完成；F 组按用户认可保留缺口）；H12 补记生产升级四要素。
 
 **门禁实测**
 
