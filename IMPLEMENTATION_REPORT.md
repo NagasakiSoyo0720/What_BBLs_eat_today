@@ -1305,3 +1305,38 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | WSL systemd（H3）/ 双实例迁移（G9） | 手工实测通过，详见 H3、G9 行 |
 
 **口径变化**：完成 56 → 63，未完成 1 → 0，缺证据 35 → 29（B6、E7、H10、H3、G9 补齐，G3、G8 由全量客户端测试关闭；H5 静态半边入库）。
+
+---
+
+## WBET 改名与视觉改版（2026-11-16）
+
+**需求**：① 产品名改 `What_BBLs_eat_today`，简称 `WBET`；② 同一界面不要平铺太多同级按钮，分层放；③ 整体风格对齐 Hermes 官网（https://hermes-agent.nousresearch.com/ ）；④ 给下一位接手者写交接文档（`WBET_交接_UI改版.md`，已单独交付）。
+
+**口径**：只改用户可见层。crate 名 `sched-*`、插件 ID、路由 `/plugins/{pluginId}`、`com.sched.client`、数据库表与字段、数据目录均不变。`productName` 由 `sched-client` 改为 `WBET`，安装目录随之变为 `%PROGRAMFILES%\WBET`（旧装需先卸载）。
+
+**设计参考**：直接抓 Hermes 首页与其 8 个 CSS chunk，提取 `--hermes-*` 变量：primary `#0000f2`、accent `#f2f200`、paper `#f2f2f2`、neutral `#616191`、radius 0/3/6px、hairline 0.5px、等宽字承载命令与元信息。记录见 `.work/design-ref/hermes-notes.md`。不搬字体、logo 与文案。
+
+**落地**
+
+1. `frontend/src/tokens.css` v2：变量名与层结构不变，只改值（paper 底、电光蓝主色、荧光黄小块强调、2px/6px 圆角、hairline）；新增 display 字阶 28/44px、等宽字栈、`--color-highlight`、`--color-accent-hover/pressed`、`--nav-width`、`--content-max`。20 个 `--sv-*` 全部保留。
+2. 壳层：导航分三层（品牌块 `WBET` + 长名副标 / 直达「首页·课表·导入」/ 「更多」收起其余插件与设置）；首页从「表格 + 状态行」改为 Hermes 结构：主张式标题 + 一句话定位 + 两个动作（进入课表、首次使用引导）+ 编号能力块 + FAQ 折叠；登录页与设置页同语言。插件 Shadow Root 的默认按钮改为描边次级，新增 `.primary` / `.danger` / `.link` 三档，一屏只留一个主按钮。
+3. 课表页：工具栏 12 个同级按钮收敛为「周切换主操作组 + 形态分段控件 + ⋯ 菜单（全部周/缩放/刷新）」；课程卡改为白底 + 左侧强调条；移动端工具栏换行、菜单左对齐。
+4. **修掉一个既有视觉缺陷**：V3.2 组件重构后，`components/**` 产出的类名（`.sv-week-col`、`.sv-week-cols`、`.sv-week-ruler`、`.sv-ratio`、`.sv-notice-*` 等）与 `styles.ts` 规则（`.sv-day`、`.sv-ruler` 等）不一致，周表实际退化成单列堆叠，移动卡、通知与选择器也没有样式。本次按实际 DOM 重写 `styles.ts`，并按 RenderModel 的分钟几何补横线层（`.sv-week-lines`），不引入第二套时间换算。
+5. 导入页：stepper 当前步改为左侧强调条 + 等宽编号；教务取数原本 5 个并排按钮收成「用内置浏览器打开教务（主）+ 抓取当前页面 + 更多方式」；发布按钮标 `.primary`。
+6. 改名扫尾：`frontend/src/index.html`、`client/tauri.conf.json`（productName 与窗口 title）、`onboarding-admin` 交接文案、`scripts/assets/system/manifest.json`、`README.md`、`docs/架构现状_2026-11-15.md`、`docs/续作交接.md`、`scripts/checks/browser-smoke.mjs` 标题断言、`scripts/gen-icon.mjs` 与 `client/icons/icon.ico`（电光蓝底 + 白色 W + 荧光黄底线）。
+
+**证据**：`.work/evidence-wbet/`（`home-1440x900.png`、`home-1024x768.png`、`home-767x900.png`、`schedule-1440x900.png`、`schedule-767x900.png`、`client-first-run.png`、`client-schedule.png`、`capture-report.json`）；课表页静态预览生成器 `.work/preview/schedule-preview.ts`（契约夹具 → RenderModel → 单页 HTML，供截图核对）；客户端首屏由 `.work/app-probe.mjs` 走 WebView2 CDP 回读并截图。
+
+**门禁实测**
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | 676 passed / 0 failed（68 文件） |
+| `npm run build` | 通过（app.js 786.7 kb） |
+| `node scripts/checks/run-all.mjs` | 7/7 通过 |
+| `node scripts/checks/browser-smoke.mjs` | passed（title=`WBET · What_BBLs_eat_today`，h1 非空，无未捕获异常） |
+
+**发布**：`node scripts/build-installer.mjs` 重打安装包（新前端内嵌），产物 `WBET_3.2.0_x64-setup.exe` → `release/artifacts/setup-3.2.0-x64.exe`，**315,787,134 B**，SHA-256 `f835149402d8a3ed3c04cf243afffb6ac57be70932d52a906f22b89af39df93c`。`scripts/make-release-3.2.0.mjs` 重新归集 13 个文件并重算 `SHA256SUMS.txt`，`--verify` 全部一致；服务器包未变（`fb1f053c…7253`）。服务器不动。
+
+**本机升级验证**：备份旧数据到 `.work/backup-sched-client-20261116/`（233.7 MB）→ 静默卸载旧 `%LOCALAPPDATA%\sched-client` → 静默安装新包（`%LOCALAPPDATA%\WBET`，`sched-client.exe` FileVersion 3.2.0）→ 把旧 `data/` 迁到新安装目录。首启 WebView2 CDP 回读：窗口标题 `WBET · What_BBLs_eat_today`、导航三层、能力块 #1 课表…#5 引导与管理、同步状态 `Connected`（游标 449）、`config.toml` 仍为生产地址与指纹 `YOUR_CERT_SHA256_ELLIPSIS`；课表页周表七列、时间轴与课程卡正常，无运行时异常。
