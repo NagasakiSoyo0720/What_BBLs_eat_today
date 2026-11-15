@@ -1,0 +1,65 @@
+{
+  "name": "slots-threshold-filter",
+  "description": "节次模式阈值按节过滤：窗口 [1,10) 覆盖第 1~9 节，min_free_minutes=2 的单位是「节」而非分钟；第 4 节 [4,5) 只有 1 节的空隙被过滤，第 7-8 节 [7,9) 恰好 2 节保留（等于阈值不过滤），共同空闲与时间轴标尺语义均为「第 N 节」。",
+  "input": {
+    "mode": "slots",
+    "week_no": 6,
+    "window": { "start_minute": 1, "end_minute": 10 },
+    "min_free_minutes": 2,
+    "participants": [
+      {
+        "user_id": "u-luo",
+        "display_name": "罗晓峰",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:50", "end_time": "09:35" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "09:50", "end_time": "10:35" },
+          { "weekday": 1, "slot_no": 4, "label": "第4节", "start_time": "10:40", "end_time": "11:25" },
+          { "weekday": 1, "slot_no": 5, "label": "第5节", "start_time": "13:30", "end_time": "14:15" },
+          { "weekday": 1, "slot_no": 6, "label": "第6节", "start_time": "14:20", "end_time": "15:05" }
+        ],
+        "entries": [
+          { "id": "e-luo-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "中国近现代史纲要", "teacher": "何静", "weeks": [6] },
+          { "id": "e-luo-2", "weekday": 1, "start_slot_no": 5, "end_slot_no": 6, "course_name": "大学化学", "teacher": "郑楠", "weeks": [6] }
+        ]
+      },
+      {
+        "user_id": "u-shi",
+        "display_name": "石慧",
+        "has_published_schedule": true,
+        "slots": [],
+        "entries": [
+          { "id": "e-shi-1", "weekday": 1, "start_slot_no": 3, "end_slot_no": 3, "course_name": "概率论与数理统计", "teacher": "唐磊", "weeks": [6] },
+          { "id": "e-shi-2", "weekday": 1, "start_slot_no": 9, "end_slot_no": 9, "course_name": "形势与政策", "teacher": "许安", "weeks": [6] }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": [],
+    "busy_by_user": {
+      "u-luo": [
+        { "start": 1, "end": 3, "source_entry_ids": ["e-luo-1"] },
+        { "start": 5, "end": 7, "source_entry_ids": ["e-luo-2"] }
+      ],
+      "u-shi": [
+        { "start": 3, "end": 4, "source_entry_ids": ["e-shi-1"] },
+        { "start": 9, "end": 10, "source_entry_ids": ["e-shi-2"] }
+      ]
+    },
+    "pairwise_conflicts": [],
+    "common_busy": [],
+    "common_free": [
+      { "start": 7, "end": 9, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 1, "end": 3, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-luo"] },
+      { "start": 3, "end": 4, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-shi"] },
+      { "start": 4, "end": 5, "kind": "ALL_FREE", "busy_user_ids": [] },
+      { "start": 5, "end": 7, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-luo"] },
+      { "start": 7, "end": 9, "kind": "ALL_FREE", "busy_user_ids": [] },
+      { "start": 9, "end": 10, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-shi"] }
+    ]
+  }
+}

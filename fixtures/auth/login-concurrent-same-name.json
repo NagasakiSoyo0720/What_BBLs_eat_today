@@ -1,0 +1,28 @@
+{
+  "name": "login-concurrent-same-name",
+  "specRef": "SPEC-3.2 §4.1(5)",
+  "description": "4 个并发请求同时用同一新用户名与正确固定密码占坑：只允许产生一条用户记录；首个请求建号，其余请求按已有账号登录，4 个响应全部为 200，任何响应都不得出现 USERNAME_TAKEN。",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "username": "孟繁星",
+      "password": "<FIXED_PASSWORD>"
+    }
+  },
+  "concurrency": 4,
+  "preconditions": {
+    "usersCount": 0,
+    "existingUsernames": [],
+    "targetUserStatus": null,
+    "passwordCorrect": true
+  },
+  "expected": {
+    "usersAdded": 1,
+    "responses": [200, 200, 200, 200],
+    "forbiddenErrorCodes": ["USERNAME_TAKEN"],
+    "loginEvents": 4,
+    "writes": { "users": 1, "change_log": 1, "sessions": 4, "login_events": 4 },
+    "mechanism": "BEGIN IMMEDIATE 串行化：首个事务建号提交，其余事务命中「用户名已存在」分支并正常登录"
+  }
+}

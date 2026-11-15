@@ -8,7 +8,7 @@
 // 依赖：cargo-tauri 已安装在项目内 .toolchain；devkit zip 由 scripts/devkit.mjs 生成。
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -77,13 +77,19 @@ run(
   path.join(ROOT, "client"),
 );
 
-// 6. 归位为 release 命名
+// 6. 归位为 release 命名（必须按本次版本精确匹配，避免误取旧版本产物）
 const bundleDir = path.join(ROOT, "target", "release", "bundle", "nsis");
-const produced = readdirSync(bundleDir).find((n) => n.endsWith("-setup.exe"));
+const expected = `sched-client_${ver}_x64-setup.exe`;
+const candidates = readdirSync(bundleDir).filter((n) => n.endsWith("-setup.exe"));
+const produced = candidates.includes(expected)
+  ? expected
+  : candidates
+      .map((n) => ({ n, t: statSync(path.join(bundleDir, n)).mtimeMs }))
+      .sort((a, b) => b.t - a.t)[0]?.n;
 if (!produced) throw new Error(`未找到 NSIS 安装包：${bundleDir}`);
 const artifacts = path.join(ROOT, "release", "artifacts");
 mkdirSync(artifacts, { recursive: true });
 const target = path.join(artifacts, `setup-${ver}-x64.exe`);
 rmSync(target, { force: true });
 copyFileSync(path.join(bundleDir, produced), target);
-console.log(`installer -> ${target}`);
+console.log(`installer -> ${target} (from ${produced})`);

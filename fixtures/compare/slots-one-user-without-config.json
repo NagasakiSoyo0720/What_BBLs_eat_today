@@ -1,0 +1,83 @@
+{
+  "name": "slots-one-user-without-config",
+  "description": "节次模式异构作息 + 缺作息 + 无数据：陈思远有 4 节作息、李佳颖有 3 节作息且钟点各不相同，冯一凡没有作息（slots 为空）→ 整场仍按节次整数区间 [start_slot_no, end_slot_no+1) 计算，作息钟点一律不参与，不混分钟；许恬无已发布课表，只进 no_data_user_ids，绝不当作空闲计入共同空闲与时间轴。",
+  "input": {
+    "mode": "slots",
+    "week_no": 4,
+    "window": { "start_minute": 1, "end_minute": 7 },
+    "min_free_minutes": 1,
+    "participants": [
+      {
+        "user_id": "u-chen",
+        "display_name": "陈思远",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:50", "end_time": "09:35" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 1, "slot_no": 4, "label": "第4节", "start_time": "10:50", "end_time": "11:35" }
+        ],
+        "entries": [
+          { "id": "e-chen-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 2, "course_name": "高等数学", "teacher": "张明理", "weeks": [4] }
+        ]
+      },
+      {
+        "user_id": "u-li",
+        "display_name": "李佳颖",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "09:00", "end_time": "09:50" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "10:00", "end_time": "10:50" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "11:00", "end_time": "11:50" }
+        ],
+        "entries": [
+          { "id": "e-li-1", "weekday": 1, "start_slot_no": 2, "end_slot_no": 3, "course_name": "线性代数", "teacher": "王建国", "weeks": [4] }
+        ]
+      },
+      {
+        "user_id": "u-feng",
+        "display_name": "冯一凡",
+        "has_published_schedule": true,
+        "slots": [],
+        "entries": [
+          { "id": "e-feng-1", "weekday": 1, "start_slot_no": 4, "end_slot_no": 5, "course_name": "编译原理", "teacher": "孙立群", "weeks": [4] }
+        ]
+      },
+      {
+        "user_id": "u-xu",
+        "display_name": "许恬",
+        "has_published_schedule": false,
+        "slots": [],
+        "entries": []
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": ["u-xu"],
+    "busy_by_user": {
+      "u-chen": [
+        { "start": 1, "end": 3, "source_entry_ids": ["e-chen-1"] }
+      ],
+      "u-li": [
+        { "start": 2, "end": 4, "source_entry_ids": ["e-li-1"] }
+      ],
+      "u-feng": [
+        { "start": 4, "end": 6, "source_entry_ids": ["e-feng-1"] }
+      ]
+    },
+    "pairwise_conflicts": [
+      { "user_a": "u-chen", "user_b": "u-li", "start": 2, "end": 3, "source_entry_ids_a": ["e-chen-1"], "source_entry_ids_b": ["e-li-1"] }
+    ],
+    "common_busy": [],
+    "common_free": [
+      { "start": 6, "end": 7, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 1, "end": 2, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-chen"] },
+      { "start": 2, "end": 3, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-chen", "u-li"] },
+      { "start": 3, "end": 4, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-li"] },
+      { "start": 4, "end": 6, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-feng"] },
+      { "start": 6, "end": 7, "kind": "ALL_FREE", "busy_user_ids": [] }
+    ]
+  }
+}

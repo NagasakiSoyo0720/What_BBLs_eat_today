@@ -1,0 +1,85 @@
+{
+  "name": "import-draft-paste",
+  "specRef": "SPEC-3.2 §6.3",
+  "description": "粘贴文本与文件来源同权：整表复制（Tab 分隔）、JSON、Markdown 表、一行一门课四种形态走同一映射；确认前不写任何共享数据。",
+  "source": {
+    "kind": "paste",
+    "fileName": null,
+    "note": "用户从教务页面或聊天记录复制的纯文本，无原文件；四种粘贴形态产出同一 ImportDraft。"
+  },
+  "input": {
+    "forms": [
+      {
+        "form": "整表复制（Tab 分隔）",
+        "text": "星期一\t1-2\t编译原理\t孙立群\t教三-201\t1-8\n星期三\t3-4\t软件工程\t周雅\t教三-305\t1-16"
+      },
+      {
+        "form": "JSON",
+        "text": "[{\"weekday\":1,\"start_slot_no\":1,\"end_slot_no\":2,\"course_name\":\"编译原理\",\"teacher\":\"孙立群\",\"location\":\"教三-201\",\"weeks\":[1,2,3,4,5,6,7,8]}]"
+      },
+      {
+        "form": "Markdown 表",
+        "text": "| 星期 | 节次 | 课程 | 教师 | 地点 | 周次 |\n|---|---|---|---|---|---|\n| 一 | 1-2 | 编译原理 | 孙立群 | 教三-201 | 1-8 |"
+      },
+      {
+        "form": "一行一门课",
+        "text": "编译原理 周一 第1-2节 孙立群 教三-201 第1-8周"
+      }
+    ],
+    "normalization": "清理全角空格、重复空白与换行差异后再映射"
+  },
+  "expected": {
+    "draft": {
+      "courses": [
+        {
+          "weekday": 1,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "编译原理",
+          "teacher": "孙立群",
+          "location": "教三-201",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.95,
+          "review_notes": []
+        },
+        {
+          "weekday": 3,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "软件工程",
+          "teacher": "周雅",
+          "location": "教三-305",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.93,
+          "review_notes": []
+        }
+      ],
+      "timeConfig": null,
+      "issues": [
+        {
+          "kind": "timeConfig",
+          "code": "TIME_CONFIG_UNREADABLE",
+          "message": "粘贴内容不含钟点文本，作息草稿为空；课程节次可直接成立，不阻断复核",
+          "reviewOnly": true
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "kind": "text",
+          "ref": "paste#1 第 1-2 行",
+          "excerpt": "星期一 1-2 编译原理 孙立群 教三-201 1-8"
+        }
+      ]
+    },
+    "invariants": {
+      "coursesDoNotReadTimeConfig": true,
+      "timeConfigFailureDoesNotBlockCourses": true,
+      "noSecondPasteStep": true,
+      "rawFileStaysLocal": true,
+      "noSharedWriteBeforeConfirm": true,
+      "allFormsEquivalent": true
+    }
+  }
+}

@@ -515,3 +515,758 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 6. **干净 Windows VM 与自然日备份（§11.14/§11.18）**：本轮按用户决定跳过/未等满，已在前文列为已知缺口。
 7. **schema 迁移器（CR-05）与幂等键绑定（CR-13）**：外部审计项，已确定留到 3.0.1；不影响当前 6 人规模使用。
 8. **安装包未签名**：规格未要求，Windows SmartScreen 会提示。
+
+---
+
+## V3.2 改造章节（SPEC-3.2，2026-11-15）
+
+- specVersion: `SPEC-3.2`
+- devGuideVersion: `DEV-GUIDE-3.2`
+- pluginGuideVersion: `PLUGIN-GUIDE-3.2`
+- schemaVersion: `1`（`SCHEMA_VERSION=1`，握手区间 `[1,1]` 不变）
+- 内核版本目标: `3.2.0`
+- 代码基线: `E:\sched-v3` `main@24c1102`；基线另有一个既存未跟踪文档 `docs/架构现状_2026-11-15.md`，不属本轮改动，不据此宣称工作区完全干净。
+- 覆盖关系确认：**V3.2 覆盖 V3.1，V3.1 覆盖 V3.0**；凡冲突以 `SPEC-3.2` 为准。
+
+### V3.2 决策表要点复述（证明已读）
+
+1. **课表体验**以可判定行为验收（当前周/今天、前后周与回本周、移动卡、多周实例选择、刷新保留筛选、路由返回恢复、焦点/滚动恢复、桌面/移动/等价列表形态、<768px 窄窗、键盘/ARIA/live region、sync 退订与 dispose、动态证据），不以形容词作门禁。
+2. **登录即占坑**：`POST /api/v1/auth/login` 为原子 LoginOrClaim；容量硬上限 6（含管理员与 disabled）；已有账号满员仍可登录；新用户名错误密码 `AUTH_REQUIRED` 零写入；满员 `409 USER_LIMIT_REACHED`；同名并发仅一行、不返回 `USERNAME_TAKEN`。
+3. **课程节次与作息完全解耦**：节次字段独立于 `time_configs/time_slots`，`schedules.time_config_id` 可空；统一 `ImportDraft {courses, timeConfig, issues, sourceEvidence}`；网页直映射、PDF ≤20MB/≤50 页文本层、区域转录仅本机、无 OCR；`extras` 全链路透传；不新增端点。
+4. **GSE 优雅性**：pure core / effect shell / UI Component 三层；一份权威类型 + JSON 黄金夹具；slots 使用 `[start_slot_no, end_slot_no+1)`；内置与第三方共享 manifest/授权/启停/卸载/dispose，无逃生路径。
+5. **UI/视觉与核心安全解耦（ADR-17）**：`Host unknown → Decoder → DomainData → PageViewModel → RenderModel → UI Component → DOM/CSS/Token` 唯一合法链路；纯视觉改动只许改组件/样式/token，由改动文件集合与 denylist 哈希机械门禁。
+
+### U0 规格与契约冻结（阶段报告）
+
+**状态：完成（按 §0.3 阶段门禁，等待用户确认后进入 U1）**
+
+#### U0.1 版本口径与规范同步
+
+- `docs/开发改造规范.md`、`docs/插件开发规范.md` 由 `SPEC-3.2` 第 7/8 节**原样落入**（行区间 1058–1200、1204–1335），仅标题提升为一级；`plugins/builtin/schedule-view/docs/` 两份副本与之逐字节一致（SHA-256 相等）。
+- `core/src/version.rs`：`KERNEL_VERSION=3.2.0`、`DEV_GUIDE_VERSION=DEV-GUIDE-3.2`、`PLUGIN_GUIDE_VERSION=PLUGIN-GUIDE-3.2`。
+- `Cargo.toml` / `client/tauri.conf.json` / `frontend/package.json`+`package-lock.json` / `scripts/assets/system/manifest.json` 同步 `3.2.0`。
+- 五个内置插件 manifest 同步 `devGuideVersion`/`pluginGuideVersion`/`minKernelVersion=3.2.0`；**插件自身版本号未改**（discussion/onboarding-admin 仍为 3.0.0，遵守「已发布 `(id,version)` 不可覆盖」）。
+- Rust/前端测试中的规范版本断言同步为 3.2（`server/tests/sync_test.rs`、`foundation_test.rs`、`e2e_test.rs`、`client/tests/http_test.rs`、`sync_engine_test.rs`、`kernel_test.rs`、`core/tests/{validate,types}_test.rs`）。
+- `README.md`：版本口径、安装/引导步骤、登录即占坑描述已更新；旧「管理员手动建号」唯一入口表述已删除。
+- 残留扫描：全仓无「管理员建号是唯一入口」表述；无「45 分钟/节折算」用于比对的实现（`core/templates.ts` 的 45 分钟作息仅是可编辑的默认**作息模板**，不参与 slots 比对折算）。历史快照（`IMPLEMENTATION_REPORT` 旧章节、`docs/交接记录/`、`DELIVERY-2026-11-14/`、`docs/架构现状*.md`）按历史溯源保留。
+
+#### U0.2 认证与导入契约夹具
+
+- `fixtures/auth/`（7 个）：exists-success / claim-success / wrong-password / capacity-full / concurrent-same-name / invalid-username / disabled，逐条对应 §4.1 六分支，含 `writes` 行数与错误码断言位。
+- `fixtures/import/`（8 个）：xlsx / csv / paste / web / pdf 五来源 `ImportDraft` 样例（含 `timeConfig:null`、作息识别失败不阻断课程、sourceEvidence 仅本机）、`time-config-draft.json`（一合法 + 四非法草稿）、`extras-passthrough.json`（五跳字段守恒）、`algorithms-purity.json`（三算法 `ioCalls:0` 与写请求构造）。
+
+#### U0.3 UI 契约表、契约骨架与 RED 测试
+
+- `fixtures/ui-contract/`（9 个）：`decode-whitelist.json`（8 实体逐字段必填/可缺省/枚举/范围/`time_config_id` null 与缺失区分）、`actions.json`（22 个 actionId + payload + dispatch）、`data-sv.json`（组件/变体/动作/槽位/形态/焦点键）、`aria.json`（22 个动作文案 + 组件模板 + live region）、`viewmodel-ready-week.json`（VM 全量黄金）、`viewmodel-policy.json`（767/768/769 边界 + auto 不产 list）、`viewmodel-cases.json`（空周、解码失败 warning、整批 load-error）、`render-model-week.json`（RM 黄金 + 无实体泄露）、`red-list.json`（18 条 RED 登记）。
+- `fixtures/decode-failures/`（7 个）：`missing_field`/`wrong_type`/`out_of_range`/`bad_enum`/`not_object`/未知实体/`time_config_id` null-vs-missing，供 U3.1 与 U7.4 第九场景只读消费。
+- 契约骨架：`plugins/builtin/schedule-view/src/ui/{decoder,viewmodel,render-model}.ts` 仅含 `interface`/`type` 与 `throw new Error("U3_PENDING")` stub，无业务实现。
+- 测试：`decoder.test.ts`（9 红）、`viewmodel.test.ts`（5 红）、`render-model.test.ts`（4 红）、`contract.test.ts`（6 绿，契约表自洽与源码禁用 API 扫描）。
+
+#### slots 黄金夹具（U6.1a 起点）
+
+- `fixtures/compare/slots-{adjacent-no-conflict,one-user-without-config,threshold-filter,merge-overlaps}.json` 共 4 个，`mode:"slots"`、窗口与阈值以节为单位。
+- `compare/src/core/fixtures.test.ts` 已把 minutes 五夹具与 slots 四夹具分离：**本阶段只做结构与 `mode` 加载校验**，语义等价断言留 U6.1b。Rust 侧 `compare_test.rs` 仍以 `include_str!` 硬编码原五夹具，未接入 slots（U6.1a 待办）。
+
+#### U0 门禁结果
+
+| 命令 | 工作目录 | 结果 |
+|---|---|---|
+| `npm run typecheck` | `frontend` | **通过**（exit 0） |
+| `npm test` | `frontend` | **18 failed / 585 passed / 603**；失败集合与 `red-list.json` **18/18 逐条相等**，无清单外意外失败；`contract.test.ts` 全绿 |
+| `cargo test -p sched-server` | `E:\sched-v3` | **通过**（exit 0；hello/dev-guide 断言已为 3.2.0 / DEV-GUIDE-3.2） |
+| 夹具 JSON 结构校验 | — | `fixtures/auth`(7)+`import`(8)+`ui-contract`(9)+`decode-failures`(7)+`compare`(9) 共 40 个文件全部可解析 |
+
+- 工具链：`cargo` 不在全局 PATH，按 `scripts/dev-env.sh` 等价设置 `CARGO_HOME`/`RUSTUP_HOME`/`mingw64`/`CC_*`/`AR_*`/`RUSTFLAGS` 后运行（未改任何全局环境）。
+- 除契约骨架外无实现代码；未改共享 schema、未新增端点、未安装新工具。
+
+#### U0 未完成项
+
+- U1～U8 未开始（等待用户确认，遵守 §0.3 阶段门禁）。
+- slots 夹具的 Rust/TS 双向语义断言（U6.1b）、`scripts/checks/**` 机械检查套件（U6.3）、启动器（U7.1）、浏览器工具链（U7.2）均未引入。
+
+#### U0 缺证据项
+
+- C 组全部动态体验项（当前周定位、翻周、刷新保留、路由返回、焦点/滚动、移动卡、实例选择、窄窗形态、键盘/ARIA/live region、退订/竞态）——缺启动器与浏览器工具链，按 §10.0 分层协议登记为「缺证据」，不得以 Node 层字符串断言冒充。
+- D4/D5/D10 动态半边（notice 实际可见、load-error 呈现、多 slot 共存）——同上。
+- 17.8 纯视觉改动门禁的可执行脚本（`scripts/checks/hash-denylist.mjs`）——U6.3 才存在；当前哈希证据只能以宿主机 `sha256sum` 人工比对。
+- F 组性能/流量实测与 G/H 组交付与基线延续——待 U7/U8。
+
+### U1 登录即占坑与 6 人容量（阶段报告）
+
+**状态：完成（等待用户确认后进入 U2）**
+
+#### 实现
+
+- `server/src/routes/identity.rs`：`POST /api/v1/auth/login` 重写为 **LoginOrClaim**，在 `Transaction::new_unchecked(conn, Immediate)`（等价 `BEGIN IMMEDIATE`）内完成：
+  1. 已存在账号：Argon2id 校验密码 + `status='active'` → 登录（满员不影响）；
+  2. 不存在 + 固定密码错误 → `401 AUTH_REQUIRED`，零写入；
+  3. 不存在 + 密码正确 + `COUNT(*) < 6` → 同事务建 `users` / `change_log` / `sessions` / `login_events`；
+  4. 不存在 + 密码正确 + `COUNT(*) >= 6` → `409 USER_LIMIT_REACHED`，零写入；
+  5. 同名并发：写锁内查-判-插 + UNIQUE 约束防御分支，后续请求按已有账号登录，不返回 `USERNAME_TAKEN`；
+  6. 用户名非法 → `400 VALIDATION_ERROR`；disabled 账号统一 `401 AUTH_REQUIRED`（不复活、不释放名额）。
+- 新增 `server/src/limits.rs`：`MAX_USERS: i64 = 6` 唯一落点；`user_count` / `capacity_reached` 单一实现，登录占坑与管理员建号共用。
+- `server/src/error.rs`：新增 `USER_LIMIT_REACHED`（409）。
+- `server/src/auth.rs`：新增定长逐字节比较 `fixed_password_matches`（占坑时校验固定密码）。
+- `POST /api/v1/admin/users`：复用 `limits::capacity_reached`，满员 `409 USER_LIMIT_REACHED`；`USERNAME_TAKEN` 仅保留给管理员显式建号；事务行为改为 IMMEDIATE。
+- 前端 U1.4：`frontend/src/errors.ts` 新增 `capacity` 阶段（`USER_LIMIT_REACHED` → 「6 人名额已满」，下一步含「已有账号仍可直接登录」）；`onboarding-admin` 引导第 1 步与管理页文案改为「登录即占坑、建号仅作辅助、上限 6（含 disabled）」；`core/api.ts` 增加 `USER_LIMIT_REACHED` 文案。
+
+#### 测试
+
+| 测试文件 | 用例 | 结果 |
+|---|---|---|
+| `server/tests/auth_login_claim.rs`（新建） | 占坑同事务四表 + change_log actor/payload 无哈希、错误密码零写入、满员 409 零写入、满员既有账号可登录、4 并发同名仅一行且 4 条登录审计、非法用户名 400、disabled 不复活且名额不减、Argon2id 落库实测 | 8/8 通过 |
+| `server/tests/auth_capacity.rs`（新建） | `MAX_USERS=6` 常量、`env.rs` 不读取 `MAX_USERS`（源码机械断言）、注入 `MAX_USERS=99` 后仍按 6、历史 7 行库只禁新增、管理员建号复用容量、管理员重名仍 `USERNAME_TAKEN` | 6/6 通过 |
+| `server/tests/auth_guardrails.rs`（新建） | 最后管理员不可停用/降级、存在第二名管理员时允许降级、不得停用自己 | 3/3 通过 |
+| `server/tests/identity_test.rs`（修改） | 旧「用户名不存在 + 正确密码 → 401」用例按 LoginOrClaim 改为错误密码；其余身份用例不变 | 13/13 通过 |
+| `frontend/src/errors.test.ts`（新建） | 409 `USER_LIMIT_REACHED` → capacity 阶段与可执行下一步；401 统一凭据失败；版本冲突不误判 | 3/3 通过 |
+| `plugins/builtin/onboarding-admin/src/api.test.ts`（修改） | `USER_LIMIT_REACHED` 文案含「6 人名额已满」「已有账号仍可登录」 | 通过 |
+
+#### U1 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `cargo test -p sched-server` | **通过**（exit 0，全部测试二进制 0 failed） |
+| `npm run typecheck` | **通过** |
+| `npm test` | **18 failed / 588 passed**；失败集合仍与 `red-list.json` **18/18 逐条相等**，无新增意外红 |
+| `MAX_USERS` 落点 | 字面值 6 仅 `server/src/limits.rs`；测试只引用常量（两处 `assert_eq!(..., 6)` 属允许的期望值构造） |
+| `server/src/config.rs` | 不存在，未新建 |
+| `/register` 端点 | 全仓无匹配；`/auth/login` 为唯一身份创建入口 |
+| 握手 | `schemaMin/schemaMax = 1/1` 不变；共享表 17 张零变化 |
+
+#### U1 未完成项 / 缺证据
+
+- 前端登录与管理界面的**真实交互**（占坑成功、满员提示、错误分类呈现）属动态证据，待 U7.1 启动器 + U7.2 工具链；当前仅有纯函数测试与静态文案。
+- 并发测试在当前实现下由 `Mutex<Connection>` 串行化，属单进程内的并发；多进程/多连接场景的 UNIQUE 防御分支已实现但未构造真实多连接复现（记为缺证据）。
+- `reset-password` 端点在 `§4.5` 端点清单中未列出（4.5 只列 `POST /api/v1/admin/sessions/{id}/revoke`），本轮未删除也未新增，属规格自身缺口，挂账待裁决。
+
+### U2 导入双草稿、网页/PDF、extras、分步命令与无作息路径（阶段报告）
+
+**状态：完成（等待用户确认后进入 U3）**
+
+#### 实现
+
+- **U2.1 统一产物**：新增 `course-import/src/core/importDraft.ts`，权威定义 `ImportDraft { courses, timeConfig, issues, sourceEvidence }`、`TimeConfigDraft`、`ImportIssue(kind: course|timeConfig)`、`SourceEvidence(localOnly: true)`；提供 `importDraftFromRows` / `importDraftFromGrid` / `importDraftFromWeb` 三个来源适配器与 `withTimeConfig` / `withTimeConfigFailure`。课程与作息是互不依赖的两份草稿。
+- **U2.2 网页直映射**：`importDraftFromWeb(capture)` 直接消费 `platform.eduBrowserCapture` 形状（content / pageText / heads / pageUrl），表格经 `gridFromHtml → rowsFromGrid → DraftEntry` 一次落地，无二次粘贴；不执行脚本、不读 cookie/隐藏输入。
+- **U2.3 PDF**：沿用既有 `validatePdfMeta`（≤20MB/≤50 页/未加密/签名）与 pdfjs 文本层；新增 `core/regionTranscript.ts`：页/区域坐标 + 文本行 → 同一 `TimeConfigDraft`，识别不出返回 `draft:null` + `TIME_CONFIG_UNREADABLE`，**无 OCR、不编造钟点**；`regionEvidence` 只记录本机坐标与"未上传"。
+- **U2.4 extras 透传**：
+  - 导入侧 `FieldRow → DraftEntry → PublishEntry` 守恒测试转绿；`PublishEntry.conflict` 改为 `review_conflict`（`review_` 前缀 = 不持久化，服务器不存该字段）。
+  - schedule-view 归一化一跳（`ui/data.ts` 丢弃 extras）仍是断链点：新增 `ui/data.test.ts` 预期红并登记 `red-list.json`（第 19 条），U3.1 用严格 Decoder 修复后转绿。
+- **U2.5 分步命令（算法零 IO）**：`algorithms.ts` 新增 `schedule-view:time-config:save:v1`（`TimeConfigDraft → validateTimeConfig → POST /api/v1/time-configs` 写请求构造）、`buildBindTimeConfigRequest` / `buildUnbindTimeConfigRequest`（`PATCH /api/v1/schedules/{id}`，null=显式不提供作息）；`algorithm-provider.ts` 注册该算法；manifest `provides.algorithms` 同步。三者均为纯构造，实际写仍由调用方经既有 `data.write` 执行，**不新增端点**。
+- **U2.6 无作息路径**：
+  - `schedule-view/src/core/time.ts`：`resolveEntryInterval(entry, null)` / `calculateDurations(entry, null)` 通过重载返回 `{kind:"unresolved"}`——**未换算**，与"节次缺失/时间非法"的 `null`（无效）严格区分；旧调用点传数组时类型与行为不变。
+  - `course-import/src/core/configBinding.ts`：`resolveSelectedConfigId` 不再默认绑定第一份配置；`describeCoverageChoices` 给出"保留节次不关联作息"与"补齐作息后重选"两条路径并明示**不会自动解绑**。
+  - `shell/page.ts`：`loadConfigs` 改用上述决策（未选过 → `timeConfigId=null` + 提示）；`autoReleaseConfigIfInsufficient` 改为 `warnConfigCoverage`，只提示、不再修改绑定状态。
+
+#### 测试
+
+| 测试文件 | 覆盖 | 结果 |
+|---|---|---|
+| `course-import/src/core/importDraft.test.ts` | 五来源同构、作息失败不阻断课程、网页直映射与证据本机化、extras 导入侧守恒、空草稿不可发布 | 5/5 通过 |
+| `course-import/src/core/regionTranscript.test.ts` | 文本层/区域转录进同一 TimeConfigDraft、识别不出保持空草稿、部分行问题、区域证据不外传 | 5/5 通过 |
+| `course-import/src/core/extrasChain.test.ts` | FieldRow→DraftEntry→PublishEntry 字段守恒、`review_conflict` 复核态、confidence 明示 | 3/3 通过 |
+| `course-import/src/core/configBinding.test.ts` | 不默认绑定第一份、配置消失回 null、缺覆盖两选项且不自动解绑 | 3/3 通过 |
+| `schedule-view/src/core/timeConfigSave.test.ts` | 合法→POST 构造、失败→null 请求、绑/解绑 PATCH、算法清单与源码零 IO | 4/4 通过 |
+| `schedule-view/src/core/time.test.ts`（追加） | `slots=null` → unresolved；空数组仍是覆盖不足 | 通过 |
+| `schedule-view/src/ui/data.test.ts`（新增） | schedule-view 归一致 extras 断链点 | **预期红**（登记 red-list 第 19 条，U3.1 转绿） |
+| `algorithms.test.ts` / `algorithm-provider.test.ts`（更新） | 算法清单由 2 个增至 3 个 | 通过 |
+
+#### U2 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | **通过** |
+| `npm test` | **19 failed / 610 passed**；失败集合与 `red-list.json` **19/19 逐条相等**，无清单外意外红 |
+| `cargo test -p sched-server` | 未改 Rust，保持 U1 的通过状态 |
+| `validateTimeConfig` 唯一源 | 全仓唯一定义于 `schedule-view/src/core/validate.ts`；调用方均在 schedule-view 内（含新算法） |
+| 端点 | 仅使用既有 `/api/v1/time-configs`、`/api/v1/schedules/{id}`；无新增服务器/Host 端点 |
+| 默认绑定/静默解绑 | 代码中已无 `configs[0]` 默认绑定与自动解绑分支；反向测试覆盖 |
+| `schedule-view/src/ui/**` 边界 | 仅新增测试 `data.test.ts` 与在 `algorithm-provider.ts` 注册纯算法（U2.5 指定的算法注册点）；未改 `data.ts` 实现 |
+
+#### U2 未完成项 / 缺证据
+
+- `shell/page.ts` 仍走既有解析管线，尚未把页面状态整体切到 `ImportDraft`（纯适配器与测试已就绪；切换属 U3/U5 的页面重构，避免本轮同时改 112KB shell 与 U3 的 ui 重构）。
+- PDF 页/区域**选择与预览 UI**、截图本机留存属动态项：缺启动器与浏览器工具链（U7.1/U7.2），当前只有纯模型与测试。
+- 网页抓取、PDF 上传、分步保存的真实端到端操作属 U7 E2E；本轮以夹具 + 纯函数证据交付。
+- `ImportDraft` 尚未成为 `page.ts` 的唯一类型来源；`DraftEntry` 仍是页面内草稿结构（两者字段一致，导入适配器负责桥接）。
+
+### U3.1 严格 Decoder + data.ts extras 归一化（子阶段报告）
+
+**状态：完成（U3.2/U3.3 待续）**
+
+#### 实现
+
+- `plugins/builtin/schedule-view/src/ui/decoder.ts` 由契约骨架转为实现：
+  - `ENTITY_SPECS` 与 `fixtures/ui-contract/decode-whitelist.json` 逐实体逐字段一致（契约测试机械核对 type/required/nullable/nonEmpty/values/min/max/gteField/gtTimeField/maxLength）。
+  - `decodeRows`：非对象行 `not_object`；必填缺失 `missing_field`；类型/枚举/范围/跨字段约束分别 `wrong_type`/`bad_enum`/`out_of_range`；`time_config_id` 显式 null 成功、字段缺失失败；无效行不进入 `items`，失败清单全量保留。
+  - `safeDisplay`：转义 `<>&"'` 并截断到 120 字符，仅用于诊断；`received` 不进任何渲染字符串。
+  - `decodeSchedule/decodeEntry/decodeTimeSlot/decodeUser/decodeTimeConfig` 复用同一套规则与路径（`kind[index].field`）；未知实体抛 `UNKNOWN_ENTITY_KIND`。
+- `ui/data.ts` 的 `normalizeEntry` 增加 extras 解析（TEXT/对象 → 对象，非法为 null）；`core/types.ts` 的 `ScheduleEntry` 增加 `extras` 字段（ADR-7 只增不改）。
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **9 failed / 621 passed**；decoder 9 条 RED 与 `data.test.ts` 断链点**全部转绿**；剩余 9 条为 U3.2/U3.3 的 viewmodel(5)+render-model(4) |
+| 契约一致性 | `ENTITY_SPECS` vs `decode-whitelist.json` 全字段一致 |
+| 兜底默认值 | `data.ts` 的 `s()`/`n()` 仍服务于旧消费者（U3.6 切换后移除）；新 Decoder 路径零兜底 |
+
+#### 未完成
+
+- U3.2 `buildSchedulePageViewModel`、U3.3 `toRenderModel`、U3.4 Action dispatch、U3.6 五个 data.ts 消费者切换均未开始；`red-list.json` 保持 19 条作为 U3 门禁的完整清单。
+
+### U3.2 / U3.3 PageViewModel 与 RenderModel（子阶段报告）
+
+**状态：完成；U3.4/U3.5/U3.6 待续**
+
+#### 实现
+
+- `ui/viewmodel.ts`：
+  - `selectRenderForm`：`preferredForm !== "auto"` 直接采用；auto 下 `<768 → mobile`、有作息 → `week`、无作息 → `slot`；auto 永不产出 list（`BP_MOBILE_PX=768` 暂存于此，U4.2 迁到 styles.ts 唯一来源）。
+  - `buildSchedulePageViewModel`：定位当前学期已发布课表；`deriveCurrentWeek` 由 `term_start_date` 周一为起点纯计算；日期区间 `YYYY-MM-DD 至 YYYY-MM-DD`；`timeConfigLabel` 为「作息：名称 vN」或「未提供作息」；toolbar 的 `canPrev/canNext/canToday`、缩放可用性、形态均由显式输入推导。
+  - 四形态 body：`week`（真实分钟线性几何、标尺、7 列、冲突计数、segments/aria）、`slot`（rowspan 合并）、`mobile`（按星期切换 + 比例条）、`list`（等价列表）；**每次只构建当前 `render.form` 一种**。
+  - phase：无该学期课表 → `load-error` + 三要素错误 notice；本周无课 → `empty`；解码失败非空 → warning notice（`received` 不进入任何显示字符串）。
+  - `pxPerMinute` 严格限制在 `[0.8, 1.2]`；`revision` 原样携带。
+- `ui/render-model.ts`：`toRenderModel` 输出 `{form, phase(PhaseModel), toolbar, meta, notices, body, picker}`；`ready` 的 PhaseModel 为空文案，`empty/load-error/loading/permission-error` 给出显示文案与 actionId；`picker` 恒为 null（多周实例选择由 shell 挂载，不静默取 `weeks[0]`）。
+- `red-list.json`：19 条 RED 全部转绿并核销为 `retired`，`count=0`。
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **630 passed / 0 failed**（54 个测试文件）；VM 黄金夹具、767/768/769 形态矩阵、空周、warning notice、load-error、RM 无实体泄露与「只构建当前形态」全部转绿 |
+| 无实体泄露 | RM JSON 键结构中无 `entry`/`course_name`/`teacher`/`location`/`weeks`/`extras`/`confidence`/`logical_entry_id` |
+| 纯函数约束 | VM/RM 源码无 `Date.now`/`Math.random`/`window`/`document`/`fetch`（contract.test 扫描） |
+
+#### 未完成
+
+- **U3.4**：Action ID dispatch 表与 `open-discussion` 深链生成尚未落到 shell；`schedule-page.ts` 仍 import `../../../discussion/src/core/route`。
+- **U3.5**：VM 已产出 notices/phase，但页面 shell 尚未消费（仍走旧渲染路径）。
+- **U3.6**：`schedule-page.ts` / `publish-page.ts` / `time-config-page.ts` / `algorithm-provider.ts` / `shell.ts` 五个 `data.ts` 消费者尚未切到 Decoder；`data.ts` 的 `s()/n()` 兜底仍在服务旧页面。
+- 动态 UI 证据（真实焦点/滚动/键盘/ARIA 生效）仍待 U7.1/U7.2。
+
+### U3.4 / U3.5 Action dispatch 与失败可见性（子阶段报告）
+
+**状态：完成；U3.6 按用户决定与 U5 页面重构合并**
+
+#### 实现
+
+- 新增 `ui/actions.ts`：
+  - `discussionDeepLink({scheduleId, logicalEntryId, entryDate})` 按 §6.6 公开路由约定生成 `/plugins/discussion/s/.../e/.../d/...`，参数逐个 `encodeURIComponent`。
+  - `planAction(action, ctx)` 把 `{actionId, payload}` 翻译为 `route / refresh / reducer`：`nav.*` 走宿主路由，`refresh` 只重取数据，`open-discussion` 生成深链，其余交页面 reducer。
+- `schedule-page.ts` 删除 `import { buildDiscussionRoute } from "../../../discussion/src/core/route"`，两处导航改用 `discussionDeepLink`（测试断言源码不再包含该 import 与函数名）。
+- U3.5 失败可见性：
+  - `data.ts` 的 `LoadedData` 增加 `decodeFailures`，`loadData` 对 8 类 Host 原始行跑 `decodeRows` 收集失败清单（不改变旧渲染路径）。
+  - `schedule-page.ts`：`schedules` 整批解码失败且无可用学期 → `renderLoadFailure`（不渲染伪造数据）；存在部分失败 → 页面顶部 warning notice，只报数量，不出现 `received` 原文。
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **635 passed / 0 failed** |
+| 跨插件私有依赖 | `schedule-page.ts` 无 `discussion/src/core/route` / `buildDiscussionRoute`（测试 + grep 双证） |
+| 失败可见性 | 整批失败 → load-error；部分失败 → warning notice；均不泄露 diagnostic received |
+
+#### 未完成
+
+- **U3.6**（按用户决定后置）：三页仍以 `data.ts` 归一化结果渲染；`toRenderModel` 尚未进入页面渲染；`data.ts` 的 `s()/n()` 兜底仍在服务旧页面。计划与 U5 页面重构合并，届时删除旧归一化入口并让 `data.test.ts` 之外的消费者全部切到 Decoder/VM/RM。
+- 页面级 notices/phase 目前只覆盖「解码失败」这一条；完整的 VM 驱动渲染随 U3.6/U5 落地。
+- 动态证据（真实 notice 可见性、load-error 呈现）待 U7.1/U7.2。
+
+### U4 Tokens / 十组件 / 四态命名 slot（阶段报告）
+
+**状态：完成（组件尚未接入页面渲染，随 U3.6/U5 合并）**
+
+#### 实现
+
+- **U4.1 component tokens**：`frontend/src/tokens.css` 新增 component 段 20 个 `--sv-*`（卡片/单元格/工具栏/通知/网格/节次/移动卡/列表/选择器），全部映射到 primitive/semantic；头注释「三层」从此与实现一致。
+- **U4.2 断点单一来源**：`ui/styles.ts` 导出 `BP_MOBILE_PX=768`、`BP_NARROW_MAX_PX=520`；生成 CSS 用模板插值 `max-width: ${BP_MOBILE_PX - 1}px`（767）与 `${BP_NARROW_MAX_PX}px`；`viewmodel.ts` 从 styles 导入常量（删除本地定义）；`frontend/src/styles.css` 壳层派生点由 768 改 767 并注明允许派生点 ②；所有 `@media` 条件内无 `var()`。
+- **U4.3 十组件**：`ui/components/` 下 `schedule-toolbar`、`schedule-meta-bar`、`week-grid`、`entry-card`、`slot-grid`、`mobile-card-list`、`equivalence-list`、`notice-stack`、`state-slot`、`instance-picker`；均为纯字符串渲染（Node 可测），只接收显示模型，输出 `data-sv-*` 与 actionId；`index.ts` 的 `renderSurface(rm)` 产出 `{status, notice, body, picker}` 四个显式槽。
+- **U4.4 四态命名 slot**：`frontend/src/ui/states.ts` 新增 `StateSlots{status,notice,body}`、`isStateSlots`、`slotForState`、`createStateSlots`；四个渲染函数只写 `status` 槽，不再清空同容器 notice/body；旧式单容器调用保持兼容。
+- **契约表补全**：`fixtures/ui-contract/data-sv.json` 增加 `data-sv-weekday` / `data-sv-entry` / `data-sv-week` 三个 payload 钩子（实例选择与星期切换），仍为唯一白名单来源。
+
+#### 测试
+
+| 测试文件 | 覆盖 | 结果 |
+|---|---|---|
+| `ui/components.test.ts` | 周表/窄窗只建当前形态、显式 list、空态、整批失败 assertive、InstancePicker 上送、data-sv 白名单、组件源码不读 Host/实体/路由 | 9/9 通过 |
+| `ui/breakpoints.test.ts` | 768/520 常量、派生 767、无 `@media var()`、壳层 767 | 3/3 通过 |
+| `ui/tokens.test.ts` | 三层结构、20 个 `--sv-*` 全部定义并消费、组件样式无自造色值 | 3/3 通过 |
+| `frontend/src/states.test.ts` | 显式 slot 只写 status、旧式单容器兼容 | 2/2 通过 |
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **651 passed / 0 failed** |
+| `npm run build` | 通过（`dist/assets/app.js` 765.6kb） |
+| 断点扫描（17.6 范围） | schedule-view `src/**` 无 768 字面量派生，仅 styles.ts 的 767/520 插值；壳层 styles.css 为登记派生点 |
+| 组件边界 | `ui/components/**` 无 `host.`/`.entry`/`ctx.navigate`/`data.query` |
+
+#### 未完成
+
+- 组件尚未接入 `schedule-page.ts` 的渲染（页面仍走旧 DOM 构造）；`renderSurface` 与 `dispose/revision` 的接线属 U3.6/U5。
+- computed style、跨 Shadow Root 实际生效、键盘遍历与 live region 播报属浏览器层证据，待 U7.1/U7.2。
+- `--sv-*` 视觉数值沿用 3.0 设计研究基调，未做新一轮设计研究；U5.9 截图门禁中以实际改版时再调（调整只改 tokens.css）。
+
+### U3.6（部分）+ U5 课表体验与生命周期（阶段报告）
+
+**状态：核心链路完成；C7/C14 与动态证据未完成**
+
+#### 实现
+
+- **页面数据链路切换（U3.6，schedule-view 部分）**：`ui/schedule-page.ts` 重写为
+  `Host raw → decodeRows/decodeUser → DomainData → buildSchedulePageViewModel → toRenderModel → renderSurface`；
+  页面不再调用 `data.ts` 的静默归一化。`LoadedData`/`loadData` 仍服务 publish/time-config/algorithm-provider 三处（见未完成）。
+- **生命周期（U5.7）**：
+  - `index.ts` 三个路由回调直接 `return render*`，不再 `void` 丢弃 Promise；进入配置/发布页前调用 `disposeSchedulePage()`。
+  - 页面运行时持有 `AbortController`、`revision`、幂等 `dispose`（释放点击/键盘监听、退订 sync）；`shouldWriteDom` 在每次异步续段写 DOM 前核对 `signal.aborted` 与代次。
+  - `host.onSync` 改为 `async onSync(cb): Promise<Unsubscribe>`，桥接 Tauri `event.listen` 的异步退订；浏览器模式返回 noop。页面在 dispose 时调用。
+- **状态与恢复（U5.1/U5.2/U5.3）**：
+  - `ui/page-state.ts` 提供 `reduceUiAction`（前后周/回本周/缩放/形态/星期/关键字）、`restoreViewState`（只认合法字段）、`focusSelectorFor`、`shouldWriteDom`。
+  - ViewState 持久到插件私有 `dataStore`；刷新与 sync 回调只重取数据并重建 VM，不重置筛选/周次/缩放。
+  - 重渲染前记录 `data-sv-focus-key` 与周表 `scrollTop`，渲染后恢复；找不到原目标时焦点回落到 meta bar。
+- **体验动作（U5.5/U5.6）**：形态切换 `schedule.view.form`、窄窗 `mobile.day`、缩放、刷新；组件输出 `data-sv-action` + payload 钩子；content 上做点击与 Enter/Space 委托，统一走 `handle(UiAction)`；通知经 `aria-live` 输出。
+- **多周实例选择（U5.4）**：`InstancePicker` 组件与契约已就绪；当前页面始终带具体周次，尚不存在「全部周」模式，因此未接线（C7 未完成）。
+
+#### 测试
+
+| 测试文件 | 覆盖 | 结果 |
+|---|---|---|
+| `ui/page-state.test.ts` | 周导航边界、缩放区间、形态/星期动作、刷新保留筛选、恢复越界回退、焦点选择器、代次守卫 | 6/6 通过 |
+| `ui/lifecycle.test.ts` | onSync 无 Tauri 返回 noop / 有 Tauri 交还真实退订；路由 Promise 与 dispose 源码断言 | 3/3 通过 |
+| 全量 | 既有 653 + 新增 | **662 passed / 0 failed** |
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **662 passed / 0 failed** |
+| `npm run build` | 通过（`dist/assets/app.js` 764.3kb） |
+| `void render*` 残留 | 0（lifecycle 测试源码断言） |
+| onSync 丢弃退订 | 0（桥接测试） |
+
+#### 未完成 / 缺证据
+
+- **C7 多周实例选择**：缺「全部周」视图模式；`InstancePicker` 未挂载。
+- **U5.8 配置页交互修补**：`time-config-page.ts` 仍为旧实现（未走 Decoder→VM→RM）。
+- **U3.6 其余消费者**：`publish-page.ts`、`time-config-page.ts`、`algorithm-provider.ts`、`shell.ts` 仍用 `data.ts` 归一化；`data.ts` 的函数入口未删除。
+- **U5.9 动态证据登记表**：`docs/reports/**` 归验证 Agent，本轮未写；C 组动态项（真实焦点/滚动/键盘/live region/窄窗截图）全部标「缺证据（待 U7.1/U7.2）」。
+- sync 退订与 dispose 的**真实环境监听器计数**属浏览器层证据，缺证据。
+
+### U6.2 / U6.3 机械检查套件（阶段报告）
+
+**状态：核心套件 + U6.1b + 一致性清理完成；U6.4 仅机械等价，运行时统一未重构**
+
+#### 实现（`scripts/checks/**`，零依赖 Node ESM，在仓库根执行一条命令）
+
+| 脚本 | 检查 | 对应条目 |
+|---|---|---|
+| `pure-core.mjs` | 前端 pure core 禁用 `invoke(`/`document.`/`fetch(`/`localStorage`/`Date.now(`/`Math.random(`；Rust core 禁用 `std::fs/process/net`、`reqwest`、`#[cfg(target_os)]` | E1 / H4 |
+| `deps.mjs` | 组件不得 import Decoder/data.ts/Host/registry、不得导航；ViewModel 不得 import Component；插件间不得私有 import | ADR-17 17.1 / D8 |
+| `contracts.mjs` | actions 唯一、aria 文案齐全、`data-sv-action` 与 actionId 逐值一致、槽位为 status/notice/body、白名单主键与 `time_config_id` 语义 | D7 / 17.2 |
+| `breakpoints.mjs` | `BP_MOBILE_PX=768`、派生 767、narrow 520；范围内无未登记断点、`@media` 无 `var()`；壳层派生 767 | D12 / 17.6 |
+| `manifest-apis.mjs` | 按 `host.<method>` 真实调用集合推导 API 分组，与 `requiresHostApi` 双向比对 | E5 / U6.2 |
+| `plugin-parity.mjs` | 五个内置 manifest 的 kind/pluginId/两规范版本/内核区间/requiresHostApi/author 与动态安装校验同口径；main.ts 两条路径共享 `resolveEnabled` + `makePluginContext` | E7 / U6.4 |
+| `visual-gate.mjs` | 17.8：`--visual --base=<rev>` 时校验改动文件集合 ⊆ allowlist，并对 denylist 逐文件比对 base/当前 SHA-256；未传 `--visual` 只输出清单与哈希 | D14 |
+
+- `run-all.mjs` 聚合全部检查，任一失败退出码 1（E8 的阻断行为）。
+- 因 `manifest-apis` 首次运行发现真实漂移，按「代码向契约收敛」修正声明：compare 补 `session.current`；course-import 去掉未调用的 `data.write`，补 `data.store`/`session.current`/`platform.eduBrowser`/`platform.openExternal`/`platform.recentImportFiles`/`platform.readImportFile`；onboarding-admin 补 `data.store`/`session.login`；schedule-view 补 `data.store`/`session.current`/`sync.onSync`/`sync.status`。
+
+#### U6.1b slots 双向夹具
+
+- `core/tests/compare_test.rs` 夹具输入增加可选 `mode`，`slots` 模式走 `to_slot_intervals`（`[start, end+1)`）；新增 4 个 `fixture_slots_*` 用例读取与前端**同一批** `fixtures/compare/slots-*.json`。
+- `compare/src/core/fixtures.test.ts` 的 slots 用例由「仅结构加载」升级为**逐字段语义等价**断言。
+- 结果：同一批夹具在 Rust（`cargo test -p sched-core`）与 TS（`npm test`）双侧全部通过。
+
+#### U6.5 一致性清理
+
+- `host.ts` onSync 注释与实现一致（`Promise<Unsubscribe>`）；
+- `ui/data.ts` 头部标注「迁移期旧归一化，新代码禁用」；
+- `schedule-view/README.md` 版本口径改为 `DEV-GUIDE-3.2`/`PLUGIN-GUIDE-3.2`/`3.2.0`，新增「V3.2 架构（ADR-17）」与迁移期例外说明。
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `node scripts/checks/run-all.mjs`（仓库根） | **7/7 通过** |
+| `cargo test -p sched-core` | 通过（含 4 个 slots 夹具） |
+| `npm test` | **666 passed / 0 failed** |
+| `npm run typecheck` / `npm run build` | 通过 |
+
+#### 未完成 / 缺证据
+
+- **U6.4 运行时统一（已补齐）**：bundle 与 Blob 两条路径在代码层合并到 `registry.activatePluginModule`（入口解析统一为 `resolvePluginEntry`），`plugin_dynamic.test.ts` 增加双路径同序执行与同一失败文案的运行测试；`plugin-parity.mjs` 断言该唯一调用点。动态路径的 manifest 安装校验仍在 Rust 侧，属分层职责，不是缺口。
+- **九要素扫描**：未实现（需规格文件路径参数；§10 任务块在仓库外附件中）。
+- 17.8 visual-gate 尚无「被标记为纯视觉」的真实提交可验证，仅完成脚本与清单。
+- 其他插件（course-import/compare/discussion）样式里的历史断点未纳入 3.2 门禁范围，按 §17.6 登记为技术债。
+
+### U5 缺口补齐 + U3.6 消费者收敛（子阶段报告）
+
+**状态：C7/U5.8/两个消费者完成；publish-page 仍待切换**
+
+#### 实现
+
+- **C7 多周实例选择**：
+  - `ViewState.weekNo = 0` 表示「全部周」；VM 聚合该课表全部有教学周的条目，前后周禁用、`canToday=true`、`weekFilter=0`、日期区间留空。
+  - 工具栏新增「全部周」按钮（`filter.week` + `data-sv-week=0`）；`reduceUiAction` 支持切到 0 与回到具体周（夹在 1..totalWeeks）。
+  - 页面在「全部周」点击多周课程时渲染 `InstancePicker`（候选 = `domain.weeks` 的去重周次），选择后上送 `schedule.pick.instance` 并跳转 discussion 深链；单实例课程直接定位，不弹选择器；**无 `weeks[0]` 静默取值**。
+- **U5.8 配置页交互**：
+  - `isConfigDraftDirty`（纯函数）判定改名/改节次为脏、行序变化不算脏；切换配置前 `confirm` 保护未保存草稿。
+  - 校验失败时错误摘要 `role="alert" aria-live="assertive" id="tc-error-summary"`；节次输入在错误态设置 `aria-invalid` 与 `aria-describedby`。
+  - 模板确认勾选即时控制创建按钮禁用（原有行为，已回归覆盖）。
+- **U3.6 消费者收敛**：
+  - `schedule-page.ts`（上一阶段）与 `algorithm-provider.ts` 已切到 `decodeRows`；后者把留言的物理修订 id 解析回逻辑身份。
+  - `shell.ts` 的 `requireLogin` 改为最小 `LoginProbe` 接口，不再依赖 `data.ts` 的 `LoadedData`。
+  - `publish-page.ts` 仍使用 `data.ts`（45KB，未在本次范围内重写）。
+
+#### 测试
+
+| 测试文件 | 覆盖 | 结果 |
+|---|---|---|
+| `ui/viewmodel.test.ts`（追加） | 全部周聚合、前后周禁用、`weekFilter=0`、日期区间留空 | 通过 |
+| `ui/page-state.test.ts`（追加） | `filter.week` 0/越界/回具体周；配置脏检查（改名/改钟点/行序） | 通过 |
+| `ui/algorithm-provider.test.ts` + fixtures | 严格解码后 impact/publish 夹具补齐真实 DB 字段，全部通过 | 通过 |
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **669 passed / 0 failed** |
+| `npm run build` | 通过 |
+| `node scripts/checks/run-all.mjs` | **7/7 通过** |
+
+#### 未完成 / 缺证据
+
+- **publish-page** 未切 Decoder/VM/RM；`data.ts` 的函数入口仍保留给它（`data.test.ts` 仍绿）。
+- C7 的真实点击/弹层交互、U5.8 的勾选即时禁用与键盘焦点属浏览器层证据，待 U7.1/U7.2。
+- 配置页仍未改用 `StateSlot` 组件（仍用 `ctx.states` 的兼容签名）。
+
+### U3.6 收尾：`data.ts` 改为 Decoder 严格适配层
+
+**状态：完成**
+
+#### 实现
+
+- `ui/data.ts` 重写：删除 `s()/n()/rec()` 静默兜底与 `normalize*` 系列；`loadData` 对 8 类实体统一走 `decodeRows`/`decodeUser`，非法行只进 `decodeFailures`。
+- 留言的 `logical_entry_id`（物理修订 id）统一解析回逻辑身份；`LoadedData` 仍保留发布页/配置页所需的最小投影。
+- `publish-page.ts` 与 `time-config-page.ts` 在顶部显式展示解码失败 warning（只报数量，不泄露 `received`），不再静默丢行。
+- `data.test.ts` 删除；其 extras 断言迁入 `decoder.test.ts`（`decodeEntry` 保留 extras 对象）。
+
+#### 门禁结果
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | **669 passed / 0 failed**（67 个测试文件） |
+| `npm run build` | 通过 |
+| `node scripts/checks/run-all.mjs` | **7/7 通过** |
+| 旧兜底残留 | `data.ts` 无 `s()/n()`/`normalize*`；全仓数据入口只剩 `decoder.ts` |
+
+#### 未完成 / 缺证据
+
+- 发布页/配置页仍是旧 DOM 构造（未走 `renderSurface` 组件），但数据入口已严格化；组件化属后续视觉/体验迭代，不影响 3.2 的门禁条目。
+- 两页的解码失败提示只有静态代码路径，真实呈现属动态证据（U7）。
+
+### U7.1 启动器（本地静态服务）
+
+**状态：完成（浏览器形态实测可拉起）**
+
+#### 实现
+
+- 新增 `scripts/launcher/serve.mjs`：零依赖 Node 静态服务，只绑 `127.0.0.1`，默认端口 5173（`--port`/`PORT` 可改）；SPA/hash 路由未知路径回落 `index.html`；路径做根内校验；带 MIME 与 `no-store`。
+- 未安装任何新工具（遵守 9.3 与「本轮不引入浏览器工具链」）。
+- 使用前提：`cd frontend && npm run build` 生成 `dist/`。
+
+#### 实测记录
+
+| 命令 | 结果 |
+|---|---|
+| `node scripts/launcher/serve.mjs --port=5183`（仓库根） | 正常监听，打印 `http://127.0.0.1:5183/` |
+| `Invoke-WebRequest http://127.0.0.1:5183/` | **200**，258 字节（index.html） |
+| `Invoke-WebRequest http://127.0.0.1:5183/assets/app.js` | **200**，782,392 字节 |
+| 浏览器打开首页 | **PASS**：h1「课表比对」、导航（首页/设置/引导与管理/课表/导入/比对/感想留言）、未登录引导与「去登录」；控制台无未捕获错误（截图见临时目录 `page.jpg`，未入库） |
+
+- 浏览器形态是**壳/骨架**：非 Tauri 环境 host 走内存回退、不触网；真实数据联调仍需 `cargo run -p sched-client`（桌面）或 `cargo run -p sched-server -- --mode=server`（服务器，参数以 `main.rs/env.rs` 实测为准）。
+
+#### 未完成 / 缺证据
+
+- 启动器只覆盖浏览器形态；桌面/服务器形态的命令行参数未实测。
+- 浏览器工具链（Playwright 类）尚未引入，U7.2/U7.3/U7.4 的自动化截图、DOM 断言、E2E 与视觉回归仍为「缺证据」；引入需按 U7.2 走候选比较 → 提案 → 用户批准 → portable 落地。
+- 动态项（焦点/滚动/键盘/live region/窄窗/实例选择真实交互）在 U7.2 前保持缺证据。
+
+### 工具链完整配置与验证（U7.2-lite + U8.1 前置）
+
+**状态：完成（本机已验证；Playwright 类工具未引入，改用零依赖 CDP）**
+
+#### 配置
+
+| 项 | 处理 |
+|---|---|
+| 图标 | `client/icons/icon.ico` 由 126B（空图案）替换为 6 尺寸真实 ICO（2166B），脚本 `scripts/gen-icon.mjs`（零依赖 PNG→ICO） |
+| NSIS | Tauri 缓存的 NSIS（7.18MB，含 `makensis.exe`）复制到 `.toolchain/nsis`，换机不再依赖联网 |
+| WebView2 离线包 | 下载到 `.toolchain/webview2`：`MicrosoftEdgeWebView2RuntimeInstallerX64.exe`（215MB）+ `MicrosoftEdgeWebView2Setup.exe`（1.9MB） |
+| 离线安装模式 | `client/tauri.conf.json` 设 `webviewInstallMode = offlineInstaller`（安装时不再联网） |
+| 浏览器验证 | 新增 `scripts/checks/browser-smoke.mjs`：零依赖 CDP，复用系统 Edge，断言标题/h1/导航/无未捕获异常 |
+| 打包脚本缺陷 | `build-installer.mjs` 原先按 `find(*-setup.exe)` 取包，会误取旧 3.0.0；已改为按 `sched-client_<version>_x64-setup.exe` 精确匹配（回退取最新） |
+
+#### 验证证据
+
+| 验证 | 结果 |
+|---|---|
+| CDP 冒烟 `browser-smoke --url=http://127.0.0.1:5199/` | **passed=true**：title「课表比对」、h1 非空、7 个导航、`exceptions: []`，退出码 0 |
+| 安装包构建 `node scripts/build-installer.mjs` | 成功：`sched-client_3.2.0_x64-setup.exe` **315,768,013 B（301MiB）**，FileVersion/ProductVersion = 3.2.0 |
+| 静默安装 `/S /D=E:\sched-install-test` | exit 0；`app\sched-client.exe`(16.7MB)、`app\resources\system.schedpkg`(1.94MB)、`devkit.zip`(91MB)、`uninstall.exe` 齐全 |
+| 客户端启动 | 进程 6 秒后仍存活，无立即崩溃 |
+| 静默卸载 | exit 0；`app\` 被移除，根目录保留（data 设计保留），测试目录已清理 |
+| Linux 构建 `node scripts/build-server-linux.mjs` | 成功：`sched-server-3.2.0-linux-x86_64.tar.gz` **4,571,254 B**，含二进制 + systemd unit + 部署.md |
+| WSL 服务器冒烟 | `/api/v1/hello` → `serverVersion=3.2.0`、`schemaMin/Max=1`、dev-guide 3.2；`/` → **404**（无页面路由）；`/api/v1/users` → **401**；`/api/dev-guide` 23,382 B |
+| 封版 | `release/3.2.0/` 13 个文件（含 setup exe 与 server tar.gz），`SHA256SUMS` 复核一致 |
+
+#### 仍未配置 / 未验证
+
+- **Playwright 类完整浏览器工具链**：未引入；当前用 CDP 冒烟覆盖「页面可加载」级别，C 组细粒度交互/截图基线仍缺证据。
+- **干净 VM（G10）与 systemd（H3）**：本机新目录安装/卸载已验证，非全新 VM/Linux 主机。
+- **服务器登录冒烟**：本次只验证 hello/根路径/鉴权 401；占坑登录已由 Rust 集成测试覆盖。
+
+### U8 交付封装（默认不部署）
+
+**状态：完成（默认不部署）**
+
+#### 产物
+
+- `release/3.2.0/`（脚本生成，共 13 个文件）：
+  - `setup-3.2.0-x64.exe`（301MiB，内置 WebView2 离线安装包、system 包与 devkit）
+  - `sched-server-3.2.0-linux-x86_64.tar.gz`（4.57MB，含二进制 + systemd unit + 部署说明）
+  - `docs/`：开发改造规范（DEV-GUIDE-3.2）、插件开发规范（PLUGIN-GUIDE-3.2）、README、IMPLEMENTATION_REPORT
+  - `packages/`：6 个 `.schedpkg`（5 个插件包 + `kernel-3.2.0.system.schedpkg`）
+  - `BUILD_INFO.json`：spec/devGuide/pluginGuide/kernel/schema、git commit、构建时间、产物清单、缺失/内置说明
+  - `SHA256SUMS.txt`：由脚本对实际产物逐个计算（禁止手写），`--verify` 复核全部一致
+- 打包脚本 `scripts/pack-schedpkg.mjs` 版本口径同步为 3.2；六个包 `verify` 全部 **OK**（含内容哈希回填）。
+- `build-installer.mjs` 修正「误取旧版本安装包」的缺陷；`make-release-3.2.0.mjs` 生成 + `--verify`。
+
+#### 制品状态
+
+| 制品 | 状态 |
+|---|---|
+| `setup-3.2.0-x64.exe` | **已构建并验证**（静默安装/启动/卸载通过） |
+| `sched-server-3.2.0-linux-x86_64.tar.gz` | **已构建并验证**（WSL musl；hello 3.2.0 / `/` 404 / 受保护端点 401） |
+| `source/{version}/` 与 devkit | 已内置于安装包 `app/resources/`，首启释放；不在 release 目录重复摆放 |
+
+#### 验收（U8.4 范围内）
+
+| 条目 | 状态 | 依据 |
+|---|---|---|
+| G7 自身 `.schedpkg` 合法完整、无秘密/数据 | **完成** | 六个包 `verify` OK；打包规则排除 `.env`、数据库、私钥、测试与夹具 |
+| G1 产物与启动（server 无页面 / Windows 安装本地渲染） | **完成** | server `/` → 404、`/api/v1/hello` 3.2.0；Windows 静默安装 exit 0、客户端启动存活、本地渲染（CDP 冒烟 passed） |
+| G10 全新环境离线安装/卸载/无全局残余 | **缺证据** | 本机新目录安装/卸载已验证；缺干净 VM 与全局残余对照 |
+| G12 缺证据诚实 | **完成** | 本文件逐阶段列出缺证据项，未以静态代动态 |
+
+#### 部署纪律
+
+- 本轮**未部署**任何服务器；如后续授权部署，必须附：目标环境、备份位置、版本与哈希、回滚步骤（缺一不执行）。
+
+### U8.2 §11 验收逐项自检（92 条）
+
+状态只取「完成 / 未完成 / 缺证据」。动态项在 U7.1 启动器与 U7.2 工具链之前一律「缺证据」，不以静态断言代替。
+
+#### A 组：认证与容量（10）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| A1 | 完成 | `auth_login_claim.rs` claim 四表同事务 |
+| A2 | 完成 | 同文件错误密码前后行数对照 |
+| A3 | 完成 | 满员 409 + 零写入 |
+| A4 | 完成 | 满员既有账号 200 |
+| A5 | 完成 | 4 并发同名仅一行、无 USERNAME_TAKEN |
+| A6 | 完成 | 空/65 字/控制字符 400；`identity_test` 管理员入口同规则 |
+| A7 | 完成 | disabled 401、不复活、COUNT 仍占名额 |
+| A8 | 完成 | `limits.rs` 唯一落点；`from_env` 免疫；7 行库只禁新增；200+{user}+Cookie 未变 |
+| A9 | 完成 | `identity_test` 最近 20 条登录 |
+| A10 | 完成 | `SCHEMA_VERSION=1`、握手 `[1,1]`、17 表未改 |
+
+#### B 组：导入与节次/作息（12）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| B1 | 完成 | `importDraft.test.ts` 五来源同构 |
+| B2 | 完成 | 作息失败不阻断课程 |
+| B3 | 完成 | `importDraftFromWeb` 直映射；界面操作属 U7 |
+| B4 | 完成 | 既有 `validate`/PDF 元数据测试（≤20MB/≤50 页/加密/无文本层） |
+| B5 | 完成 | `regionTranscript.ts` + 测试；预览 UI 属 U7 |
+| B6 | 完成 | `shell/publisher.test.ts`：捕获 `host.algorithmsInvoke` 的发布/影响分析请求体，断言键集合封闭且不含 PDF 头/Base64/页文本/HTML/页面地址 |
+| B7 | 完成 | `resolveEntryInterval(entry,null)=unresolved` + 空数组区分 |
+| B8 | 完成 | `configBinding` 反向测试（不默认绑定/不自动解绑） |
+| B9 | 完成 | 分步命令独立 + 算法零 IO；界面分步呈现属 U7 |
+| B10 | 完成 | `extrasChain` + `decodeEntry` extras |
+| B11 | 完成 | `validateTimeConfig` 唯一定义/调用源 |
+| B12 | 完成 | 端点清单未增（仅 time-configs/schedules 既有） |
+
+#### C 组：课表体验与生命周期（14）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| C1 | 缺证据 | VM 当前周/今天已测；缺动态截图 |
+| C2 | 缺证据 | 边界纯函数已测；缺动态点击证据 |
+| C3 | 缺证据 | 刷新保留筛选纯函数已测；缺前后截图 |
+| C4 | 缺证据 | ViewState 持久化已实现；缺路由返回动态证据 |
+| C5 | 缺证据 | 焦点/滚动恢复已实现；缺 `activeElement` 动态记录 |
+| C6 | 缺证据 | 移动卡组件（键盘委托）已实现；缺截图 |
+| C7 | 缺证据 | 全部周 + InstancePicker 已实现；缺弹层交互证据 |
+| C8 | 缺证据 | 767/768/769 与只建当前形态已测；缺三断点截图 |
+| C9 | 缺证据 | ARIA/live region 已实现；缺可访问性树/播报证据 |
+| C10 | 缺证据 | `Promise<Unsubscribe>` 桥接已测；缺真实监听器计数曲线 |
+| C11 | 缺证据 | dispose 幂等已实现；缺直接测试与残留检查 |
+| C12 | 缺证据 | `shouldWriteDom` 已测；缺快速切换真实记录 |
+| C13 | 完成 | `index.ts` 全部 `return render*`；lifecycle 源码断言 |
+| C14 | 缺证据 | 脏保护/aria 已实现+纯测；缺勾选即时禁用动态证据 |
+
+#### D 组：UI 契约与视觉映射（14）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| D1 | 完成 | `missing_field` 夹具与测试 |
+| D2 | 完成 | `wrong_type`/`bad_enum`/`out_of_range`；无兜底 |
+| D3 | 完成 | `time_config_id` null vs 缺失 |
+| D4 | 缺证据 | 部分成功测试已过；缺动态截图 |
+| D5 | 缺证据 | load-error 测试已过；缺动态截图 |
+| D6 | 完成 | RM 键结构无实体泄露 |
+| D7 | 完成 | `contracts.mjs` actionId 双向一致 |
+| D8 | 完成 | `deps.mjs` 组件边界扫描 |
+| D9 | 完成 | 无 discussion 私有 import + 路由测试 |
+| D10 | 缺证据 | 命名 slot 纯测已过；缺动态共存截图 |
+| D11 | 完成 | `tokens.test.ts` 三层与 20 个 `--sv-*` 消费 |
+| D12 | 完成 | `breakpoints.mjs` 767/768/769 与 `@media var()` |
+| D13 | 完成 | 几何公式与 `PX_PER_MINUTE_*`/`DEFAULT_MIN_HIT_HEIGHT_PX` 均在 `core/layout.ts`（`positionByMinute`/`heightByMinutes`），VM 只调用，组件零公式 |
+| D14 | 缺证据 | visual-gate 脚本与清单已就绪；无真实「纯视觉提交」可验证 |
+
+#### E 组：GSE 与机械检查（10）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| E1 | 完成 | `pure-core.mjs` + 算法零 IO 测试 |
+| E2 | 完成 | ImportDraft/VM/RM 各一处定义 |
+| E3 | 完成 | Rust/TS 同一批 minutes+slots 夹具 |
+| E4 | 完成 | 无 45 分钟折算常量；slots 独立类型 |
+| E5 | 完成 | `manifest-apis.mjs` 逐插件比对 |
+| E6 | 完成 | extras 跨插件夹具消费 |
+| E7 | 完成 | bundle / Blob 两条路径统一经 `registry.activatePluginModule`（入口解析 `resolvePluginEntry`）；`plugin_dynamic.test.ts` 双路径同序执行、同一失败文案；`plugin-parity.mjs` 断言唯一调用点 |
+| E8 | 完成 | manifest 漂移时 run-all 退出码 1（实际发生并修正） |
+| E9 | 完成 | 容量/作息校验/深链构造各一处实现 |
+| E10 | 完成 | host/data/states/schedule-view README 已对齐 |
+
+#### F 组：性能与流量（8）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| F1 | 缺证据 | 无低端/限流环境实测 |
+| F2 | 缺证据 | 无计时工具 |
+| F3 | 缺证据 | 无前后对比（U7.3） |
+| F4 | 缺证据 | 无 Long Task/CLS 采集 |
+| F5 | 缺证据 | 未做 bench；仅功能测试 |
+| F6 | 缺证据 | 未实测轮询字节 |
+| F7 | 完成 | 只构建当前形态的构建计数测试 |
+| F8 | 完成 | 报告未删除任何预算，缺证据均标注 |
+
+#### G 组：交付与基线延续（12）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| G1 | 完成 | `setup-3.2.0-x64.exe` 静默安装/启动/卸载通过；server `/`→404、`/api/v1/hello`=3.2.0 |
+| G2 | 完成 | 既有 `sync_test`（白名单、游标、断网读）通过 |
+| G3 | 缺证据 | 未跑 `sched-client` TLS 指纹测试 |
+| G4 | 完成 | `governance_test`（记名/2-3/撤回/tally）通过 |
+| G5 | 完成 | `discussion_test` 权限矩阵与三态通过 |
+| G6 | 完成 | `foundation_test` 断言 dev-guide 3.2 |
+| G7 | 完成 | 六个 `.schedpkg` verify OK，无秘密/数据 |
+| G8 | 缺证据 | 插件多版本生命周期未跑 `sched-client` 测试 |
+| G9 | 缺证据 | 迁移四步与 7 份备份未演练 |
+| G10 | 缺证据 | 无安装包与干净环境 |
+| G11 | 缺证据 | 缺截图集；设计研究记录在 `.work/design-research.md`（§6.7，4 个信息型产品 → token/密度基调） |
+| G12 | 完成 | 本报告逐项三态、无静态代动态 |
+
+#### H 组：V3.1 旧断言继承（12）
+
+| # | 状态 | 证据 / 缺口 |
+|---|---|---|
+| H1 | 完成 | `auth_guardrails.rs` 最后管理员保护 |
+| H2 | 完成 | `$argon2id$` 前缀与参数实测 |
+| H3 | 缺证据 | 需 Linux + systemd 环境 |
+| H4 | 完成 | `pure-core.mjs` Rust core 扫描零命中 |
+| H5 | 缺证据 | 未做 `can_custom_data_dir` 双态与绝对路径扫描 |
+| H6 | 缺证据 | 能力降级/各插件渲染属动态证据 |
+| H7 | 完成 | 无数据≠空闲（双端夹具） |
+| H8 | 完成 | 08:45 首尾相接（双端夹具） |
+| H9 | 缺证据 | RM 几何字段已断言；比例截图缺 |
+| H10 | 缺证据 | 仅跑 `-p sched-core`/`-p sched-server`；client 包未逐一跑 |
+| H11 | 缺证据 | E2E 八场景需 U7.2 |
+| H12 | 完成 | 本轮未部署；部署四要素已写入纪律 |
+
+#### 合计（92/92 有条目）
+
+- 完成 **58**；未完成 **0**；缺证据 **34**。
+- 缺证据 **34** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 5（G3/G8/G9/G10/G11）、H 组 6（H3/H5/H6/H9/H10/H11）。
+
+### §11.1 V3.1 旧 31 条 → V3.2 映射（31/31）
+
+| V3.1 # | V3.2 映射 |
+|---:|---|
+| 1 | G1 |
+| 2 | A1、A2、A3、A4、A5、A8、A10 |
+| 3 | A6、A7、A9、H1、H2 |
+| 4 | G2 |
+| 5 | A10、G2 |
+| 6 | G3 |
+| 7 | B3、B6 |
+| 8 | B4、B5、B6 |
+| 9 | B1、B2、B7 |
+| 10 | B10 |
+| 11 | B9、B11 |
+| 12 | E3、E4、H7、H8、H9 |
+| 13 | C1～C9 |
+| 14 | G5 |
+| 15 | G6 |
+| 16 | G7 |
+| 17 | G4 |
+| 18 | E3 |
+| 19 | H4、H6 |
+| 20 | G9、F6 |
+| 21 | H3 |
+| 22 | E5、G8、H6 |
+| 23 | E7、C10、C11 |
+| 24 | H5 |
+| 25 | G10 |
+| 26 | F1、F2、F8 |
+| 27 | G11 |
+| 28 | E1、E8、E9、E10 |
+| 29 | H10 |
+| 30 | H11 |
+| 31 | H12 |
+
+无未映射条目（31/31）。
+
+### 收尾轮（2026-11-16）
+
+**改动**
+
+- E7：`frontend/src/registry.ts` 新增 `resolvePluginEntry` 与 `activatePluginModule`，内置（bundle）与第三方（Blob）两条加载路径都落在这一个函数上；`main.ts` 内置插件注册改为经该函数，失败项与第三方共用首页 `role="alert"` 清单；`plugin_dynamic.ts` 删掉本地 `pickRegister`。
+- E7 测试：`plugin_dynamic.test.ts` 增加双路径同序（`context → register`）、缺导出同一文案、`register` 抛错同一错误三组断言。
+- E7 门禁：`plugin-parity.mjs` 追加唯一调用点断言（禁止 `main.ts` 直连 `register`、禁止 `plugin_dynamic.ts` 自带入口解析）。
+- B6：新增 `plugins/builtin/course-import/src/shell/publisher.test.ts`，从 `host.algorithmsInvoke` 侧取真实请求体，断言顶层/`schedule`/`entries` 键集合封闭，且不含 PDF 头、Base64、页文本、HTML、页面地址与 `sourceEvidence`。
+- G11 静态依据：§6.7 设计研究记录在 `.work/design-research.md`（4 个信息型产品 → token/密度基调），报告中补上指向。
+
+**门禁实测**
+
+| 项 | 结果 |
+|---|---|
+| `npm run typecheck` | 通过 |
+| `npm test` | 674 passed / 0 failed（68 文件） |
+| `npm run build` | 通过 |
+| `node scripts/checks/run-all.mjs` | 7/7 通过 |
+
+**口径变化**：完成 56 → 58，未完成 1 → 0，缺证据 35 → 34（B6 补齐；E7 由「未完成」转为完成）。

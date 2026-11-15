@@ -1,0 +1,15 @@
+{
+  "name": "not-object",
+  "specRef": "SPEC-3.2 ADR-17 17.2（非对象行）",
+  "entity": "entries",
+  "rows": [null, "编译原理", 42, [1, 2, 3]],
+  "expected": {
+    "items": [],
+    "failures": [
+      { "path": "entries[0]", "code": "not_object", "expected": "object" },
+      { "path": "entries[1]", "code": "not_object", "expected": "object" },
+      { "path": "entries[2]", "code": "not_object", "expected": "object" },
+      { "path": "entries[3]", "code": "not_object", "expected": "object" }
+    ]
+  }
+}

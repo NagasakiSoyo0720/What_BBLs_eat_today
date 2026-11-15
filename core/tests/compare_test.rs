@@ -32,6 +32,9 @@ struct FixtureFile {
 
 #[derive(Debug, Deserialize)]
 struct FixtureInput {
+    /// "minutes"（默认）或 "slots"（V3.2 §6.4）。
+    #[serde(default)]
+    mode: Option<String>,
     week_no: i64,
     window: Window,
     min_free_minutes: i64,
@@ -68,7 +71,8 @@ struct EntryJson {
     start_slot_no: i64,
     end_slot_no: i64,
     course_name: String,
-    teacher: String,
+    #[serde(default)]
+    teacher: Option<String>,
     weeks: Vec<i64>,
 }
 
@@ -111,7 +115,7 @@ fn build_entries(user_id: &str, entries: &[EntryJson]) -> Vec<ScheduleEntry> {
             start_slot_no: e.start_slot_no,
             end_slot_no: e.end_slot_no,
             course_name: e.course_name.clone(),
-            teacher: Some(e.teacher.clone()),
+            teacher: e.teacher.clone(),
             location: None,
             confidence: None,
             extras: None,
@@ -151,7 +155,11 @@ fn run_fixture(json: &str) {
         let slots = build_slots(&p.user_id, &p.slots);
         let entries = build_entries(&p.user_id, &p.entries);
         let entry_weeks = build_entry_weeks(&p.entries);
-        let raw = to_minute_intervals(&entries, &slots, fx.input.week_no, &entry_weeks);
+        // §6.4：slots 模式用节次整数区间；minutes 模式用真实钟点。
+        let raw = match fx.input.mode.as_deref().unwrap_or("minutes") {
+            "slots" => to_slot_intervals(&entries, fx.input.week_no, &entry_weeks),
+            _ => to_minute_intervals(&entries, &slots, fx.input.week_no, &entry_weeks),
+        };
         let merged = merge_intervals(&raw);
         busy.push((p.user_id.clone(), merged));
     }
@@ -212,6 +220,27 @@ fn fixture_no_data_versus_empty_day() {
 #[test]
 fn fixture_overlapping_entries_merged() {
     run_fixture(include_str!("../../fixtures/compare/overlapping-entries-merged.json"));
+}
+
+// V3.2 slots 黄金夹具（与前端同一文件；U6.1a/U6.1b）。
+#[test]
+fn fixture_slots_adjacent_no_conflict() {
+    run_fixture(include_str!("../../fixtures/compare/slots-adjacent-no-conflict.json"));
+}
+
+#[test]
+fn fixture_slots_one_user_without_config() {
+    run_fixture(include_str!("../../fixtures/compare/slots-one-user-without-config.json"));
+}
+
+#[test]
+fn fixture_slots_threshold_filter() {
+    run_fixture(include_str!("../../fixtures/compare/slots-threshold-filter.json"));
+}
+
+#[test]
+fn fixture_slots_merge_overlaps() {
+    run_fixture(include_str!("../../fixtures/compare/slots-merge-overlaps.json"));
 }
 
 // ---------------------------------------------------------------------------

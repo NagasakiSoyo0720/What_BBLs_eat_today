@@ -1,0 +1,19 @@
+{
+  "name": "extras-passthrough",
+  "specRef": "SPEC-3.2 §6.3 第 6 条 / ADR-14",
+  "field": "extras",
+  "hops": [
+    { "hop": "FieldRow", "value": { "classGroup": "软工2201", "campus": "主校区" } },
+    { "hop": "DraftEntry", "value": { "classGroup": "软工2201", "campus": "主校区" } },
+    { "hop": "PublishEntry", "value": { "classGroup": "软工2201", "campus": "主校区" } },
+    { "hop": "scheduleViewNormalized", "value": { "classGroup": "软工2201", "campus": "主校区" } },
+    { "hop": "entryBody", "value": { "classGroup": "软工2201", "campus": "主校区" } }
+  ],
+  "expected": {
+    "conserved": true,
+    "jsonRoundTrip": true,
+    "confidencePersisted": false,
+    "reviewFieldPrefix": "review_",
+    "silentDropForbidden": true
+  }
+}

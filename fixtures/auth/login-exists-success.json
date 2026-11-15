@@ -1,0 +1,36 @@
+{
+  "name": "login-exists-success",
+  "specRef": "SPEC-3.2 §4.1(1)",
+  "description": "用户名已存在且密码正确：无论总人数是否已达 6 人满员，既有账号照常登录；不建号、不写用户 change_log，role/status 一律取库里既有值。",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "username": "陈嘉禾",
+      "password": "<FIXED_PASSWORD>"
+    }
+  },
+  "preconditions": {
+    "usersCount": 6,
+    "existingUsernames": ["admin", "陈嘉禾", "李明远", "赵晓宁", "周雅", "吴大伟"],
+    "targetUserStatus": "active",
+    "passwordCorrect": true
+  },
+  "expected": {
+    "status": 200,
+    "errorCode": null,
+    "body": {
+      "user": {
+        "id": "3f6c1a52-8f0e-4c1b-9a77-5b2d4e6c8a10",
+        "username": "陈嘉禾",
+        "display_name": "陈嘉禾",
+        "role": "user",
+        "status": "active"
+      }
+    },
+    "setCookie": true,
+    "writes": { "users": 0, "change_log": 0, "sessions": 1, "login_events": 1 },
+    "writesNote": "身份类写入为 0（不建号、不写用户 change_log）；成功登录照 §4.1 会话与登录审计各写 1 条，因此 sessions/login_events 为 1。",
+    "countsAsExistingUser": true
+  }
+}

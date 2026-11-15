@@ -304,7 +304,7 @@ fn valid_plugin_records() -> Value {
         "plugin_id": "awa.sched.importer",
         "version": "1.2.0",
         "author": "阿瓦软件",
-        "devGuideVersion": "DEV-GUIDE-3.0",
+        "devGuideVersion": "DEV-GUIDE-3.2",
         "status": "installed",
         "installed_at": "2026-03-01T08:00:00Z",
         "uninstalled_at": null

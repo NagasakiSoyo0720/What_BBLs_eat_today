@@ -1,0 +1,10 @@
+{
+  "name": "unknown-entity",
+  "specRef": "SPEC-3.2 ADR-17 17.2（未知实体类型必须明确失败，不静默吞掉）",
+  "entity": "plugin_private_unknown",
+  "rows": [{ "id": "x-1", "whatever": true }],
+  "expected": {
+    "throws": true,
+    "message": "UNKNOWN_ENTITY_KIND"
+  }
+}

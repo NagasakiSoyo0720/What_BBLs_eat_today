@@ -1,0 +1,30 @@
+{
+  "name": "missing-field",
+  "specRef": "SPEC-3.2 ADR-17 17.2 规则 1/2",
+  "entity": "entries",
+  "rows": [
+    {
+      "id": "rev-9",
+      "logical_entry_id": "le-9",
+      "schedule_id": "s-1",
+      "weekday": 2,
+      "start_slot_no": 3,
+      "end_slot_no": 4,
+      "teacher": "赵一鸣",
+      "location": "教三-102",
+      "confidence": null,
+      "extras": null,
+      "schema_version": 1
+    }
+  ],
+  "expected": {
+    "items": [],
+    "failures": [
+      {
+        "path": "entries[0].course_name",
+        "code": "missing_field",
+        "expected": "非空字符串"
+      }
+    ]
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "version": "1",
+  "specRef": "SPEC-3.2 ADR-17 17.2 / U0.3",
+  "unknownFields": "ignore",
+  "note": "必填字段缺失 = missing_field；显式 null 只在 nullable=true 时合法；白名单外未知字段一律忽略（ADR-7 精神）。",
+  "entities": {
+    "users": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "username": { "type": "string", "required": true, "nonEmpty": true },
+        "display_name": { "type": "string", "required": true, "nonEmpty": true },
+        "role": { "type": "enum", "required": true, "values": ["user", "admin"] },
+        "status": { "type": "enum", "required": true, "values": ["active", "disabled"] },
+        "avatar_text": { "type": "string", "required": false, "nullable": true }
+      }
+    },
+    "schedules": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "owner_id": { "type": "string", "required": true, "nonEmpty": true },
+        "term_name": { "type": "string", "required": true, "nonEmpty": true },
+        "term_start_date": { "type": "date", "required": false },
+        "term_end_date": { "type": "date", "required": false },
+        "total_weeks": { "type": "integer", "required": true, "min": 1, "max": 60 },
+        "time_config_id": {
+          "type": "string",
+          "required": true,
+          "nullable": true,
+          "note": "null = 显式无作息（该课表只按节次参与比对）；字段缺失 = missing_field，二者不得混同"
+        },
+        "status": { "type": "enum", "required": true, "values": ["draft", "published", "archived"] },
+        "is_current": { "type": "boolean01", "required": false },
+        "version": { "type": "integer", "required": false, "min": 1 },
+        "published_at": { "type": "string", "required": false, "nullable": true },
+        "created_at": { "type": "string", "required": false },
+        "updated_at": { "type": "string", "required": false },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    },
+    "entries": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "logical_entry_id": { "type": "string", "required": true, "nonEmpty": true },
+        "schedule_id": { "type": "string", "required": true, "nonEmpty": true },
+        "weekday": { "type": "integer", "required": true, "min": 1, "max": 7 },
+        "start_slot_no": { "type": "integer", "required": true, "min": 1, "max": 30 },
+        "end_slot_no": { "type": "integer", "required": true, "min": 1, "max": 30, "gteField": "start_slot_no" },
+        "course_name": { "type": "string", "required": true, "nonEmpty": true },
+        "teacher": { "type": "string", "required": false, "nullable": true },
+        "location": { "type": "string", "required": false, "nullable": true },
+        "confidence": { "type": "number", "required": false, "nullable": true, "min": 0, "max": 1 },
+        "extras": {
+          "type": "jsonObject",
+          "required": false,
+          "nullable": true,
+          "note": "数据库为 TEXT，解码时 JSON.parse；非法 JSON 记 wrong_type，禁止静默丢弃"
+        },
+        "created_at": { "type": "string", "required": false },
+        "updated_at": { "type": "string", "required": false },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    },
+    "weeks": {
+      "kind": "row",
+      "key": ["entry_id", "week_no"],
+      "fields": {
+        "entry_id": { "type": "string", "required": true, "nonEmpty": true },
+        "week_no": { "type": "integer", "required": true, "min": 1, "max": 60 },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    },
+    "time_configs": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "user_id": { "type": "string", "required": true, "nonEmpty": true },
+        "name": { "type": "string", "required": true, "nonEmpty": true },
+        "version": { "type": "integer", "required": true, "min": 1 },
+        "created_at": { "type": "string", "required": false },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    },
+    "time_slots": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "config_id": { "type": "string", "required": true, "nonEmpty": true },
+        "weekday": { "type": "integer", "required": true, "min": 1, "max": 7 },
+        "slot_no": { "type": "integer", "required": true, "min": 1, "max": 30 },
+        "label": { "type": "string", "required": true, "nonEmpty": true },
+        "start_time": { "type": "hhmm", "required": true },
+        "end_time": { "type": "hhmm", "required": true, "gtTimeField": "start_time" },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    },
+    "reflections": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "author_id": { "type": "string", "required": true, "nonEmpty": true },
+        "logical_entry_id": { "type": "string", "required": true, "nonEmpty": true },
+        "entry_date": { "type": "date", "required": true },
+        "schedule_id_at_creation": { "type": "string", "required": true, "nonEmpty": true },
+        "source_entry_revision_id": { "type": "string", "required": true, "nonEmpty": true },
+        "current_entry_revision_id": { "type": "string", "required": false, "nullable": true },
+        "entry_snapshot": { "type": "jsonObject", "required": true },
+        "link_status": { "type": "enum", "required": true, "values": ["active", "source_changed", "detached"] },
+        "content": { "type": "string", "required": true, "nonEmpty": true, "maxLength": 2000 },
+        "created_at": { "type": "string", "required": false },
+        "updated_at": { "type": "string", "required": false },
+        "deleted_at": { "type": "string", "required": false, "nullable": true },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    },
+    "schedule_messages": {
+      "kind": "row",
+      "fields": {
+        "id": { "type": "string", "required": true, "nonEmpty": true },
+        "schedule_id": { "type": "string", "required": true, "nonEmpty": true },
+        "logical_entry_id": { "type": "string", "required": true, "nonEmpty": true },
+        "entry_date": { "type": "date", "required": true },
+        "author_id": { "type": "string", "required": true, "nonEmpty": true },
+        "target_type": { "type": "enum", "required": true, "values": ["entry", "reflection", "message"] },
+        "target_reflection_id": { "type": "string", "required": false, "nullable": true },
+        "parent_message_id": { "type": "string", "required": false, "nullable": true },
+        "root_message_id": { "type": "string", "required": false, "nullable": true },
+        "depth": { "type": "integer", "required": false, "min": 0 },
+        "target_snapshot": { "type": "jsonObject", "required": false, "nullable": true },
+        "link_status": { "type": "enum", "required": true, "values": ["active", "source_changed", "detached"] },
+        "content": { "type": "string", "required": true, "nonEmpty": true, "maxLength": 500 },
+        "created_at": { "type": "string", "required": false },
+        "deleted_at": { "type": "string", "required": false, "nullable": true },
+        "deleted_by": { "type": "string", "required": false, "nullable": true },
+        "schema_version": { "type": "integer", "required": false, "min": 1 }
+      }
+    }
+  }
+}

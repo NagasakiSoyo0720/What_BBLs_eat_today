@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// .schedpkg 打包与校验（DEV-GUIDE-3.0 §7.3）。
+// .schedpkg 打包与校验（DEV-GUIDE-3.2 §7.3）。
 //
 // 用法：
 //   node scripts/pack-schedpkg.mjs plugin <pluginDir> [--out <dir>]
@@ -18,9 +18,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DEV_GUIDE = "DEV-GUIDE-3.0";
-const PLUGIN_GUIDE = "PLUGIN-GUIDE-3.0";
-const KERNEL_VERSION = "3.0.0";
+const DEV_GUIDE = "DEV-GUIDE-3.2";
+const PLUGIN_GUIDE = "PLUGIN-GUIDE-3.2";
+const KERNEL_VERSION = "3.2.0";
 const DEFAULT_OUT = path.join(ROOT, "release", "packages");
 
 // ---------------------------------------------------------------------------

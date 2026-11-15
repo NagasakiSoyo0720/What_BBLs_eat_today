@@ -1,0 +1,104 @@
+{
+  "name": "render-model-week",
+  "specRef": "SPEC-3.2 ADR-17 17.3 / U0.3",
+  "note": "toRenderModel(vm) 的黄金期望：输入取 viewmodel-ready-week.json 的 expected（即页面 ViewModel），只构建 render.form 指向的当前形态。",
+  "input": { "vmFixture": "viewmodel-ready-week.json", "vmPath": "expected" },
+  "expected": {
+    "form": "week",
+    "phase": {
+      "phase": "ready",
+      "title": "",
+      "detail": "",
+      "actionLabel": null,
+      "actionId": null
+    },
+    "toolbar": {
+      "weekNo": 3,
+      "minWeek": 1,
+      "maxWeek": 16,
+      "canPrev": true,
+      "canNext": true,
+      "canToday": false,
+      "zoomInEnabled": true,
+      "zoomOutEnabled": true,
+      "form": "week",
+      "preferredForm": "auto",
+      "filtersActive": false,
+      "ownerId": "u-lin",
+      "termName": "2026 秋",
+      "weekFilter": null,
+      "keyword": ""
+    },
+    "meta": {
+      "termName": "2026 秋",
+      "weekNo": 3,
+      "dateRangeLabel": "2026-09-21 至 2026-09-27",
+      "dataAsOfLabel": "2026-09-21 08:59",
+      "timeConfigLabel": "作息：标准作息 v1"
+    },
+    "notices": [],
+    "body": {
+      "form": "week",
+      "geometry": {
+        "pxPerMinute": 1,
+        "viewportStartMinute": 480,
+        "viewportEndMinute": 680,
+        "minHitHeightPx": 24
+      },
+      "ruler": [
+        { "minute": 480, "label": "08:00" },
+        { "minute": 540, "label": "09:00" },
+        { "minute": 600, "label": "10:00" },
+        { "minute": 660, "label": "11:00" }
+      ],
+      "days": [
+        {
+          "weekday": 1,
+          "label": "周一",
+          "dateLabel": "09-21",
+          "entries": [
+            {
+              "logicalEntryId": "le-1",
+              "instanceWeekNo": 3,
+              "actionId": "open-discussion",
+              "variant": "default",
+              "focusKey": "entry-card:le-1:3",
+              "displayText": "编译原理",
+              "segments": [
+                { "kind": "slot", "text": "第 1–2 节" },
+                { "kind": "time", "text": "08:00–09:30" },
+                { "kind": "duration", "text": "时长 90 分钟" }
+              ],
+              "ariaLabel": "编译原理，周一 第 1–2 节，08:00 至 09:30",
+              "conflictCount": 0,
+              "geometry": { "top": 0, "height": 90, "left": 0, "width": 100 }
+            },
+            {
+              "logicalEntryId": "le-2",
+              "instanceWeekNo": 3,
+              "actionId": "open-discussion",
+              "variant": "default",
+              "focusKey": "entry-card:le-2:3",
+              "displayText": "操作系统",
+              "segments": [
+                { "kind": "slot", "text": "第 3–4 节" },
+                { "kind": "time", "text": "09:40–11:20" },
+                { "kind": "duration", "text": "跨度 100 分钟，授课 90 分钟" }
+              ],
+              "ariaLabel": "操作系统，周一 第 3–4 节，09:40 至 11:20",
+              "conflictCount": 0,
+              "geometry": { "top": 100, "height": 100, "left": 0, "width": 100 }
+            }
+          ]
+        },
+        { "weekday": 2, "label": "周二", "dateLabel": "09-22", "entries": [] },
+        { "weekday": 3, "label": "周三", "dateLabel": "09-23", "entries": [] },
+        { "weekday": 4, "label": "周四", "dateLabel": "09-24", "entries": [] },
+        { "weekday": 5, "label": "周五", "dateLabel": "09-25", "entries": [] },
+        { "weekday": 6, "label": "周六", "dateLabel": "09-26", "entries": [] },
+        { "weekday": 7, "label": "周日", "dateLabel": "09-27", "entries": [] }
+      ]
+    },
+    "picker": null
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "name": "out-of-range",
+  "specRef": "SPEC-3.2 ADR-17 17.2 规则 2（范围外即 out_of_range）",
+  "entity": "entries",
+  "rows": [
+    {
+      "id": "rev-9",
+      "logical_entry_id": "le-9",
+      "schedule_id": "s-1",
+      "weekday": 8,
+      "start_slot_no": 0,
+      "end_slot_no": 31,
+      "course_name": "数据结构",
+      "teacher": "赵一鸣",
+      "location": "教三-102",
+      "confidence": 1.4,
+      "extras": null,
+      "schema_version": 1
+    }
+  ],
+  "expected": {
+    "items": [],
+    "failures": [
+      { "path": "entries[0].weekday", "code": "out_of_range", "expected": "integer 1..7" },
+      { "path": "entries[0].start_slot_no", "code": "out_of_range", "expected": "integer 1..30" },
+      { "path": "entries[0].end_slot_no", "code": "out_of_range", "expected": "integer 1..30" },
+      { "path": "entries[0].confidence", "code": "out_of_range", "expected": "number 0..1" }
+    ]
+  }
+}

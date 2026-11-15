@@ -306,7 +306,7 @@ fn plugin_record_local_table_roundtrip() {
         "plugin_id": "awa.sched.importer",
         "version": "1.2.0",
         "author": "阿瓦软件",
-        "devGuideVersion": "DEV-GUIDE-3.0",
+        "devGuideVersion": "DEV-GUIDE-3.2",
         "status": "installed",
         "installed_at": ts("1"),
         "uninstalled_at": null

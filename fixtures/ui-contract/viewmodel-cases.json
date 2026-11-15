@@ -1,0 +1,85 @@
+{
+  "name": "viewmodel-cases",
+  "specRef": "SPEC-3.2 ADR-17 17.2 规则 3/4 + 17.3",
+  "note": "基于 viewmodel-ready-week.json 的输入，按 overrides 改写后断言子集（expected 为部分匹配语义）。",
+  "cases": [
+    {
+      "case": "empty-week",
+      "description": "第 5 周无课 → phase=empty、body=null，仍可导航到其他周",
+      "inputOverrides": { "viewState": { "weekNo": 5 } },
+      "expected": {
+        "phase": "empty",
+        "body": null,
+        "toolbar": { "weekNo": 5, "canPrev": true, "canNext": true, "canToday": true },
+        "meta": { "weekNo": 5, "dateRangeLabel": "2026-10-05 至 2026-10-11" },
+        "notices": []
+      }
+    },
+    {
+      "case": "decode-warning-notice",
+      "description": "集合部分成功：1 条非法行不进入 DomainData，others 正常渲染，warning notice 可见且不携带 received 原文",
+      "inputOverrides": {
+        "domain": {
+          "entries": [
+            {
+              "id": "rev-1",
+              "logical_entry_id": "le-1",
+              "schedule_id": "s-1",
+              "weekday": 1,
+              "start_slot_no": 1,
+              "end_slot_no": 2,
+              "course_name": "编译原理",
+              "teacher": "孙立群",
+              "location": "教三-201",
+              "confidence": null,
+              "extras": null,
+              "schema_version": 1
+            }
+          ],
+          "weeks": [{ "entry_id": "rev-1", "week_no": 3, "schema_version": 1 }],
+          "decodeFailures": [
+            { "path": "entries[1].course_name", "code": "missing_field", "expected": "非空字符串", "received": "<script>alert(1)</script>" }
+          ]
+        }
+      },
+      "expected": {
+        "phase": "ready",
+        "notices": [
+          {
+            "id": "decode-warning",
+            "level": "warning",
+            "title": "有 1 条数据未能载入",
+            "detail": "这些条目已跳过，不会出现在课表中；可刷新重试或联系课表所有者修正数据。",
+            "actionId": "refresh"
+          }
+        ]
+      },
+      "forbiddenInRenderedOutput": ["<script>", "alert(1)"]
+    },
+    {
+      "case": "load-error-batch",
+      "description": "关键元数据整批失败 → phase=load-error、body=null、错误三要素 notice，不渲染伪造课程",
+      "inputOverrides": {
+        "domain": {
+          "schedules": [],
+          "decodeFailures": [
+            { "path": "schedules[0].total_weeks", "code": "missing_field", "expected": "integer 1..60", "received": "<missing>" }
+          ]
+        }
+      },
+      "expected": {
+        "phase": "load-error",
+        "body": null,
+        "notices": [
+          {
+            "id": "decode-error",
+            "level": "error",
+            "title": "课表数据无法读取",
+            "detail": "学期记录缺少必填字段，已停止渲染以免显示错误信息。可刷新重试，或联系课表所有者修正数据。",
+            "actionId": "refresh"
+          }
+        ]
+      }
+    }
+  ]
+}

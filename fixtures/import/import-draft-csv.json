@@ -1,0 +1,86 @@
+{
+  "name": "import-draft-csv",
+  "specRef": "SPEC-3.2 §6.3",
+  "description": "CSV/TSV/TXT 分隔符嗅探 + 字段映射：表头含「星期」「节次」列才接受；本文件不含钟点表，作息草稿为空并单独出一条作息问题，课程草稿仍完整。",
+  "source": {
+    "kind": "csv",
+    "fileName": "2026秋_软工2201_课表.csv",
+    "note": "教务系统「导出表格」产物，逗号分隔、UTF-8 带 BOM；同一解析器兼容 TSV 与 TXT。"
+  },
+  "input": {
+    "delimiterSniffed": ",",
+    "encoding": "UTF-8 BOM",
+    "header": ["星期", "节次", "课程名称", "教师", "上课地点", "周次", "班级"],
+    "sampleRows": [
+      "星期一,1-2,编译原理,孙立群,教三-201,1-8,软工2201",
+      "星期三,3-4,软件工程,周雅,教三-305,1-16,软工2201",
+      "星期五,1-2,数据库原理,陈立,计科楼-B204,1-8,软工2201"
+    ],
+    "headerCheck": { "hasWeekdayColumn": true, "hasSlotColumn": true }
+  },
+  "expected": {
+    "draft": {
+      "courses": [
+        {
+          "weekday": 1,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "编译原理",
+          "teacher": "孙立群",
+          "location": "教三-201",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.95,
+          "review_notes": []
+        },
+        {
+          "weekday": 3,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "软件工程",
+          "teacher": "周雅",
+          "location": "教三-305",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.93,
+          "review_notes": []
+        },
+        {
+          "weekday": 5,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "数据库原理",
+          "teacher": "陈立",
+          "location": "计科楼-B204",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.9,
+          "review_notes": []
+        }
+      ],
+      "timeConfig": null,
+      "issues": [
+        {
+          "kind": "timeConfig",
+          "code": "TIME_CONFIG_UNREADABLE",
+          "message": "该 CSV 只有节次列、没有钟点列，作息草稿保持为空；课程按节次立即可用，可稍后手填作息",
+          "reviewOnly": true
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "kind": "text",
+          "ref": "2026秋_软工2201_课表.csv 第 1-4 行",
+          "excerpt": "星期,节次,课程名称,教师,上课地点,周次,班级 / 星期一,1-2,编译原理,孙立群,教三-201,1-8,软工2201"
+        }
+      ]
+    },
+    "invariants": {
+      "coursesDoNotReadTimeConfig": true,
+      "timeConfigFailureDoesNotBlockCourses": true,
+      "noSecondPasteStep": true,
+      "rawFileStaysLocal": true,
+      "headerMustContainWeekdayOrSlot": true
+    }
+  }
+}

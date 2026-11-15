@@ -1,0 +1,33 @@
+{
+  "name": "login-disabled",
+  "specRef": "SPEC-3.2 §4.1(6)",
+  "description": "既有账号已被管理员停用、密码正确：拒绝登录且不复活（status 保持 disabled），统一 401 AUTH_REQUIRED（ADR-10 不暴露存在性，与既有会话校验一致）；该账号仍被 COUNT(*) FROM users 计入 6 人上限，停用不释放名额。",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "username": "周以宁",
+      "password": "<FIXED_PASSWORD>"
+    }
+  },
+  "preconditions": {
+    "usersCount": 6,
+    "existingUsernames": ["admin", "陈嘉禾", "李明远", "周以宁", "周雅", "吴大伟"],
+    "targetUserStatus": "disabled",
+    "passwordCorrect": true
+  },
+  "expected": {
+    "status": 401,
+    "errorCode": "AUTH_REQUIRED",
+    "body": {
+      "code": "AUTH_REQUIRED",
+      "message": "authentication required",
+      "requestId": "<uuid>"
+    },
+    "setCookie": false,
+    "writes": { "users": 0, "change_log": 0, "sessions": 0, "login_events": 0 },
+    "statusAfterAttempt": "disabled",
+    "countedInCapacity": true,
+    "revokesExistingSessions": false
+  }
+}

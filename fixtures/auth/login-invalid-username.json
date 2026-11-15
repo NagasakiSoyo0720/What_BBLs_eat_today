@@ -1,0 +1,52 @@
+{
+  "name": "login-invalid-username",
+  "specRef": "SPEC-3.2 §4.1(6)",
+  "description": "用户名长度须为 1～64 且仅过滤控制字符：空用户名、65 字符用户名、含控制字符用户名在建号前一律 400 VALIDATION_ERROR，不写任何数据。",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "username": "<见 cases[].body.username>",
+      "password": "<FIXED_PASSWORD>"
+    }
+  },
+  "cases": [
+    {
+      "case": "empty",
+      "body": { "username": "", "password": "<FIXED_PASSWORD>" },
+      "note": "空字符串，长度为 0"
+    },
+    {
+      "case": "too_long",
+      "body": {
+        "username": "课表比对系统用户名长度校验课表比对系统用户名长度校验课表比对系统用户名长度校验课表比对系统用户名长度校验课表比对系统用户名长度校验",
+        "password": "<FIXED_PASSWORD>"
+      },
+      "note": "同一 13 字短语重复 5 遍，共 65 字符（上限 64）"
+    },
+    {
+      "case": "control_char",
+      "body": { "username": "陈嘉禾\u0007", "password": "<FIXED_PASSWORD>" },
+      "note": "末尾携带 BEL 控制字符 U+0007"
+    }
+  ],
+  "preconditions": {
+    "usersCount": 2,
+    "existingUsernames": ["admin", "陈嘉禾"],
+    "targetUserStatus": null,
+    "passwordCorrect": true
+  },
+  "expected": {
+    "status": 400,
+    "errorCode": "VALIDATION_ERROR",
+    "body": {
+      "code": "VALIDATION_ERROR",
+      "message": "用户名不合法",
+      "requestId": "<uuid>"
+    },
+    "setCookie": false,
+    "writes": { "users": 0, "change_log": 0, "sessions": 0, "login_events": 0 },
+    "appliesToEveryCase": true,
+    "usernameRules": "长度 1～64；仅过滤控制字符；NFC 规范化后精确比较，不 trim、不做大小写折叠或 NFKC"
+  }
+}

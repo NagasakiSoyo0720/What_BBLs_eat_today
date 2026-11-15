@@ -1,0 +1,30 @@
+{
+  "name": "bad-enum",
+  "specRef": "SPEC-3.2 ADR-17 17.2 规则 2（枚举外值即 bad_enum）",
+  "entity": "schedules",
+  "rows": [
+    {
+      "id": "s-9",
+      "owner_id": "u-lin",
+      "term_name": "2026 秋",
+      "term_start_date": "2026-09-07",
+      "term_end_date": "2027-01-10",
+      "total_weeks": 16,
+      "time_config_id": "tc-1",
+      "status": "xx",
+      "is_current": 0,
+      "version": 1,
+      "schema_version": 1
+    }
+  ],
+  "expected": {
+    "items": [],
+    "failures": [
+      {
+        "path": "schedules[0].status",
+        "code": "bad_enum",
+        "expected": "enum(draft,published,archived)"
+      }
+    ]
+  }
+}

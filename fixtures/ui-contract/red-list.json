@@ -1,0 +1,104 @@
+{
+  "version": "1",
+  "specRef": "SPEC-3.2 §10.0 U0 契约骨架策略 / U0.3",
+  "note": "U0/U3 契约 RED 已在 U3.3 完成后全部转绿并核销（2026-11-15）。保留本文件作为门禁历史；新增 RED 必须逐条追加并写明归属阶段。",
+  "count": 0,
+  "retired": [
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > 集合部分成功：有效行继续产出，失败行只留 failure",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > 未知实体类型：明确抛出 UNKNOWN_ENTITY_KIND",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > bad_enum：枚举外值即失败",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > missing_field：缺必填字段的行不进入 DomainData",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > not_object：非对象行逐条报 not_object",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > out_of_range：范围外即失败",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > safeDisplay：转义并截断，不产生可执行 HTML",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > time_config_id：显式 null 成功且表示无作息，字段缺失是 missing_field",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/decoder.test.ts",
+      "test": "decoder（ADR-17 17.2） > wrong_type：类型不符即失败，禁止补默认值",
+      "owner": "U3.1"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/render-model.test.ts",
+      "test": "render-model（ADR-17 17.3） > 无作息且宽窗：形态为 slot，且只产出节次表模型",
+      "owner": "U3.3"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/render-model.test.ts",
+      "test": "render-model（ADR-17 17.3） > 只构建 render.form 指向的当前形态",
+      "owner": "U3.3"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/render-model.test.ts",
+      "test": "render-model（ADR-17 17.3） > RenderModel 键结构不含 entry 或完整业务实体字段",
+      "owner": "U3.3"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/render-model.test.ts",
+      "test": "render-model（ADR-17 17.3） > week 黄金夹具逐字段一致",
+      "owner": "U3.3"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/viewmodel.test.ts",
+      "test": "viewmodel（ADR-17 17.3） > 解码失败集合：warning notice 可见且不携带 received 原文",
+      "owner": "U3.2"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/viewmodel.test.ts",
+      "test": "viewmodel（ADR-17 17.3） > 空周：phase=empty、body=null，周导航仍可用",
+      "owner": "U3.2"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/viewmodel.test.ts",
+      "test": "viewmodel（ADR-17 17.3） > 整批关键元数据失败：phase=load-error、body=null、错误三要素",
+      "owner": "U3.2"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/viewmodel.test.ts",
+      "test": "viewmodel（ADR-17 17.3） > ready-week 黄金夹具逐字段一致",
+      "owner": "U3.2"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/viewmodel.test.ts",
+      "test": "viewmodel（ADR-17 17.3） > RenderPolicy：767=mobile、768/769=桌面、auto 永不产出 list",
+      "owner": "U3.2"
+    },
+    {
+      "file": "plugins/builtin/schedule-view/src/ui/data.test.ts",
+      "test": "schedule-view 归一化（U2.4 断链点） > normalizeEntry 保留 extras（U3.1 转绿）",
+      "owner": "U3.1"
+    }
+  ],
+  "red": []
+}

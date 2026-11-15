@@ -1,0 +1,89 @@
+{
+  "version": "1",
+  "specRef": "SPEC-3.2 ADR-17 17.5/17.6；data-sv-* 钩子唯一来源",
+  "prefix": "data-sv-",
+  "attributes": {
+    "data-sv-component": {
+      "note": "组件根节点标识，取值必须属于本清单",
+      "values": [
+        "schedule-toolbar",
+        "schedule-meta-bar",
+        "week-grid",
+        "entry-card",
+        "slot-grid",
+        "mobile-card-list",
+        "equivalence-list",
+        "notice-stack",
+        "state-slot",
+        "instance-picker"
+      ]
+    },
+    "data-sv-variant": {
+      "note": "显示变体，只影响样式；不得承载业务语义判断",
+      "values": [
+        "default",
+        "conflict",
+        "current",
+        "draft",
+        "warning",
+        "error",
+        "info",
+        "empty",
+        "loading",
+        "forbidden",
+        "selected",
+        "disabled"
+      ]
+    },
+    "data-sv-action": {
+      "note": "与 fixtures/ui-contract/actions.json 的 actionId 全集逐值一致",
+      "values": [
+        "refresh",
+        "filter.owner",
+        "filter.term",
+        "filter.version",
+        "filter.week",
+        "filter.weekday",
+        "filter.dateRange",
+        "filter.keyword",
+        "filter.clear",
+        "zoom.in",
+        "zoom.out",
+        "zoom.reset",
+        "schedule.week.prev",
+        "schedule.week.next",
+        "schedule.week.today",
+        "schedule.view.form",
+        "schedule.pick.instance",
+        "mobile.day",
+        "open-discussion",
+        "nav.time-config",
+        "nav.publish",
+        "nav.login"
+      ]
+    },
+    "data-sv-slot": {
+      "note": "四态与内容显式命名槽；渲染任一状态不得清空其他槽",
+      "values": ["status", "notice", "body"]
+    },
+    "data-sv-form": {
+      "note": "当前实际构建的视图形态",
+      "values": ["week", "slot", "mobile", "list"]
+    },
+    "data-sv-focus-key": {
+      "note": "焦点恢复稳定标识；禁止记录 DOM 引用",
+      "format": "{component}:{logicalEntryId}:{weekNo}",
+      "example": "entry-card:le-1:3"
+    },
+    "data-sv-weekday": {
+      "note": "mobile.day 动作的 payload.weekday（1..7）"
+    },
+    "data-sv-entry": {
+      "note": "schedule.pick.instance 动作的 payload.logicalEntryId"
+    },
+    "data-sv-week": {
+      "note": "schedule.pick.instance 动作的 payload.weekNo"
+    }
+  },
+  "forbidden": ["自造 data-* 钩子名", "用 data-sv-* 承载未入契约表的业务状态"]
+}

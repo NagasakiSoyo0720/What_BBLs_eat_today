@@ -1,0 +1,71 @@
+{
+  "name": "time-config-draft",
+  "specRef": "SPEC-3.2 §6.2/§6.3 step 3",
+  "description": "手填/网页/PDF 文本层/PDF 区域转录四来源汇入同一 TimeConfigDraft，复用 validateTimeConfig。",
+  "validDraft": {
+    "name": "2026 秋作息",
+    "slots": [
+      { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "weekday": 2, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "weekday": 2, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "weekday": 3, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "weekday": 3, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "weekday": 4, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "weekday": 4, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+      { "weekday": 5, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+      { "weekday": 5, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" }
+    ]
+  },
+  "invalidDrafts": [
+    {
+      "case": "end_before_start",
+      "draft": {
+        "name": "结束早于开始",
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "09:00", "end_time": "08:45" }
+        ]
+      },
+      "expectedErrors": [
+        { "field": "slots[0].end_time", "code": "INVALID_FORMAT", "message": "结束时间必须晚于开始时间，且不跨日" }
+      ]
+    },
+    {
+      "case": "slot_no_gap",
+      "draft": {
+        "name": "节次序号跳号",
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" }
+        ]
+      },
+      "expectedErrors": [
+        { "field": "slots[1].slot_no", "code": "CONSTRAINT_VIOLATION", "message": "同日节次序号须从 1 连续递增，不得跳号" }
+      ]
+    },
+    {
+      "case": "overlap",
+      "draft": {
+        "name": "同日节次重叠",
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:30", "end_time": "09:15" }
+        ]
+      },
+      "expectedErrors": [
+        { "field": "slots[1]", "code": "CONSTRAINT_VIOLATION", "message": "同日任意两节不得重叠（首尾相接允许）" }
+      ]
+    },
+    {
+      "case": "empty_all_days",
+      "draft": {
+        "name": "空",
+        "slots": []
+      },
+      "expectedErrors": [
+        { "field": "slots", "code": "MISSING_FIELD", "message": "至少需要一天（周一至周日）配置有效节次" }
+      ]
+    }
+  ],
+  "sources": ["manual", "web", "pdf_text", "pdf_region_transcript"]
+}

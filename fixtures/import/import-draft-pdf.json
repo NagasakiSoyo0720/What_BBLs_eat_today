@@ -1,0 +1,96 @@
+{
+  "name": "import-draft-pdf",
+  "specRef": "SPEC-3.2 §6.3",
+  "description": "PDF 文本层 + 坐标网格重建：≤20MB、≤50 页、未加密可读；课程完整提取，作息钟点表因文本层重叠无法可靠识别而保持空草稿，只产生一条作息问题，不阻断课程复核（不承诺 OCR）。",
+  "source": {
+    "kind": "pdf",
+    "fileName": "2026-2027-1_软件工程专业_课表(教务打印).pdf",
+    "note": "教务系统打印为 PDF 后上传；限制来自 §6.3 第 1 步：.pdf 扩展名 + MIME + %PDF 签名、≤20MB、≤50 页、未加密可读。"
+  },
+  "input": {
+    "mimeType": "application/pdf",
+    "signature": "%PDF-1.7",
+    "byteLength": 1835008,
+    "pageCount": 12,
+    "encrypted": false,
+    "limits": { "maxBytes": 20971520, "maxPages": 50 },
+    "textLayer": {
+      "hasTextLayer": true,
+      "totalChars": 8642,
+      "emptyPageCount": 1
+    },
+    "pageTextSample": "第 3 页：编译原理 孙立群 教三-201 星期一 第1-2节 1-8周；软件工程 周雅 教三-305 星期三 第3-4节 1-16周",
+    "timeConfigArea": "第 2 页页脚钟点表与页码水印重叠，坐标网格无法稳定切分节次与钟点"
+  },
+  "expected": {
+    "draft": {
+      "courses": [
+        {
+          "weekday": 1,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "编译原理",
+          "teacher": "孙立群",
+          "location": "教三-201",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.95,
+          "review_notes": []
+        },
+        {
+          "weekday": 3,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "软件工程",
+          "teacher": "周雅",
+          "location": "教三-305",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.93,
+          "review_notes": []
+        },
+        {
+          "weekday": 5,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "数据库原理",
+          "teacher": "陈立",
+          "location": "计科楼-B204",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.9,
+          "review_notes": []
+        }
+      ],
+      "timeConfig": null,
+      "issues": [
+        {
+          "kind": "timeConfig",
+          "code": "TIME_CONFIG_UNREADABLE",
+          "message": "第 2 页钟点表与页码水印文本层重叠，无法可靠识别节次钟点；作息草稿保持为空，请手填或在页/区域预览中人工转录",
+          "reviewOnly": true
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "kind": "page",
+          "ref": "page:3",
+          "excerpt": "编译原理 孙立群 教三-201 星期一 第1-2节 1-8周；软件工程 周雅 教三-305 星期三 第3-4节 1-16周"
+        },
+        {
+          "kind": "region",
+          "ref": "page:2 rect(96,720,512,780)",
+          "excerpt": "第1节 08:00 08:45 第2节 08:55 09:40（与页码水印重叠）"
+        }
+      ]
+    },
+    "invariants": {
+      "coursesDoNotReadTimeConfig": true,
+      "timeConfigFailureDoesNotBlockCourses": true,
+      "noSecondPasteStep": true,
+      "rawFileStaysLocal": true,
+      "ocrPromised": false,
+      "regionScreenshotStaysLocal": true
+    }
+  }
+}

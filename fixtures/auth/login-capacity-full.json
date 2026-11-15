@@ -1,0 +1,32 @@
+{
+  "name": "login-capacity-full",
+  "specRef": "SPEC-3.2 §4.1(4)",
+  "description": "用户名不存在、固定密码正确，但总人数已达 6（COUNT(*) FROM users 含管理员与 disabled 账号）：409 USER_LIMIT_REACHED，不写任何数据。",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "body": {
+      "username": "顾清野",
+      "password": "<FIXED_PASSWORD>"
+    }
+  },
+  "preconditions": {
+    "usersCount": 6,
+    "existingUsernames": ["admin", "陈嘉禾", "李明远", "赵晓宁", "周以宁", "吴大伟"],
+    "targetUserStatus": null,
+    "passwordCorrect": true
+  },
+  "expected": {
+    "status": 409,
+    "errorCode": "USER_LIMIT_REACHED",
+    "body": {
+      "code": "USER_LIMIT_REACHED",
+      "message": "账号名额已满（6/6），请联系管理员",
+      "requestId": "<uuid>"
+    },
+    "setCookie": false,
+    "writes": { "users": 0, "change_log": 0, "sessions": 0, "login_events": 0 },
+    "capacitySource": "COUNT(*) FROM users（含管理员与 disabled 账号）",
+    "maxUsers": 6
+  }
+}

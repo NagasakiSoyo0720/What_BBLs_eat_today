@@ -1,0 +1,98 @@
+{
+  "name": "import-draft-web",
+  "specRef": "SPEC-3.2 §6.3",
+  "description": "网页抓取产物（platform.eduBrowserCapture）直映射：content 表格、pageText 周边可见文本与 heads 表头直接进 ImportDraft，无二次粘贴；不执行页面脚本、不读 cookie 与隐藏输入。",
+  "source": {
+    "kind": "web",
+    "fileName": null,
+    "note": "内置浏览器抓取当前教务页面后由 platform.eduBrowserCapture 产出的本地快照；教务入口由用户自行填写，程序不预置学校地址、不代持凭据。"
+  },
+  "input": {
+    "captureId": "edu-capture-20261115-0931",
+    "capturedUrl": "https://jw.example.edu.cn/student/schedule?term=2026-2027-1",
+    "heads": ["节次", "星期一", "星期二", "星期三", "星期四", "星期五"],
+    "content": [
+      { "rowLabel": "第1-2节", "cells": ["编译原理\n孙立群\n教三-201\n1-8周", "", "", "计算机网络\n吴大伟\n教二-108\n1-12周", ""] },
+      { "rowLabel": "第3-4节", "cells": ["", "", "软件工程\n周雅\n教三-305\n1-16周", "", ""] }
+    ],
+    "pageText": "2026-2027 学年第一学期 软件工程 2022 级课表；作息：第1节 08:00-08:45，第2节 08:55-09:40，第3节 10:00-10:45，第4节 10:55-11:40",
+    "capturePolicy": { "executesScript": false, "readsCookie": false, "readsHiddenInput": false, "injectsPersistentScript": false }
+  },
+  "expected": {
+    "draft": {
+      "courses": [
+        {
+          "weekday": 1,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "编译原理",
+          "teacher": "孙立群",
+          "location": "教三-201",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.95,
+          "review_notes": []
+        },
+        {
+          "weekday": 3,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "软件工程",
+          "teacher": "周雅",
+          "location": "教三-305",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.93,
+          "review_notes": []
+        },
+        {
+          "weekday": 4,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "计算机网络",
+          "teacher": "吴大伟",
+          "location": "教二-108",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.92,
+          "review_notes": []
+        }
+      ],
+      "timeConfig": {
+        "name": "2026 秋作息",
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 3, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 3, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 3, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" },
+          { "weekday": 4, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 4, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" }
+        ]
+      },
+      "issues": [],
+      "sourceEvidence": [
+        {
+          "kind": "table",
+          "ref": "content[0]",
+          "excerpt": "第1-2节：编译原理 孙立群 教三-201 1-8周；计算机网络 吴大伟 教二-108 1-12周"
+        },
+        {
+          "kind": "region",
+          "ref": "pageText",
+          "excerpt": "作息：第1节 08:00-08:45，第2节 08:55-09:40，第3节 10:00-10:45，第4节 10:55-11:40"
+        }
+      ]
+    },
+    "invariants": {
+      "coursesDoNotReadTimeConfig": true,
+      "timeConfigFailureDoesNotBlockCourses": true,
+      "noSecondPasteStep": true,
+      "rawFileStaysLocal": true,
+      "executesScript": false,
+      "readsCookieOrHiddenInput": false,
+      "snapshotStaysLocal": true
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "name": "slots-merge-overlaps",
+  "description": "节次模式个人重叠合并：唐启明同一天第 2-4 节 [2,5) 与第 3-5 节 [3,6) 重叠，先按开始排序再合并为 [2,6)，source_entry_ids 保留两门课供回溯；孟庆两门课互不重叠（第 1 节 [1,2) 与第 7-8 节 [7,9)），其第 2 节结束与合并区间起点首尾相接不算冲突。",
+  "input": {
+    "mode": "slots",
+    "week_no": 5,
+    "window": { "start_minute": 1, "end_minute": 9 },
+    "min_free_minutes": 1,
+    "participants": [
+      {
+        "user_id": "u-tang",
+        "display_name": "唐启明",
+        "has_published_schedule": true,
+        "slots": [],
+        "entries": [
+          { "id": "e-tang-1", "weekday": 1, "start_slot_no": 2, "end_slot_no": 4, "course_name": "操作系统", "teacher": "范秋", "weeks": [5] },
+          { "id": "e-tang-2", "weekday": 1, "start_slot_no": 3, "end_slot_no": 5, "course_name": "数据库系统", "teacher": "刘婷", "weeks": [5] }
+        ]
+      },
+      {
+        "user_id": "u-meng",
+        "display_name": "孟庆",
+        "has_published_schedule": true,
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 1, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" },
+          { "weekday": 1, "slot_no": 5, "label": "第5节", "start_time": "13:30", "end_time": "14:15" },
+          { "weekday": 1, "slot_no": 6, "label": "第6节", "start_time": "14:25", "end_time": "15:10" },
+          { "weekday": 1, "slot_no": 7, "label": "第7节", "start_time": "15:30", "end_time": "16:15" },
+          { "weekday": 1, "slot_no": 8, "label": "第8节", "start_time": "16:25", "end_time": "17:10" }
+        ],
+        "entries": [
+          { "id": "e-meng-1", "weekday": 1, "start_slot_no": 1, "end_slot_no": 1, "course_name": "马克思主义基本原理", "teacher": "邵磊", "weeks": [5] },
+          { "id": "e-meng-2", "weekday": 1, "start_slot_no": 7, "end_slot_no": 8, "course_name": "大学体育", "teacher": "龚雪", "weeks": [5] }
+        ]
+      }
+    ]
+  },
+  "expected": {
+    "no_data_user_ids": [],
+    "busy_by_user": {
+      "u-tang": [
+        { "start": 2, "end": 6, "source_entry_ids": ["e-tang-1", "e-tang-2"] }
+      ],
+      "u-meng": [
+        { "start": 1, "end": 2, "source_entry_ids": ["e-meng-1"] },
+        { "start": 7, "end": 9, "source_entry_ids": ["e-meng-2"] }
+      ]
+    },
+    "pairwise_conflicts": [],
+    "common_busy": [],
+    "common_free": [
+      { "start": 6, "end": 7, "source_entry_ids": [] }
+    ],
+    "timeline_segments": [
+      { "start": 1, "end": 2, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-meng"] },
+      { "start": 2, "end": 6, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-tang"] },
+      { "start": 6, "end": 7, "kind": "ALL_FREE", "busy_user_ids": [] },
+      { "start": 7, "end": 9, "kind": "PARTIAL_BUSY", "busy_user_ids": ["u-meng"] }
+    ]
+  }
+}

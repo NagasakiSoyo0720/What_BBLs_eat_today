@@ -1,0 +1,28 @@
+{
+  "name": "wrong-type",
+  "specRef": "SPEC-3.2 ADR-17 17.2 规则 2（禁止静默纠错）",
+  "entity": "entries",
+  "rows": [
+    {
+      "id": "rev-9",
+      "logical_entry_id": "le-9",
+      "schedule_id": "s-1",
+      "weekday": "2",
+      "start_slot_no": 3,
+      "end_slot_no": 4,
+      "course_name": "数据结构",
+      "teacher": "赵一鸣",
+      "location": "教三-102",
+      "confidence": "高",
+      "extras": null,
+      "schema_version": 1
+    }
+  ],
+  "expected": {
+    "items": [],
+    "failures": [
+      { "path": "entries[0].weekday", "code": "wrong_type", "expected": "integer 1..7" },
+      { "path": "entries[0].confidence", "code": "wrong_type", "expected": "number 0..1" }
+    ]
+  }
+}

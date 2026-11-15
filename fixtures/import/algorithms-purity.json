@@ -1,0 +1,197 @@
+{
+  "name": "algorithms-purity",
+  "specRef": "SPEC-3.2 §6.3 第 3-4 条 / §6.6 / E1 / E5",
+  "algorithms": [
+    {
+      "name": "schedule-view:time-config:save:v1",
+      "note": "纯函数：输入 TimeConfigDraft，只做 validateTimeConfig 校验与写请求构造，自身零 IO、不落库；实际保存由调用方 shell 经 data.write 打到现有 /api/v1/time-configs。",
+      "input": {
+        "name": "2026 秋作息",
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 3, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 4, "slot_no": 5, "label": "第5节", "start_time": "14:00", "end_time": "14:45" },
+          { "weekday": 4, "slot_no": 6, "label": "第6节", "start_time": "14:55", "end_time": "15:40" }
+        ]
+      },
+      "outputKind": "writeRequest",
+      "expected": {
+        "method": "POST",
+        "path": "/api/v1/time-configs",
+        "body": {
+          "name": "2026 秋作息",
+          "slots": [
+            { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+            { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+            { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+            { "weekday": 3, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+            { "weekday": 3, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+            { "weekday": 4, "slot_no": 5, "label": "第5节", "start_time": "14:00", "end_time": "14:45" },
+            { "weekday": 4, "slot_no": 6, "label": "第6节", "start_time": "14:55", "end_time": "15:40" }
+          ]
+        }
+      },
+      "ioCalls": 0
+    },
+    {
+      "name": "schedule-view:impact:v1",
+      "note": "纯函数：只读传入的旧基线、新条目与节次钟点做影响分析，不访问数据库、不发请求。本夹具冻结调用面与输出四类键的存在性；具体影响明细由 plugins/builtin/schedule-view/fixtures/impact-v1.json 冻结。",
+      "input": {
+        "term_start_date": "2026-09-07",
+        "discussions": [],
+        "old_entries": [
+          {
+            "id": "o1",
+            "logical_entry_id": "L1",
+            "weekday": 1,
+            "start_slot_no": 1,
+            "end_slot_no": 3,
+            "course_name": "编译原理",
+            "teacher": "孙立群",
+            "location": "教三-201",
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8]
+          },
+          {
+            "id": "o2",
+            "logical_entry_id": "L2",
+            "weekday": 3,
+            "start_slot_no": 3,
+            "end_slot_no": 4,
+            "course_name": "软件工程",
+            "teacher": "周雅",
+            "location": "教三-305",
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8]
+          }
+        ],
+        "old_weeks": [
+          { "entry_id": "o1", "week_no": 1 },
+          { "entry_id": "o1", "week_no": 2 },
+          { "entry_id": "o2", "week_no": 1 },
+          { "entry_id": "o2", "week_no": 2 }
+        ],
+        "new_entries": [
+          {
+            "logical_entry_id": "L1",
+            "weekday": 1,
+            "start_slot_no": 1,
+            "end_slot_no": 3,
+            "course_name": "编译原理",
+            "teacher": "孙立群",
+            "location": "教三-201",
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8]
+          },
+          {
+            "logical_entry_id": "L2",
+            "weekday": 3,
+            "start_slot_no": 3,
+            "end_slot_no": 4,
+            "course_name": "软件工程（双语）",
+            "teacher": "周雅",
+            "location": "教三-305",
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8]
+          }
+        ],
+        "new_weeks": [
+          { "logical_entry_id": "L1", "week_no": 1 },
+          { "logical_entry_id": "L1", "week_no": 2 },
+          { "logical_entry_id": "L2", "week_no": 1 },
+          { "logical_entry_id": "L2", "week_no": 2 }
+        ],
+        "old_time_slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" }
+        ],
+        "new_time_slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 1, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" }
+        ],
+        "mappings": [
+          { "old_logical_entry_id": "L1", "new_logical_entry_id": "L1" },
+          { "old_logical_entry_id": "L2", "new_logical_entry_id": "L2" }
+        ]
+      },
+      "outputKind": "impactReport",
+      "expected": {
+        "unchanged": [],
+        "sourceChanged": [],
+        "detached": [],
+        "ambiguousMappings": []
+      },
+      "ioCalls": 0
+    },
+    {
+      "name": "schedule-view:publish:v1",
+      "note": "纯函数：把草稿条目与发布动作构造为有序写请求序列，自身零 IO；本夹具只冻结「先落条目、后发布」两步骨架，逐条差异写由 plugins/builtin/schedule-view/fixtures/publish-v1.json 冻结。",
+      "input": {
+        "source": "course-import",
+        "schedule_id": "draft-1",
+        "base_version": 3,
+        "schedule": {
+          "owner_id": "u1",
+          "term_name": "2026 秋",
+          "term_start_date": "2026-09-07",
+          "term_end_date": "2027-01-17",
+          "total_weeks": 18,
+          "time_config_id": "tc-2026qiu"
+        },
+        "entries": [
+          {
+            "weekday": 1,
+            "start_slot_no": 1,
+            "end_slot_no": 2,
+            "course_name": "编译原理",
+            "teacher": "孙立群",
+            "location": "教三-201",
+            "confidence": 0.95,
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+            "conflict": false
+          },
+          {
+            "weekday": 3,
+            "start_slot_no": 3,
+            "end_slot_no": 4,
+            "course_name": "软件工程",
+            "teacher": "周雅",
+            "location": "教三-305",
+            "confidence": 0.93,
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+            "conflict": false
+          },
+          {
+            "weekday": 5,
+            "start_slot_no": 1,
+            "end_slot_no": 2,
+            "course_name": "数据库原理",
+            "teacher": "陈立",
+            "location": "计科楼-B204",
+            "confidence": 0.9,
+            "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+            "conflict": false
+          }
+        ]
+      },
+      "outputKind": "writeRequestSequence",
+      "expected": {
+        "writes": [
+          { "method": "POST", "path": "/api/v1/schedules/draft-1/entries" },
+          { "method": "POST", "path": "/api/v1/schedules/draft-1/publish" }
+        ]
+      },
+      "ioCalls": 0
+    }
+  ],
+  "invariants": {
+    "pureFunctionsOnly": true,
+    "noDirectPersistence": true,
+    "actualWritesOnlyViaDataWrite": true
+  }
+}

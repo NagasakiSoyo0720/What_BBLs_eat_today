@@ -1,0 +1,109 @@
+{
+  "name": "import-draft-xlsx",
+  "specRef": "SPEC-3.2 §6.3",
+  "description": "教务导出 Excel（OOXML 合并单元格网格）：按网格还原合并单元格，可读多张候选工作表，独立的「作息时间表」直接映射为 TimeConfigDraft（非空），课程草稿与作息草稿互不依赖。",
+  "source": {
+    "kind": "xlsx",
+    "fileName": "2026-2027-1学期课表_软工2201.xlsx",
+    "note": "教务系统「导出 Excel」产物，含「软工2201课表」「作息时间表」「培养方案」三张工作表；不解析样式与日期序列号。"
+  },
+  "input": {
+    "sheets": ["软工2201课表", "作息时间表", "培养方案"],
+    "headerRow": 2,
+    "gridRange": "软工2201课表!A2:H20",
+    "mergedCells": ["B3:B4", "C3:C4", "E7:E8", "E12:E13"],
+    "cellTexts": [
+      "B3 = 编译原理 / 孙立群 / 教三-201",
+      "B7 = 软件工程 / 周雅 / 教三-305",
+      "B12 = 计算机网络 / 吴大伟 / 教二-108",
+      "作息时间表!A2:D7 = 第1节 08:00-08:45；第2节 08:55-09:40；第3节 10:00-10:45；第4节 10:55-11:40；第5节 14:00-14:45；第6节 14:55-15:40"
+    ],
+    "weekColumns": ["第1周", "第2周", "…", "第16周"]
+  },
+  "expected": {
+    "draft": {
+      "courses": [
+        {
+          "weekday": 1,
+          "start_slot_no": 1,
+          "end_slot_no": 2,
+          "course_name": "编译原理",
+          "teacher": "孙立群",
+          "location": "教三-201",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.95,
+          "review_notes": []
+        },
+        {
+          "weekday": 3,
+          "start_slot_no": 3,
+          "end_slot_no": 4,
+          "course_name": "软件工程",
+          "teacher": "周雅",
+          "location": "教三-305",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.93,
+          "review_notes": []
+        },
+        {
+          "weekday": 4,
+          "start_slot_no": 5,
+          "end_slot_no": 6,
+          "course_name": "计算机网络",
+          "teacher": "吴大伟",
+          "location": "教二-108",
+          "weeks": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+          "extras": { "classGroup": "软工2201", "campus": "主校区" },
+          "confidence": 0.62,
+          "review_notes": ["周次列被合并单元格覆盖，需人工确认是否到第 16 周"]
+        }
+      ],
+      "timeConfig": {
+        "name": "2026 秋作息",
+        "slots": [
+          { "weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 3, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 3, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 3, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 3, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" },
+          { "weekday": 4, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45" },
+          { "weekday": 4, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40" },
+          { "weekday": 4, "slot_no": 3, "label": "第3节", "start_time": "10:00", "end_time": "10:45" },
+          { "weekday": 4, "slot_no": 4, "label": "第4节", "start_time": "10:55", "end_time": "11:40" },
+          { "weekday": 4, "slot_no": 5, "label": "第5节", "start_time": "14:00", "end_time": "14:45" },
+          { "weekday": 4, "slot_no": 6, "label": "第6节", "start_time": "14:55", "end_time": "15:40" }
+        ]
+      },
+      "issues": [
+        {
+          "kind": "course",
+          "code": "LOW_CONFIDENCE",
+          "message": "周四第 5-6 节「计算机网络」的周次被合并单元格覆盖，仅识别到第 1-12 周，请人工复核",
+          "reviewOnly": true
+        }
+      ],
+      "sourceEvidence": [
+        {
+          "kind": "table",
+          "ref": "软工2201课表!A2:H20",
+          "excerpt": "编译原理 孙立群 教三-201 第1-2节 第1-8周；软件工程 周雅 教三-305 第3-4节 第1-16周"
+        },
+        {
+          "kind": "table",
+          "ref": "作息时间表!A2:D7",
+          "excerpt": "第1节 08:00-08:45；第2节 08:55-09:40；第5节 14:00-14:45；第6节 14:55-15:40"
+        }
+      ]
+    },
+    "invariants": {
+      "coursesDoNotReadTimeConfig": true,
+      "timeConfigFailureDoesNotBlockCourses": true,
+      "noSecondPasteStep": true,
+      "rawFileStaysLocal": true,
+      "readsMultipleCandidateSheets": true
+    }
+  }
+}
