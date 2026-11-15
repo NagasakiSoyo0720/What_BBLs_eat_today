@@ -1,10 +1,22 @@
 /* 四态组件（§8.4 ui.*）：插件必须使用，不得自绘。
-   空态给入口；错误三要素（§6.7）。加载=骨架屏（形状即内容预告，反 slop 禁无意义动效）。 */
-.state { padding: var(--space-5); border: 1px dashed var(--color-border); border-radius: var(--radius-2); background: var(--color-surface); }
-.state-title { font-size: var(--text-3); font-weight: var(--weight-title); margin: 0 0 var(--space-2); }
+   空态给入口；错误三要素（§6.7）。加载=骨架屏（形状即内容预告，反 slop 禁无意义动效）。
+   v2：与壳层同一套 hairline / 直角 / 单主色语言。 */
+.state {
+  padding: var(--space-5);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+}
+.state-title {
+  font-size: var(--text-3);
+  font-weight: var(--weight-title);
+  margin: 0 0 var(--space-2);
+}
 .state-body { color: var(--color-text-muted); margin: 0 0 var(--space-3); }
+.state-body:last-child { margin-bottom: 0; }
 .state-loading { display: flex; flex-direction: column; gap: var(--space-2); }
 .skeleton-bar { height: 14px; border-radius: var(--radius-1); background: var(--color-surface-inset); }
-.state-error { border-color: var(--color-danger-border); background: var(--color-danger-bg); }
+.state-error { border-style: solid; border-color: var(--color-danger-border); background: var(--color-danger-bg); }
 .state-error .state-title { color: var(--color-danger); }
+.state-forbidden { border-style: solid; border-color: var(--color-warning); }
 .state-forbidden .state-title { color: var(--color-warning); }

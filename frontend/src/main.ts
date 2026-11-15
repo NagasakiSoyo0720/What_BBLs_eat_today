@@ -25,6 +25,116 @@ function el(tag: string, cls = "", text = ""): HTMLElement {
   return n;
 }
 
+/** 产品名（用户可见层）：WBET 为主标，长名做副标。内部包名/插件 ID 不改，见交接文档第 4 节。 */
+const BRAND_SHORT = "WBET";
+const BRAND_LONG = "What_BBLs_eat_today";
+
+/** 导航直达项：其余插件与设置收进「更多」，避免一屏平铺十几个同级入口。 */
+const NAV_DIRECT_PATHS = ["/plugins/schedule-view", "/plugins/course-import"];
+
+/** 首页能力块文案：按 pluginId 给人话，未登记的插件回落到 manifest 名称。 */
+const CAPABILITY_COPY: Record<string, string> = {
+  "schedule-view": "周表、节次、卡片、列表四种形态；点课程即可看当天的感想留言。",
+  "course-import": "教务系统、PDF、手工录入三条路同权，原文件不出本机。",
+  compare: "选同学、选周次，直接看共同空闲与冲突。",
+  discussion: "按课程与日期留言，只对同一门课的人可见。",
+  "onboarding-admin": "服务器地址、证书指纹、插件启用与治理都在这里。",
+};
+
+function brandBlock(): HTMLElement {
+  const a = document.createElement("a");
+  a.className = "brand";
+  a.href = "#/home";
+  a.setAttribute("aria-label", `${BRAND_SHORT}（${BRAND_LONG}）返回首页`);
+  a.append(el("span", "brand-mark", BRAND_SHORT), el("span", "brand-long", BRAND_LONG));
+  return a;
+}
+
+function pluginPath(pluginId: string): string {
+  return pluginNav.find((item) => item.path.includes(`/${pluginId}`))?.path ?? `/plugins/${pluginId}`;
+}
+
+const CAPABILITY_TITLE: Record<string, string> = {
+  "schedule-view": "课表",
+  "course-import": "导入",
+  compare: "比对",
+  discussion: "感想留言",
+  "onboarding-admin": "引导与管理",
+};
+
+/** 首页首屏（Hermes 结构）：主张式标题 + 一句话定位 + 仅两个动作。 */
+function renderHero(loggedIn: boolean): HTMLElement {
+  const hero = el("header", "hero");
+  hero.append(
+    el("p", "hero-eyebrow", `${BRAND_SHORT} · ${BRAND_LONG}`),
+    el("h1", "", "今天吃什么，先看课表。"),
+    el(
+      "p",
+      "hero-sub",
+      "课表、导入、比对与感想收在一处：先设置学期，再导入课表，最后和同学约一顿饭。",
+    ),
+  );
+  const actions = el("div", "hero-actions");
+  const primary = el("button", "", loggedIn ? "进入课表" : "登录 WBET");
+  primary.addEventListener("click", () =>
+    navigate(loggedIn ? pluginPath("schedule-view") : "/login"),
+  );
+  const secondary = el("a", "btn secondary", "首次使用引导");
+  secondary.setAttribute("href", `#${pluginPath("onboarding-admin")}`);
+  actions.append(primary, secondary);
+  hero.appendChild(actions);
+  return hero;
+}
+
+/** 能力块固定顺序：常用能力在前，治理类收尾；未登记的第三方插件排在最后。 */
+const CAPABILITY_ORDER = ["schedule-view", "course-import", "compare", "discussion", "onboarding-admin"];
+
+/** 能力块：编号 + 一句话 + 一个入口（Hermes 的 #1…#6 节奏）。 */
+function renderCapabilities(enabled: ReadonlyArray<Record<string, unknown>>): HTMLElement {
+  const orderIndex = (id: string): number => {
+    const i = CAPABILITY_ORDER.indexOf(id);
+    return i === -1 ? CAPABILITY_ORDER.length : i;
+  };
+  const items = enabled
+    .slice()
+    .sort((a, b) => orderIndex(String(a["pluginId"])) - orderIndex(String(b["pluginId"])));
+  const list = el("ol", "capabilities");
+  items.forEach((plugin, index) => {
+    const id = String(plugin["pluginId"] ?? "");
+    const li = el("li", "capability");
+    const body = el("div", "capability-body");
+    body.append(
+      el("h3", "", CAPABILITY_TITLE[id] ?? String(plugin["name"] ?? id)),
+      el("p", "", CAPABILITY_COPY[id] ?? `版本 ${String(plugin["version"] ?? "?")}，作者 ${String(plugin["author"] ?? "?")}。`),
+    );
+    const link = el("a", "capability-link", "打开 →");
+    link.setAttribute("href", `#${pluginPath(id)}`);
+    li.append(el("span", "capability-no", `#${index + 1}`), body, link);
+    list.appendChild(li);
+  });
+  return list;
+}
+
+function renderFaq(): HTMLElement {
+  const section = el("section", "faq");
+  section.appendChild(el("h2", "", "常见问题"));
+  const items: Array<[string, string]> = [
+    ["数据存在哪里？", "本机先落一份镜像，发布后才同步到自建服务器；换设备前先在「引导与管理」里确认服务器地址与证书指纹。"],
+    ["导入会泄露原文件吗？", "PDF、Excel、CSV、HTML 都在本机解析，原文件与教务账号密码都不上传。"],
+    ["没网还能用吗？", "能看已同步的课表（离线只读）；发布、编辑与比对需要重新登录。"],
+    ["怎么改服务器地址？", "在「引导与管理」里设置服务器地址与证书指纹，改完重新同步。"],
+  ];
+  for (const [q, a] of items) {
+    const item = document.createElement("details");
+    item.className = "faq-item";
+    const summary = document.createElement("summary");
+    summary.textContent = q;
+    item.append(summary, el("p", "", a));
+    section.appendChild(item);
+  }
+  return section;
+}
+
 /** CR-01：已启用但加载失败的第三方插件（首页 role="alert" 暴露）。 */
 const dynamicLoadFailures: DynamicLoadFailure[] = [];
 
@@ -75,30 +185,56 @@ function navLink(item: NavItem): HTMLElement {
 
 function renderNav(nav: HTMLElement): void {
   nav.replaceChildren();
-  nav.appendChild(el("p", "nav-title", "课表比对"));
+  nav.appendChild(brandBlock());
   nav.appendChild(navLink({ label: "首页", path: "/home" }));
-  nav.appendChild(navLink({ label: "设置", path: "/settings" }));
-  if (pluginNav.length > 0) {
-    nav.appendChild(el("p", "nav-section", "插件"));
-    for (const item of pluginNav) nav.appendChild(navLink(item));
-  }
+
+  const direct = pluginNav.filter((item) => NAV_DIRECT_PATHS.includes(item.path));
+  const rest = pluginNav.filter((item) => !NAV_DIRECT_PATHS.includes(item.path));
+  for (const item of direct) nav.appendChild(navLink(item));
+
+  // 三层收口：常用直达，「更多」放其余插件与设置；当前页在「更多」里时自动展开。
+  const more = document.createElement("details");
+  more.className = "nav-more";
+  const summary = document.createElement("summary");
+  summary.textContent = "更多";
+  const box = el("div", "nav-more-list");
+  for (const item of rest) box.appendChild(navLink(item));
+  box.appendChild(navLink({ label: "设置", path: "/settings" }));
+  more.append(summary, box);
+  const cur = currentPath();
+  const inside = rest.some((item) => cur === item.path || cur.startsWith(item.path + "/"));
+  if (inside || cur === "/settings") more.open = true;
+  nav.appendChild(more);
 }
 
 function registerCoreRoutes(): void {
   registerRoute("/login", (root) => {
     root.replaceChildren();
-    root.appendChild(el("h1", "", "登录"));
+    root.appendChild(el("p", "hero-eyebrow", "WBET · 登录"));
+    root.appendChild(el("h1", "", "登录 WBET"));
+    root.appendChild(
+      el("p", "hero-sub", "登录后即可设置学期与课表、导入 PDF，并与同学比对共同空闲时间。"),
+    );
     const form = document.createElement("form");
+    form.className = "form-card";
+    const uField = el("div", "field");
+    const uLabel = document.createElement("label");
+    uLabel.textContent = "用户名";
     const u = document.createElement("input");
     u.placeholder = "用户名";
     u.required = true;
+    uField.append(uLabel, u);
+    const pField = el("div", "field");
+    const pLabel = document.createElement("label");
+    pLabel.textContent = "固定密码";
     const p = document.createElement("input");
     p.type = "password";
     p.placeholder = "固定密码";
     p.required = true;
+    pField.append(pLabel, p);
     const btn = document.createElement("button");
     btn.textContent = "登录";
-    form.append(u, p, btn);
+    form.append(uField, pField, btn);
     root.appendChild(form);
     const box = el("div");
     root.appendChild(box);
@@ -119,104 +255,64 @@ function registerCoreRoutes(): void {
   registerRoute("/home", async (root) => {
     states.renderLoading(root);
     const user = await host.sessionCurrent();
+    const status = await host.syncStatus().catch(() => null);
+    const plugins = (await host.pluginList().catch(() => [])) as Array<Record<string, unknown>>;
     root.replaceChildren();
-    root.appendChild(el("h1", "", "课表比对"));
+
+    root.appendChild(renderHero(user !== null));
     renderLoadFailures(root);
-    // 四态组件会清空传入容器：用独立 slot，避免把标题与状态行一并清掉。
-    const slot = el("div", "home-slot");
-    root.appendChild(slot);
+
     if (!user) {
       // C-4：断网/未登录但有本机缓存时，不假装"什么都没有"——给出只读入口与数据截止时间。
-      const offline = await host.syncStatus().catch(() => null);
-      if (offline && offline.lastSyncAt && offline.cursor > 0) {
-        const banner = el(
-          "p",
-          "notice-warn",
-          `离线只读：当前未登录，本机缓存的数据截至 ${offline.lastSyncAt}。可查看已同步的课表；发布与编辑需要重新登录。`,
+      if (status && status.lastSyncAt && status.cursor > 0) {
+        root.appendChild(
+          el(
+            "p",
+            "notice-warn",
+            `离线只读：当前未登录，本机缓存的数据截至 ${status.lastSyncAt}。可查看已同步的课表；发布与编辑需要重新登录。`,
+          ),
         );
-        root.insertBefore(banner, slot);
-        const table = document.createElement("table");
-        const head = document.createElement("tr");
-        for (const h of ["插件", "版本", "作者"]) {
-          const th = document.createElement("th");
-          th.textContent = h;
-          head.appendChild(th);
-        }
-        table.appendChild(head);
-        const plugins = (await host.pluginList().catch(() => [])) as Array<Record<string, unknown>>;
-        for (const p of plugins.filter((x) => x["status"] === "enabled")) {
-          const tr = document.createElement("tr");
-          for (const k of ["pluginId", "version", "author"]) {
-            const td = document.createElement("td");
-            td.textContent = String(p[k] ?? "");
-            tr.appendChild(td);
-          }
-          table.appendChild(tr);
-        }
-        slot.append(el("p", "status-line", "本机已安装并启用的插件（只读）："), table);
-        const loginBtn = document.createElement("button");
-        loginBtn.textContent = "登录以同步最新数据";
-        loginBtn.addEventListener("click", () => navigate("/login"));
-        slot.appendChild(loginBtn);
-        return;
+      } else {
+        root.appendChild(el("p", "status-line", "尚未登录：登录后可设置学期、导入课表并发布。"));
       }
-      states.renderEmpty(
-        slot,
-        "尚未登录",
-        "登录后即可设置学期与课表、导入 PDF、并与同学比对共同空闲时间。",
-        "去登录",
-        () => navigate("/login"),
+    } else {
+      // A-2：连接状态以「最近一次成功同步」为口径；只看底层状态位会把
+      // "刚启动还没握手"说成异常，也会把"改错了地址但内存里还是旧连接"说成正常。
+      root.appendChild(
+        el(
+          "p",
+          "status-line",
+          status?.lastSyncAt
+            ? `最近同步成功：${status.lastSyncAt}・数据截止游标 ${status.cursor}・当前状态 ${status.status}`
+            : `尚未同步成功・当前状态 ${status?.status ?? "未知"}`,
+        ),
       );
-      return;
     }
-    const st = await host.syncStatus();
-    // A-2：连接状态以「最近一次成功同步」为口径；只看底层状态位会把
-    // "刚启动还没握手"说成异常，也会把"改错了地址但内存里还是旧连接"说成正常。
-    root.insertBefore(
-      el(
-        "p",
-        "status-line",
-        st.lastSyncAt
-          ? `最近同步成功：${st.lastSyncAt}・数据截止游标 ${st.cursor}・当前状态 ${st.status}`
-          : `尚未同步成功・当前状态 ${st.status}`,
-      ),
-      slot,
-    );
-    const plugins = (await host.pluginList()) as Array<Record<string, unknown>>;
+
     const enabled = plugins.filter((p) => p["status"] === "enabled");
+    root.appendChild(el("p", "section-label", "能力"));
     if (enabled.length === 0) {
+      const slot = el("div", "home-slot");
+      root.appendChild(slot);
       states.renderEmpty(
         slot,
         "还没有启用中的插件",
         "课表视图、比对、PDF 导入、感想留言都以插件形式提供；可在管理界面安装或启用。",
       );
-      return;
+    } else {
+      root.appendChild(renderCapabilities(enabled));
     }
-    const table = document.createElement("table");
-    const thead = document.createElement("tr");
-    for (const h of ["插件", "版本", "作者"]) {
-      const th = document.createElement("th");
-      th.textContent = h;
-      thead.appendChild(th);
-    }
-    table.appendChild(thead);
-    for (const p of enabled) {
-      const tr = document.createElement("tr");
-      for (const k of ["pluginId", "version", "author"]) {
-        const td = document.createElement("td");
-        td.textContent = String(p[k] ?? "");
-        tr.appendChild(td);
-      }
-      table.appendChild(tr);
-    }
-    slot.appendChild(table);
+
+    root.appendChild(renderFaq());
   });
 
   registerRoute("/settings", async (root) => {
     states.renderLoading(root);
     const caps = await host.platformCapabilities();
     root.replaceChildren();
+    root.appendChild(el("p", "hero-eyebrow", `${BRAND_SHORT} · ${BRAND_LONG}`));
     root.appendChild(el("h1", "", "设置"));
+    root.appendChild(el("p", "section-label", "平台能力"));
     const table = document.createElement("table");
     const rows: Array<[string, boolean]> = [
       ["开机自启", caps.canAutostart],

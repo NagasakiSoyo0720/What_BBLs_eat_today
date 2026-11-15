@@ -1,30 +1,33 @@
-/* 设计 token v1（阶段四设计研究定稿，ADR-MAIN-32/33；来源与理由见 IMPLEMENTATION_REPORT 阶段四）。
+/* 设计 token v2（2026-11-16 WBET 视觉改版；原 v1 见 ADR-MAIN-32/33 与 IMPLEMENTATION_REPORT 阶段四）。
    三层：primitive → semantic → component；插件只能消费，不得自造色板与字号阶梯（§8.4）。
-   参考方法：GitHub Primer（MIT）语义角色/状态三件套/空态文案；IBM Carbon（Apache-2.0）刻度数学/层级台阶/对比校验；
-   Linear（仅公开资料）OKLCH 感知等亮身份色/hairline/单 accent 克制；Stripe（公开复盘）tnum/token 架构先行。 */
+   v2 基调取自 Hermes 官网（https://hermes-agent.nousresearch.com/，抓取记录见 .work/design-ref/hermes-notes.md）：
+   电光蓝主色 + 荧光黄小块强调 + 纸灰底 + 直角/hairline + 等宽字用于元信息。
+   变量名与 v1 完全一致（只改值），因此插件不需要跟着改。 */
 :root,
 :host {
-  /* primitive：中性族（Primer 摘录值） */
+  /* primitive：中性族（Hermes paper/ink 映射） */
   --gray-0: #ffffff;
-  --gray-5: #f6f8fa;
-  --gray-10: #eef1f4;
-  --gray-20: #d1d9e0;
-  --gray-25: #e3e8ee;
-  --gray-60: #59636e;
-  --gray-90: #1f2328;
-  /* primitive：状态三件套（强调文字 / 配对浅底 / 配对边框） */
-  --blue-60: #0969da;
-  --blue-10: #ddf4ff;
-  --blue-30: #b6e3ff;
-  --red-60: #cf222e;
-  --red-10: #ffebe9;
-  --red-30: #ffcecb;
-  --green-60: #1a7f37;
-  --green-10: #dafbe1;
-  --green-30: #b4e1c0;
-  --yellow-60: #9a6700;
-  --yellow-10: #fff8c5;
-  --yellow-30: #f0e08a;
+  --gray-5: #f2f2f2;
+  --gray-10: #ececeb;
+  --gray-20: #d7d7d4;
+  --gray-25: #e6e6e3;
+  --gray-60: #616191;
+  --gray-90: #101828;
+  /* primitive：主色（Hermes primary = #0000f2）与强调色（Hermes accent = #f2f200） */
+  --blue-60: #0000f2;
+  --blue-10: #e9e9ff;
+  --blue-30: #b8b8fd;
+  --highlight-50: #f2f200;
+  /* primitive：状态三件套（强调文字 / 配对浅底 / 配对边框）；语义不变，只调亮度适配纸灰底 */
+  --red-60: #c81e1e;
+  --red-10: #ffecec;
+  --red-30: #ffc9c9;
+  --green-60: #0f7b3d;
+  --green-10: #e3f7ea;
+  --green-30: #a9dfbc;
+  --yellow-60: #8a5a00;
+  --yellow-10: #fff3c4;
+  --yellow-30: #ecd88a;
   /* semantic */
   --color-bg: var(--gray-5);
   --color-surface: var(--gray-0);
@@ -35,7 +38,13 @@
   --color-text-muted: var(--gray-60);
   --color-accent: var(--blue-60);
   --color-accent-bg: var(--blue-10);
+  --color-accent-border: var(--blue-30);
   --color-accent-contrast: #ffffff;
+  --color-accent-hover: #1c1cff;
+  --color-accent-pressed: #0000c4;
+  /* 强调色只做小面积标记（当前项下划线、编号前缀、主按钮 hover 底），不做大面积填充 */
+  --color-highlight: var(--highlight-50);
+  --color-highlight-ink: var(--gray-90);
   --color-danger: var(--red-60);
   --color-danger-bg: var(--red-10);
   --color-danger-border: var(--red-30);
@@ -60,37 +69,50 @@
   --person-5-bg: oklch(0.95 0.04 60);
   --person-6-fg: oklch(0.55 0.15 200);
   --person-6-bg: oklch(0.95 0.04 200);
-  /* 排版：≤4 级（Carbon 小台阶区 + Primer 14px 正文）；中文 12px 仅限元信息 */
-  --font-stack: -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+  /* 排版：12/14/16/20 为正文四档，28/44 只给首页与页面主标题（Hermes 主张式标题）。
+     中文字重只留 400/600 两档，避免字体文件进包；等宽字用于游标、周次、命令。 */
+  --font-stack: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --text-1: 12px;
   --text-2: 14px;
   --text-3: 16px;
   --text-4: 20px;
+  --text-5: 28px;
+  --text-6: 44px;
   --weight-body: 400;
   --weight-emph: 500;
   --weight-title: 600;
-  --line-height: 1.5;
+  --line-height: 1.55;
   --line-height-grid: 1.3;
-  --measure: 72ch;
-  /* 间距：4px 基数 8px 节奏（Carbon 刻度子集）；强关联 4–8，同组 12–16，跨区块 24–32 */
+  --line-height-tight: 1.15;
+  --tracking-tight: -0.02em;
+  --tracking-label: 0.1em;
+  --measure: 68ch;
+  /* 间距：4px 基数 8px 节奏（Carbon 刻度子集）；强关联 4–8，同组 12–16，跨区块 24–48 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  /* 圆角三档锁死；full 仅头像/圆点 */
-  --radius-1: 4px;
+  --space-7: 48px;
+  --space-8: 64px;
+  /* 圆角三档锁死；Hermes 主体直角，full 仅头像/圆点 */
+  --radius-1: 2px;
   --radius-2: 6px;
   --radius-full: 999px;
-  /* 唯一允许的阴影：弹层双层浅阴影（Stripe 方法减淡）；网格用 hairline 不用阴影 */
-  --shadow-overlay: 0 1px 3px rgba(50, 50, 93, 0.12), 0 1px 2px rgba(0, 0, 0, 0.06);
+  /* 阴影只给浮层；内容层级用 hairline 描边承担（Hermes 做法） */
+  --shadow-overlay: 0 8px 24px rgba(16, 24, 40, 0.1), 0 1px 2px rgba(16, 24, 40, 0.06);
   --focus-ring: 2px solid var(--color-accent);
-
+  --focus-offset: 2px;
+  --border-hairline: 1px solid var(--color-border);
+  --border-strong: 1px solid var(--color-text);
   /* component（第三层，V3.2 新增；--sv-* 仅供 schedule-view 组件消费）
      装饰性数值随视觉改版可替换；correctness 几何（pxPerMinute/线性公式/热区下限）
      仍留在 core/layout.ts，不在本层（ADR-17 17.6）。 */
-  --sv-card-radius: var(--radius-2);
+  --nav-width: 216px;
+  --content-max: 1160px;
+  --sv-card-radius: var(--radius-1);
   --sv-card-padding: var(--space-2);
   --sv-card-bg: var(--color-surface);
   --sv-card-border: 1px solid var(--color-border);
@@ -99,9 +121,9 @@
   --sv-card-gap: 2px;
   --sv-cell-padding: var(--space-1);
   --sv-cell-border: 1px solid var(--color-border-subtle);
-  --sv-toolbar-bg: var(--color-surface);
+  --sv-toolbar-bg: transparent;
   --sv-toolbar-gap: var(--space-2);
-  --sv-toolbar-radius: var(--radius-1);
+  --sv-toolbar-radius: 0;
   --sv-notice-radius: var(--radius-1);
   --sv-notice-padding: var(--space-2) var(--space-3);
   --sv-grid-header-height: 40px;
