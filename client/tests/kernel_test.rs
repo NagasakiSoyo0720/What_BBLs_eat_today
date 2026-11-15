@@ -149,8 +149,8 @@ fn plugin_lifecycle_install_enable_switch_delete_uninstall() {
     let sha = content_sha256(&src).unwrap();
     let manifest = json!({
         "kind": "plugin", "pluginId": "compare-plus", "name": "比对增强", "version": "1.0.0",
-        "author": "陈同学", "description": "示例", "devGuideVersion": "DEV-GUIDE-3.0",
-        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0", "maxKernelVersion": "3.x",
+        "author": "陈同学", "description": "示例", "devGuideVersion": "DEV-GUIDE-3.2",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.2", "minKernelVersion": "3.0.0", "maxKernelVersion": "3.x",
         "entry": "dist/index.js", "sha256": sha, "changelog": "首版",
         "requiresHostApi": ["data.query"], "provides": { "algorithms": ["compare-plus:v1"] }
     });
@@ -224,8 +224,8 @@ fn write_plugin_layout(root: &std::path::Path, id: &str) {
 fn plugin_manifest(id: &str, version: &str, sha: &str) -> Value {
     json!({
         "kind": "plugin", "pluginId": id, "name": id, "version": version, "author": "system",
-        "description": "测试包", "devGuideVersion": "DEV-GUIDE-3.0",
-        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0",
+        "description": "测试包", "devGuideVersion": "DEV-GUIDE-3.2",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.2", "minKernelVersion": "3.0.0",
         "maxKernelVersion": "3.x", "entry": "src/index.ts", "sha256": sha,
         "requiresHostApi": ["data.query"], "provides": {}
     })
@@ -286,7 +286,7 @@ fn system_manifest_requires_proposal_fields() {
     let sha = "ab".repeat(32);
     let mut v = json!({
         "kind": "system", "packageId": "kernel", "name": "课表比对系统", "version": "3.0.0",
-        "author": "system", "devGuideVersion": "DEV-GUIDE-3.0",
+        "author": "system", "devGuideVersion": "DEV-GUIDE-3.2",
         "minKernelVersion": "3.0.0", "maxKernelVersion": "3.x", "sha256": sha
     });
     assert!(validate_manifest(&v, &sha).is_err(), "system 缺 proposal");
@@ -370,8 +370,8 @@ fn make_third_party_src(
     let sha = content_sha256(root).unwrap();
     let manifest = json!({
         "kind": "plugin", "pluginId": id, "name": id, "version": version,
-        "author": "测试作者", "description": "集成测试", "devGuideVersion": "DEV-GUIDE-3.0",
-        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0",
+        "author": "测试作者", "description": "集成测试", "devGuideVersion": "DEV-GUIDE-3.2",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.2", "minKernelVersion": "3.0.0",
         "maxKernelVersion": "3.x", "entry": entry, "sha256": sha,
         "requiresHostApi": ["data.query"], "provides": {}
     });
@@ -557,8 +557,8 @@ fn install_rejects_entry_outside_package_or_absent() {
     let sha = content_sha256(&no_entry_src).unwrap();
     let manifest = json!({
         "kind": "plugin", "pluginId": "no-entry", "name": "n", "version": "1.0.0",
-        "author": "a", "devGuideVersion": "DEV-GUIDE-3.0",
-        "pluginGuideVersion": "PLUGIN-GUIDE-3.0", "minKernelVersion": "3.0.0",
+        "author": "a", "devGuideVersion": "DEV-GUIDE-3.2",
+        "pluginGuideVersion": "PLUGIN-GUIDE-3.2", "minKernelVersion": "3.0.0",
         "maxKernelVersion": "3.x", "sha256": sha
     });
     std::fs::write(no_entry_src.join("manifest.json"), manifest.to_string()).unwrap();
@@ -595,7 +595,7 @@ fn install_rolls_back_directory_when_db_record_fails() {
     let blocker = uuid::Uuid::new_v4().to_string();
     raw.execute(
         "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
-         VALUES (?1, 'rollback', '1.0.0', 'x', 'DEV-GUIDE-3.0', 'installed', '2026-01-01T00:00:00Z')",
+         VALUES (?1, 'rollback', '1.0.0', 'x', 'DEV-GUIDE-3.2', 'installed', '2026-01-01T00:00:00Z')",
         rusqlite::params![blocker],
     )
     .unwrap();
@@ -629,7 +629,7 @@ fn builtin_upgrade_registers_new_version_without_reviving_disabled() {
         raw.execute("DELETE FROM plugin_records WHERE plugin_id = 'compare'", []).unwrap();
         raw.execute(
             "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
-             VALUES (?1, 'compare', '0.0.9', 'system', 'DEV-GUIDE-3.0', 'enabled', '2026-01-01T00:00:00Z')",
+             VALUES (?1, 'compare', '0.0.9', 'system', 'DEV-GUIDE-3.2', 'enabled', '2026-01-01T00:00:00Z')",
             rusqlite::params![uuid::Uuid::new_v4().to_string()],
         )
         .unwrap();
@@ -653,7 +653,7 @@ fn builtin_upgrade_registers_new_version_without_reviving_disabled() {
         raw.execute("DELETE FROM plugin_records WHERE plugin_id = 'compare'", []).unwrap();
         raw.execute(
             "INSERT INTO plugin_records (id, plugin_id, version, author, dev_guide_version, status, installed_at)
-             VALUES (?1, 'compare', '0.0.9', 'system', 'DEV-GUIDE-3.0', 'disabled', '2026-01-01T00:00:00Z')",
+             VALUES (?1, 'compare', '0.0.9', 'system', 'DEV-GUIDE-3.2', 'disabled', '2026-01-01T00:00:00Z')",
             rusqlite::params![uuid::Uuid::new_v4().to_string()],
         )
         .unwrap();

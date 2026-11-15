@@ -307,11 +307,11 @@ async fn hello_is_public_and_declares_schema_range() {
     let (app, _state) = test_app();
     let (status, body) = call(&app, "GET", "/api/v1/hello", None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["serverVersion"], json!("3.0.0"));
+    assert_eq!(body["serverVersion"], json!("3.2.0"));
     assert_eq!(body["schemaMin"], json!(1));
     assert_eq!(body["schemaMax"], json!(1));
-    assert_eq!(body["devGuideVersion"], json!("DEV-GUIDE-3.0"));
-    assert_eq!(body["pluginGuideVersion"], json!("PLUGIN-GUIDE-3.0"));
+    assert_eq!(body["devGuideVersion"], json!("DEV-GUIDE-3.2"));
+    assert_eq!(body["pluginGuideVersion"], json!("PLUGIN-GUIDE-3.2"));
     let t = body["serverTime"].as_str().unwrap();
     assert!(t.contains('T') && t.ends_with('Z'), "expected RFC3339 UTC, got {t}");
 }

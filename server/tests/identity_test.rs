@@ -130,11 +130,19 @@ async fn login_failures_are_unified_auth_required() {
     let (app, state) = test_app();
     let uid = seed_user(&state, "存在同学", "user");
 
+    // V3.2 LoginOrClaim：新用户名 + 正确密码会占坑建号（见 auth_login_claim.rs），
+    // 因此这里的「不存在」分支必须配错误密码，才仍是统一的 401 且零写入。
     let cases = vec![
-        ("用户名不存在", json!({ "username": "查无此人", "password": TEST_PASSWORD })),
+        (
+            "用户名不存在且密码错误",
+            json!({ "username": "查无此人", "password": "wrong-password" }),
+        ),
         ("密码错误", json!({ "username": "存在同学", "password": "wrong-password" })),
         ("缺字段", json!({ "username": "存在同学" })),
-        ("控制字符规范化后不存在", json!({ "username": "\u{1}\u{2}不存在", "password": TEST_PASSWORD })),
+        (
+            "控制字符规范化后不存在且密码错误",
+            json!({ "username": "\u{1}\u{2}不存在", "password": "wrong-password" }),
+        ),
     ];
     for (name, body) in cases {
         let (status, v, _) = call_h(&app, "POST", "/api/v1/auth/login", None, Some(body), &[]).await;

@@ -13,7 +13,7 @@ use axum::extract::{ConnectInfo, Json, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use rusqlite::params;
+use rusqlite::{params, ErrorCode, Transaction, TransactionBehavior};
 use sched_core::validate::ValidationError;
 use serde_json::{json, Value};
 use std::net::SocketAddr;
@@ -110,6 +110,31 @@ fn query_user(conn: &rusqlite::Connection, id: &str, cols: &str) -> Result<Optio
 // POST /auth/login
 // ---------------------------------------------------------------------------
 
+/// 登录查询列：含 password_hash 供校验，响应与 change_log 永不携带它。
+const LOGIN_COLS: &str =
+    "id, username, display_name, password_hash, role, status, avatar_text, created_at";
+
+fn verify_existing(row: &Value, password: &str) -> Result<()> {
+    let hash = row.get("password_hash").and_then(Value::as_str).unwrap_or_default();
+    if !auth::verify_password(password, hash) {
+        return Err(ApiError::auth_required());
+    }
+    // disabled 账号不复活、不释放名额：统一 401，不额外暴露存在性（ADR-10）。
+    if row.get("status").and_then(Value::as_str) != Some("active") {
+        return Err(ApiError::auth_required());
+    }
+    Ok(())
+}
+
+/// §4.1 LoginOrClaim：一个 `BEGIN IMMEDIATE` 事务内完成登录或占坑。
+///
+/// 六条语义：
+/// 1. 用户名已存在：校验密码与 `status='active'`，成功即登录（满员也允许）；
+/// 2. 用户名不存在且固定密码错误：`401 AUTH_REQUIRED`，零写入；
+/// 3. 不存在、密码正确、`COUNT(*) < 6`：同事务建 user + change_log + session + login_event；
+/// 4. 不存在、密码正确、`COUNT(*) >= 6`：`409 USER_LIMIT_REACHED`，零写入；
+/// 5. 同名并发只产生一条用户；后续请求按已有账号登录，不得 `USERNAME_TAKEN`；
+/// 6. 用户名非法：`400 VALIDATION_ERROR`；disabled 不复活。
 async fn login(
     State(state): State<AppState>,
     parts: axum::http::request::Parts,
@@ -120,8 +145,7 @@ async fn login(
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ci| ci.0.ip().to_string());
-    // ADR-10：任何失败（缺字段/用户名不存在/密码错/停用）统一 AUTH_REQUIRED，
-    // 不暴露用户名是否存在。
+    // 缺字段统一 AUTH_REQUIRED（不暴露任何存在性）；语法非法才给 400。
     let raw_username = body
         .get("username")
         .and_then(Value::as_str)
@@ -130,56 +154,98 @@ async fn login(
         .get("password")
         .and_then(Value::as_str)
         .ok_or_else(ApiError::auth_required)?;
-    let username = sched_core::identity::normalize_username(raw_username);
+    let username =
+        sched_core::identity::validate_username(raw_username).map_err(ApiError::validation)?;
 
-    let user = {
-        let conn = state.db.lock().map_err(|_| internal())?;
-        db::row_to_json_opt(
-            &conn,
-            "SELECT id, username, display_name, password_hash, role, status, avatar_text, created_at
-             FROM users WHERE username = ?1",
-            params![username],
-        )
-        .map_err(|_| internal())?
+    let conn = state.db.lock().map_err(|_| internal())?;
+    // BEGIN IMMEDIATE：占坑的「查已有 → 判容量 → 插入」在写锁内完成，
+    // 同名并发不可能产生第二行（U1.1）。
+    let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)
+        .map_err(|_| internal())?;
+
+    let existing = db::row_to_json_opt(&tx, &format!("SELECT {LOGIN_COLS} FROM users WHERE username = ?1"), params![username])
+        .map_err(|_| internal())?;
+
+    let mut claim: Option<(String, Value)> = None;
+    let row: Value = match existing {
+        Some(row) => {
+            verify_existing(&row, password)?;
+            row
+        }
+        None => {
+            if !auth::fixed_password_matches(password, &state.config.fixed_password) {
+                return Err(ApiError::auth_required());
+            }
+            if crate::limits::capacity_reached(&tx).map_err(|_| internal())? {
+                return Err(ApiError::user_limit_reached());
+            }
+            let id = uuid::Uuid::new_v4().to_string();
+            let now = db::now_utc();
+            let hash = auth::hash_password(&state.config.fixed_password);
+            let inserted = tx.execute(
+                "INSERT INTO users (id, username, display_name, password_hash, role, status, avatar_text, created_at, schema_version)
+                 VALUES (?1, ?2, ?3, ?4, 'user', 'active', NULL, ?5, 1)",
+                params![id, username, username, hash, now],
+            );
+            match inserted {
+                Ok(_) => {
+                    let payload = json!({
+                        "id": id,
+                        "username": username,
+                        "display_name": username,
+                        "role": "user",
+                        "status": "active",
+                        "avatar_text": Value::Null,
+                        "created_at": now,
+                        "schema_version": sched_core::types::SCHEMA_VERSION,
+                    });
+                    claim = Some((id, payload.clone()));
+                    payload
+                }
+                // 防御路径：若实现被换成多连接，同名并发插入仍按已有账号登录，
+                // 绝不返回 USERNAME_TAKEN（§4.1 第 5 条）。
+                Err(rusqlite::Error::SqliteFailure(e, _))
+                    if e.code == ErrorCode::ConstraintViolation =>
+                {
+                    let again = db::row_to_json_opt(
+                        &tx,
+                        &format!("SELECT {LOGIN_COLS} FROM users WHERE username = ?1"),
+                        params![username],
+                    )
+                    .map_err(|_| internal())?
+                    .ok_or_else(internal)?;
+                    verify_existing(&again, password)?;
+                    again
+                }
+                Err(_) => return Err(internal()),
+            }
+        }
     };
-    let row = user.ok_or_else(ApiError::auth_required)?;
-    let hash = row.get("password_hash").and_then(Value::as_str).unwrap_or_default();
-    if !auth::verify_password(password, hash) {
-        return Err(ApiError::auth_required());
-    }
-    if row.get("status").and_then(Value::as_str) != Some("active") {
-        return Err(ApiError::auth_required());
-    }
 
     let now = db::now_utc();
     let token = auth::generate_token();
-    {
-        let conn = state.db.lock().map_err(|_| internal())?;
-        conn.execute(
-            "INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, revoked, schema_version)
-             VALUES (?1, ?2, ?3, ?4, ?4, 0, 1)",
-            params![
-                uuid::Uuid::new_v4().to_string(),
-                row["id"].as_str().unwrap_or_default(),
-                auth::hash_token(&token),
-                now
-            ],
-        )
-        .map_err(|_| internal())?;
-        conn.execute(
-            "INSERT INTO login_events (id, user_id, created_at, source_ip, schema_version)
-             VALUES (?1, ?2, ?3, ?4, 1)",
-            params![
-                uuid::Uuid::new_v4().to_string(),
-                row["id"].as_str().unwrap_or_default(),
-                now,
-                source_ip
-            ],
-        )
-        .map_err(|_| internal())?;
+    let user_id = row["id"].as_str().unwrap_or_default().to_string();
+    tx.execute(
+        "INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, revoked, schema_version)
+         VALUES (?1, ?2, ?3, ?4, ?4, 0, 1)",
+        params![uuid::Uuid::new_v4().to_string(), user_id, auth::hash_token(&token), now],
+    )
+    .map_err(|_| internal())?;
+    tx.execute(
+        "INSERT INTO login_events (id, user_id, created_at, source_ip, schema_version)
+         VALUES (?1, ?2, ?3, ?4, 1)",
+        params![uuid::Uuid::new_v4().to_string(), user_id, now, source_ip],
+    )
+    .map_err(|_| internal())?;
+    if let Some((id, payload)) = &claim {
+        // 占坑建号的用户记录与 change_log 必须同事务（§4.1 / ADR-10）。
+        db::append_change_log(&tx, "users", id, "upsert", payload, Some(id))
+            .map_err(|_| internal())?;
     }
 
     let body = json!({ "user": user_public_json(&row) });
+    tx.commit().map_err(|_| internal())?;
+
     let mut resp = (StatusCode::OK, Json(body)).into_response();
     resp.headers_mut()
         .insert(header::SET_COOKIE, auth::session_cookie(&token).to_string().parse().unwrap());
@@ -364,7 +430,9 @@ async fn create_user(
 
     let key = idem_key(&headers);
     let conn = state.db.lock().map_err(|_| internal())?;
-    let tx = conn.unchecked_transaction().map_err(|_| internal())?;
+    // §4.1：管理员建号与登录占坑共用同一容量判定，事务行为一致。
+    let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)
+        .map_err(|_| internal())?;
     if let Some(k) = &key {
         if let Some(hit) = db::idempotency_lookup(&tx, &admin.0.id, k).map_err(|_| internal())? {
             return Ok(Json(serde_json::from_str(&hit).map_err(|_| internal())?));
@@ -381,6 +449,10 @@ async fn create_user(
         .map_err(|_| internal())?;
     if taken {
         return Err(ApiError::username_taken());
+    }
+    // §4.1：管理员建号不得绕过 6 人上限。
+    if crate::limits::capacity_reached(&tx).map_err(|_| internal())? {
+        return Err(ApiError::user_limit_reached());
     }
 
     let id = uuid::Uuid::new_v4().to_string();

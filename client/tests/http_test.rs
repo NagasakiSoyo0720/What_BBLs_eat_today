@@ -11,7 +11,7 @@ async fn pinned_client_hello_login_and_me() {
 
     let resp = client.get("/api/v1/hello", None).unwrap();
     assert_eq!(resp.status, 200);
-    assert_eq!(resp.body["serverVersion"], json!("3.0.0"));
+    assert_eq!(resp.body["serverVersion"], json!("3.2.0"));
     assert_eq!(resp.body["schemaMin"], json!(1));
 
     let resp = client
@@ -42,6 +42,6 @@ async fn dev_guide_public_over_pinned_tls() {
     let client = PinnedClient::new(&server.base_url, &server.fingerprint).unwrap();
     let resp = client.get("/api/dev-guide", None).unwrap();
     assert_eq!(resp.status, 200);
-    assert_eq!(resp.body["devGuideVersion"], json!("DEV-GUIDE-3.0"));
-    assert_eq!(resp.body["pluginGuideVersion"], json!("PLUGIN-GUIDE-3.0"));
+    assert_eq!(resp.body["devGuideVersion"], json!("DEV-GUIDE-3.2"));
+    assert_eq!(resp.body["pluginGuideVersion"], json!("PLUGIN-GUIDE-3.2"));
 }

@@ -1,4 +1,4 @@
-# 课表比对系统（SPEC-3.0 / 3.0.0）
+# 课表比对系统（SPEC-3.2 / 3.2.0）
 
 6 人熟人玩具项目。一切皆插件；Rust 内核 + Tauri 2 客户端 + headless 服务器。
 
@@ -6,7 +6,7 @@
 
 | 文档 | 作用 |
 |---|---|
-| `课表比对系统_执行规格_V3.md`（仓库外，`D:\Documents\`） | **唯一权威**：SPEC-3.0 / DEV-GUIDE-3.0 / PLUGIN-GUIDE-3.0 |
+| `课表比对系统_执行规格_V3.2.md`（仓库外） | **唯一权威**：SPEC-3.2 / DEV-GUIDE-3.2 / PLUGIN-GUIDE-3.2 |
 | `docs/续作交接.md` | **新会话先读这个**：坐标、构建顺序、测试基线、踩过的坑、待办（脱敏，随仓库走） |
 | `IMPLEMENTATION_REPORT.md` | 实施记录、阶段门禁、逐章自检 |
 | `docs/开发改造规范.md` / `docs/插件开发规范.md` | 第 7、8 节副本，经 `GET /api/dev-guide` 公开，随包分发 |
@@ -33,19 +33,19 @@ Windows 安装包（含源码快照与 devkit）：
 
 ```sh
 node scripts/devkit.mjs build         # 便携 Node/esbuild/TS/Git -> release/artifacts
-node scripts/build-installer.mjs      # NSIS 安装包 -> release/artifacts/setup-3.0.0-x64.exe
+node scripts/build-installer.mjs      # NSIS 安装包 -> release/artifacts/setup-3.2.0-x64.exe
 ```
 
 Linux 服务器（WSL 内 musl 静态构建，glibc 无关）：
 
 ```sh
-node scripts/build-server-linux.mjs   # -> release/artifacts/sched-server-3.0.0-linux-x86_64.tar.gz
+node scripts/build-server-linux.mjs   # -> release/artifacts/sched-server-3.2.0-linux-x86_64.tar.gz
 ```
 
 发布封装（实际计算 SHA256SUMS）：
 
 ```sh
-node scripts/release.mjs              # -> release/3.0.0/
+node scripts/release.mjs              # -> release/3.2.0/
 ```
 
 插件/系统包：
@@ -65,10 +65,10 @@ node scripts/build-installer.mjs
 
 ## Windows 客户端安装
 
-1. 从 QQ 群获取 `release/3.0.0/setup-3.0.0-x64.exe`，双击安装（安装目录可选）。
-2. 首次启动进入内置「引导与管理」向导：服务器地址 → 登录（用户名 + 固定密码）→ 学期 → 节次 → 课表来源（PDF/手工）→ 完成。
+1. 从 QQ 群获取 `release/3.2.0/setup-3.2.0-x64.exe`，双击安装（安装目录可选）。
+2. 首次启动进入内置「引导与管理」向导：服务器地址 → 登录或占坑（用户名 + 固定密码）→ 学期 → 作息（可选）→ 课表来源（教务导出/网页抓取/PDF/粘贴/手工）→ 完成。
 3. 数据目录默认在安装根目录 `data/`（可写时），内含本地镜像、插件、插件私有数据、`source/{version}/` 源码快照与 `devkit/2026.11/`；删除安装目录与 `data/` 即干净卸载。
-4. 开发改造：双击 `data/dev-env.cmd` 进入带便携 Node/esbuild/TS/Git 的构建环境；源码从 `data/source/3.0.0/` 出发。
+4. 开发改造：双击 `data/dev-env.cmd` 进入带便携 Node/esbuild/TS/Git 的构建环境；源码从 `data/source/3.2.0/` 出发。
 
 ## 服务器部署
 
@@ -76,12 +76,12 @@ node scripts/build-installer.mjs
 
 ```sh
 sudo FIXED_PASSWORD='<统一固定密码>' ADMIN_USERNAME='<首个管理员>' \
-     bash deploy-server.sh sched-server-3.0.0-linux-x86_64.tar.gz
+     bash deploy-server.sh sched-server-3.2.0-linux-x86_64.tar.gz
 ```
 
 2. 或按 `docs/部署.md` 手动放置 `sched-server`、systemd unit 与 `.env`（`.env` 不进 Git、不进包）。
 2. 固定密码来源：部署 `.env` 的 `FIXED_PASSWORD`（库内只存 Argon2id 哈希）；首个管理员由 `ADMIN_USERNAME` 创建。
-3. 管理员登录后在「引导与管理 → 账号管理」手动建号；无注册端点、无邀请码。
+3. 登录即占坑：任何人在名额（6，含管理员与 disabled 账号）未满时，用新用户名 + 固定密码登录即自动建号；已有账号满员仍可登录。管理员建号仅作辅助入口，不绕过容量。无注册端点、无邀请码。
 4. 首启动日志打印 TLS 证书 SHA-256 指纹；把指纹带外交给客户端打包者，用上面的构建变量内置。
 5. 服务器地址：`https://<公网IP>:8443`；开发改造规范与插件开发规范：`GET /api/dev-guide`（免认证）。
 

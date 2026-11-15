@@ -387,7 +387,7 @@ fn spawn_stub(routes: Vec<(&'static str, u16, &'static str)>) -> StubTls {
 }
 
 /// 兼容当前 core 的 hello（区间 [1,1]）。
-const HELLO_OK: &str = r#"{"serverVersion":"3.0.0","schemaMin":1,"schemaMax":1,"devGuideVersion":"DEV-GUIDE-3.0","pluginGuideVersion":"PLUGIN-GUIDE-3.0","serverTime":"2026-03-05T10:00:00Z"}"#;
+const HELLO_OK: &str = r#"{"serverVersion":"3.2.0","schemaMin":1,"schemaMax":1,"devGuideVersion":"DEV-GUIDE-3.2","pluginGuideVersion":"PLUGIN-GUIDE-3.2","serverTime":"2026-03-05T10:00:00Z"}"#;
 
 // ---------------------------------------------------------------------------
 // 纯函数：§5.3 节奏 / §5.2 区间 / ADR-MAIN-28 两口径
@@ -473,10 +473,10 @@ async fn handshake_reads_hello_and_marks_connected() {
     assert_eq!(engine.last_sync_at(), None);
 
     let hello = engine.handshake().unwrap();
-    assert_eq!(hello["serverVersion"], json!("3.0.0"));
+    assert_eq!(hello["serverVersion"], json!("3.2.0"));
     assert_eq!(hello["schemaMin"], json!(1));
     assert_eq!(hello["schemaMax"], json!(1));
-    assert_eq!(hello["devGuideVersion"], json!("DEV-GUIDE-3.0"));
+    assert_eq!(hello["devGuideVersion"], json!("DEV-GUIDE-3.2"));
     assert!(hello["serverTime"].as_str().is_some());
     assert_eq!(engine.status(), ConnectionStatus::Connected);
 }

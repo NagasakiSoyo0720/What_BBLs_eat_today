@@ -5,14 +5,14 @@
   "version": "0.1.0",
   "author": "system",
   "description": "课表视图：节次时间配置、按比例周课表、草稿编辑与版本发布。",
-  "devGuideVersion": "DEV-GUIDE-3.0",
-  "pluginGuideVersion": "PLUGIN-GUIDE-3.0",
-  "minKernelVersion": "3.0.0",
+  "devGuideVersion": "DEV-GUIDE-3.2",
+  "pluginGuideVersion": "PLUGIN-GUIDE-3.2",
+  "minKernelVersion": "3.2.0",
   "maxKernelVersion": "3.x",
   "entry": "src/index.ts",
   "sha256": "",
   "changelog": "0.1.0 首个版本：时间配置编辑器、比例周视图、查询筛选、草稿编辑、发布与影响预览。",
-  "requiresHostApi": ["data.query", "data.write", "algorithms.invoke"],
+  "requiresHostApi": ["data.query", "data.write", "data.store", "session.current", "algorithms.invoke", "sync.onSync", "sync.status"],
   "runtimeDependencies": [],
   "provides": {
     "routes": [
@@ -21,7 +21,11 @@
       "#/plugins/schedule-view/publish"
     ],
     "navItems": ["课表"],
-    "algorithms": ["schedule-view:impact:v1", "schedule-view:publish:v1"],
+    "algorithms": [
+      "schedule-view:impact:v1",
+      "schedule-view:publish:v1",
+      "schedule-view:time-config:save:v1"
+    ],
     "importers": []
   }
 }

@@ -48,6 +48,14 @@ impl ApiError {
     pub fn username_taken() -> Self {
         Self::new(StatusCode::CONFLICT, "USERNAME_TAKEN", "username already taken")
     }
+    /// §4.1/§4.4：仅用于新用户名占坑或管理员新增用户且 6 人容量已满。
+    pub fn user_limit_reached() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "USER_LIMIT_REACHED",
+            "server user capacity reached (6 accounts)",
+        )
+    }
     pub fn version_conflict() -> Self {
         Self::new(StatusCode::CONFLICT, "SCHEDULE_VERSION_CONFLICT", "schedule version conflict, re-pull and replay")
     }

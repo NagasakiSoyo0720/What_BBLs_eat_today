@@ -183,7 +183,7 @@ async fn e2e_publish_sync_discuss_govern_conflict() {
     // dev-guide 免认证（基座）
     let (s, body) = call(&app, "GET", "/api/dev-guide", None, None).await;
     assert_eq!(s, 200);
-    assert_eq!(body["devGuideVersion"], json!("DEV-GUIDE-3.0"));
+    assert_eq!(body["devGuideVersion"], json!("DEV-GUIDE-3.2"));
 }
 
 #[tokio::test]

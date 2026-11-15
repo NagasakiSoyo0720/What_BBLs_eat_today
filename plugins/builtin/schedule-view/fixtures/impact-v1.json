@@ -101,9 +101,9 @@
       { "entry_id": "o3", "week_no": 2 }
     ],
     "reflections": [
-      { "id": "r1", "logical_entry_id": "L1", "entry_date": "2026-03-02" },
-      { "id": "r2", "logical_entry_id": "L2", "entry_date": "2026-03-02" },
-      { "id": "r3", "logical_entry_id": "L3", "entry_date": "2026-03-03" }
+      { "id": "r1", "author_id": "u2", "logical_entry_id": "L1", "entry_date": "2026-03-02", "schedule_id_at_creation": "pub-1", "source_entry_revision_id": "o1", "current_entry_revision_id": "o1", "entry_snapshot": { "course_name": "高等数学" }, "link_status": "active", "content": "今天讲了极限的定义" },
+      { "id": "r2", "author_id": "u2", "logical_entry_id": "L2", "entry_date": "2026-03-02", "schedule_id_at_creation": "pub-1", "source_entry_revision_id": "o2", "current_entry_revision_id": "o2", "entry_snapshot": { "course_name": "大学物理" }, "link_status": "active", "content": "实验课分组已确定" },
+      { "id": "r3", "author_id": "u3", "logical_entry_id": "L3", "entry_date": "2026-03-03", "schedule_id_at_creation": "pub-1", "source_entry_revision_id": "o3", "current_entry_revision_id": "o3", "entry_snapshot": { "course_name": "化学" }, "link_status": "active", "content": "这周有随堂测验" }
     ],
     "messages": [],
     "slots": [

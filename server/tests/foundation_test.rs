@@ -12,8 +12,8 @@ async fn dev_guide_public_no_auth() {
     let (app, _state) = test_app();
     let (status, body) = call(&app, "GET", "/api/dev-guide", None, None).await;
     assert_eq!(status, 200);
-    assert_eq!(body["devGuideVersion"], json!("DEV-GUIDE-3.0"));
-    assert_eq!(body["pluginGuideVersion"], json!("PLUGIN-GUIDE-3.0"));
+    assert_eq!(body["devGuideVersion"], json!("DEV-GUIDE-3.2"));
+    assert_eq!(body["pluginGuideVersion"], json!("PLUGIN-GUIDE-3.2"));
     assert!(body["devGuide"].as_str().unwrap().contains("7.3"));
     assert!(body["pluginGuide"].as_str().unwrap().contains("8.1"));
 }

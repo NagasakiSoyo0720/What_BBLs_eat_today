@@ -23,6 +23,22 @@ pub fn verify_password(password: &str, hash: &str) -> bool {
     }
 }
 
+/// ADR-10：新用户名占坑时校验「全环境统一固定密码」。
+///
+/// 定长逐字节比较，避免因提前返回造成的时间差；长度本身不是秘密。
+pub fn fixed_password_matches(candidate: &str, expected: &str) -> bool {
+    let a = candidate.as_bytes();
+    let b = expected.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 pub fn generate_token() -> String {
     use rand::RngCore;
     let mut bytes = [0u8; 32];

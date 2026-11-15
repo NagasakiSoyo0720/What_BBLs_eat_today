@@ -3,8 +3,16 @@
 内核内置插件，`pluginId: schedule-view`，版本 `0.1.0`。在课表比对系统中提供节次时间配置、按真实时长比例的周课表、条件查询、草稿编辑、影响预览与版本发布。
 
 - 运行形态：**runtime: webview only**（纯前端插件，无 Python / Node / 原生二进制品等额外运行时；`runtimeDependencies` 为空）。
-- 引导规范：`devGuideVersion: DEV-GUIDE-3.0`，`pluginGuideVersion: PLUGIN-GUIDE-3.0`。
-- 内核范围：`3.0.0` – `3.x`。
+- 引导规范：`devGuideVersion: DEV-GUIDE-3.2`，`pluginGuideVersion: PLUGIN-GUIDE-3.2`。
+- 内核范围：`3.2.0` – `3.x`。
+
+## V3.2 架构（ADR-17）
+
+- 唯一数据链路：`Host unknown → ui/decoder.ts（严格解码，非法数据明确失败） → DomainData → ui/viewmodel.ts → ui/render-model.ts → ui/components/*`。
+- 组件只接收显示模型与 actionId，不读业务实体、不直调 Host、不拼 URL；`data-sv-*` 与 ARIA 文案唯一来源是 `fixtures/ui-contract/`。
+- 路由回调交还页面 Promise；页面持有 `AbortSignal + revision + dispose`，`sync.onSync` 返回 `Promise<Unsubscribe>` 并在 dispose 调用。
+- 视觉只消费三层 token（component 层 `--sv-*`）；mobile 断点族唯一来源是 `ui/styles.ts` 的 `BP_MOBILE_PX=768`。
+- **迁移期例外**：`ui/data.ts` 的旧归一化仍服务 `publish-page.ts` / `time-config-page.ts` / `algorithm-provider.ts`；新增代码不得使用。
 
 ## 安装
 

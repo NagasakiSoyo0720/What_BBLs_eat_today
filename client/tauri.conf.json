@@ -1,6 +1,6 @@
 {
   "productName": "sched-client",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "identifier": "com.sched.client",
   "build": {
     "frontendDist": "../frontend/dist"
@@ -24,6 +24,10 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      },
       "nsis": {
         "template": "nsis/installer.nsi"
       }
