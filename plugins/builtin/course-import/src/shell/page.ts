@@ -49,6 +49,11 @@ import {
 import { parseEduPageMeta, type EduPageMeta } from "../core/eduPage";
 import { attachCourseExtras, extractCourseBlocks } from "../core/courseFields";
 import { DEFAULT_FIELD_ENABLED, fieldsFor } from "../core/optionalFields";
+import {
+  describePeriodStructure,
+  inferPeriodStructure,
+  type PeriodStructure,
+} from "../core/periodStructure";
 import { rowsFromGrid } from "../core/grid";
 import { gridFromBytes, kindOf, readTableFile, TableFileError } from "./tableFiles";
 import { gridFromHtml } from "../core/htmlTable";
@@ -219,6 +224,8 @@ interface PageState {
   layerIndex: Record<string, number>;
   /** 抓取识别的页面元信息（学期/学年/学号等）；手工导入时为 null。 */
   eduMeta: EduPageMeta | null;
+  /** 抓取结果推断出的节次结构（每天几节、上午/下午/晚上）；不含钟点。 */
+  periodStructure: PeriodStructure | null;
   /** 可选字段开关：key → 是否显示/上传。 */
   fieldEnabled: Record<string, boolean>;
   /** 已展开“扩展字段”的草稿条目 id。 */
@@ -408,6 +415,7 @@ class PdfImportPage {
       recentFiles: [],
       layerIndex: {},
       eduMeta: null,
+      periodStructure: null,
       fieldEnabled: { ...DEFAULT_FIELD_ENABLED },
       extrasOpen: new Set<string>(),
       termFields: {},
@@ -1242,6 +1250,14 @@ class PdfImportPage {
         });
         // 课程格里的扩展字段（学分/考核方式/教学班…）按课程块解析后挂到行上。
         const blocks = captured.kind === "html" ? extractCourseBlocks(content) : [];
+        // 节次结构（每天几节、上午/下午/晚上）由抓取结果自动识别；钟点不推断。
+        const structure = captured.kind === "html" ? inferPeriodStructure(content) : null;
+        this.state.periodStructure = structure;
+        if (structure) {
+          this.addNotice(
+            `识别到节次结构：${describePeriodStructure(structure)}。作息时间需另行配置；不提供时课表只按节次比对。`,
+          );
+        }
         this.applyTableGrid(
           where === "" ? "内置浏览器抓取" : `内置浏览器抓取（${where}）`,
           grid,
@@ -2543,6 +2559,15 @@ class PdfImportPage {
       if (configSelect.value) void this.loadSlots();
     });
     config.appendChild(configSelect);
+    if (this.state.periodStructure && !this.state.selectedConfigId) {
+      config.appendChild(
+        el(
+          "p",
+          "pi-muted",
+          `抓取到的节次结构：${describePeriodStructure(this.state.periodStructure)}；钟点未提供，按节次比对或另建作息。`,
+        ),
+      );
+    }
     grid.appendChild(config);
 
     box.appendChild(grid);

@@ -19,6 +19,18 @@ export const PLUGIN_CSS = `
 .sv-badge.warn { color: var(--color-warning); border-color: var(--color-warning); background: var(--color-warning-bg); }
 
 .sv-week-wrap { border: 1px solid var(--color-border); border-radius: var(--radius-2); background: var(--color-surface); overflow: auto; max-height: 72vh; }
+.sv-slot-wrap { border: 1px solid var(--color-border); border-radius: var(--radius-2); background: var(--color-surface); overflow: auto; max-height: 72vh; }
+.sv-slot-table { border-collapse: collapse; width: 100%; font-size: var(--text-1); }
+.sv-slot-table th, .sv-slot-table td { border: 1px solid var(--color-border-subtle); padding: var(--space-1); vertical-align: top; }
+.sv-slot-table thead th { position: sticky; top: 0; z-index: 2; background: var(--color-surface); color: var(--color-text-muted); font-weight: var(--weight-body); text-align: center; }
+.sv-slot-no { width: 64px; white-space: nowrap; color: var(--color-text-muted); font-weight: var(--weight-body); text-align: center; background: var(--color-surface-inset); }
+.sv-slot-cell { min-width: 104px; background: var(--color-surface); }
+.sv-slot-empty { background: var(--color-surface); }
+.sv-slot-course { display: block; width: 100%; margin-bottom: 2px; padding: var(--space-1) var(--space-2); text-align: left; font: inherit; color: var(--color-text); background: var(--color-accent-bg); border: 1px solid var(--color-accent); border-radius: var(--radius-1); cursor: pointer; }
+.sv-slot-course:hover { box-shadow: var(--shadow-overlay); }
+.sv-slot-course:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.sv-slot-course strong { display: block; font-weight: var(--weight-emph); }
+.sv-slot-meta { display: block; color: var(--color-text-muted); }
 .sv-week-head { display: grid; grid-template-columns: 52px repeat(7, minmax(104px, 1fr)); position: sticky; top: 0; z-index: 3; background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
 .sv-week-head > div { padding: var(--space-2); font-size: var(--text-1); color: var(--color-text-muted); text-align: center; border-left: 1px solid var(--color-border-subtle); }
 .sv-week-head > div:first-child { border-left: none; }

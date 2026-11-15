@@ -20,7 +20,8 @@ import {
 import { weekdayLabel, weekdayShort } from "../core/time";
 import { resolveEntryDate } from "../core/dates";
 import { buildDiscussionRoute } from "../../../discussion/src/core/route";
-import type { Schedule } from "../core/types";
+import { deriveSlotStructure, describeSlotStructure } from "../core/slotStructure";
+import type { Schedule, EntryWithWeeks } from "../core/types";
 import {
   configSlots,
   currentUserId,
@@ -148,7 +149,7 @@ function renderBody(
     content.appendChild(notice("notice", "当前查看的是历史版本（只读）。"));
   }
   const slots = configSlots(data, selected.time_config_id);
-  if (slots.length === 0) {
+  if (slots.length === 0 && selected.time_config_id) {
     content.appendChild(
       notice("warn", "该课表引用的节次时间配置缺失，无法换算真实时间。请先在节次时间配置中修复。"),
     );
@@ -159,6 +160,11 @@ function renderBody(
       "去节次时间配置",
       () => ctx.navigate("/plugins/schedule-view/time-config"),
     );
+    return;
+  }
+  // 节次与作息解耦：没有作息时按条目自带节次号推导结构显示，不编造钟点。
+  if (slots.length === 0) {
+    renderSlotMode(ctx, content, data, state, selected, view.entries);
     return;
   }
   if (view.entries.length === 0) {
@@ -429,6 +435,153 @@ function buildViewHeader(
     box.appendChild(hint);
   }
   return box;
+}
+
+/**
+ * 无作息课表：按节次结构渲染周表（行 = 第 N 节，列 = 星期）。
+ * 节次结构完全来自条目（抓取/导入结果）本身，不生成也不显示任何钟点。
+ */
+function renderSlotMode(
+  ctx: PluginContext,
+  content: HTMLElement,
+  data: LoadedData,
+  state: PageState,
+  selected: Schedule,
+  entries: EntryWithWeeks[],
+): void {
+  const structure = deriveSlotStructure(entries);
+  const owner = userById(data, selected.owner_id);
+  const box = el("div", "sv-inline");
+  const line = el("p", "sv-meta");
+  line.append(
+    document.createTextNode(`${owner ? userLabel(owner) : selected.owner_id} ・ ${selected.term_name} ・ `),
+    tnum(selected.total_weeks),
+    document.createTextNode(` 周 ・ v${selected.version} ・ `),
+    document.createTextNode(
+      selected.status === "published" ? "已发布" : selected.status === "draft" ? "草稿" : "历史",
+    ),
+    document.createTextNode(` ・ ${entries.length} 门课程`),
+  );
+  box.appendChild(line);
+  content.appendChild(box);
+
+  if (entries.length === 0) {
+    ctx.states.renderEmpty(
+      content,
+      "该课表还没有课程",
+      "可以手动添加课程，或由导入插件生成草稿。",
+      "去版本与发布编辑",
+      () => ctx.navigate("/plugins/schedule-view/publish"),
+    );
+    return;
+  }
+
+  content.appendChild(
+    notice(
+      "notice",
+      `该课表未提供作息：按抓取到的节次结构显示（${describeSlotStructure(structure)}）。课间与上下课时间不参与展示；要按真实时间查看，请配置作息。`,
+    ),
+  );
+  const actions = el("div", "sv-toolbar");
+  actions.appendChild(
+    button("去配置作息", () => ctx.navigate("/plugins/schedule-view/time-config")),
+  );
+  content.appendChild(actions);
+  content.appendChild(
+    buildSlotGrid(entries, structure.maxSlot, (entry) => openEntryAt(ctx, content, selected, state, entry)),
+  );
+}
+
+/** 节次周表：多节课程用 rowspan 合并，避免同一门课在每一节重复出现。 */
+function buildSlotGrid(
+  entries: readonly EntryWithWeeks[],
+  maxSlot: number,
+  onOpen: (entry: EntryWithWeeks) => void,
+): HTMLElement {
+  const wrap = el("div", "sv-slot-wrap");
+  const grid = document.createElement("table");
+  grid.className = "sv-slot-table";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  headRow.appendChild(el("th", "", "节次"));
+  for (const weekday of [1, 2, 3, 4, 5, 6, 7]) {
+    headRow.appendChild(el("th", "", weekdayLabel(weekday)));
+  }
+  thead.appendChild(headRow);
+  grid.appendChild(thead);
+
+  const bodyEl = document.createElement("tbody");
+  const covered = new Set<string>();
+  for (let slot = 1; slot <= maxSlot; slot += 1) {
+    const tr = document.createElement("tr");
+    const head = document.createElement("th");
+    head.className = "sv-slot-no";
+    head.scope = "row";
+    head.textContent = `第${slot}节`;
+    tr.appendChild(head);
+    for (const weekday of [1, 2, 3, 4, 5, 6, 7]) {
+      const key = `${weekday}-${slot}`;
+      if (covered.has(key)) continue;
+      const starting = entries.filter(
+        (entry) => entry.weekday === weekday && entry.start_slot_no === slot,
+      );
+      if (starting.length === 0) {
+        const empty = el("td", "sv-slot-empty");
+        empty.setAttribute("aria-label", "无课");
+        tr.appendChild(empty);
+        continue;
+      }
+      const span = Math.max(
+        1,
+        ...starting.map((entry) => entry.end_slot_no - entry.start_slot_no + 1),
+      );
+      const cell = el("td", "sv-slot-cell");
+      cell.rowSpan = span;
+      for (const entry of starting) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "sv-slot-course";
+        item.appendChild(el("strong", "", entry.course_name));
+        const meta: string[] = [];
+        if (entry.location) meta.push(entry.location);
+        if (entry.teacher) meta.push(entry.teacher);
+        if (meta.length > 0) item.appendChild(el("span", "sv-slot-meta", meta.join(" · ")));
+        item.addEventListener("click", () => onOpen(entry));
+        cell.appendChild(item);
+      }
+      tr.appendChild(cell);
+      for (let i = 0; i < span; i += 1) covered.add(`${weekday}-${slot + i}`);
+    }
+    bodyEl.appendChild(tr);
+  }
+  grid.appendChild(bodyEl);
+  wrap.appendChild(grid);
+  return wrap;
+}
+
+/** 节次模式的课程点击：定位到该次课发生实例的感想页。 */
+function openEntryAt(
+  ctx: PluginContext,
+  content: HTMLElement,
+  selected: Schedule,
+  state: PageState,
+  entry: EntryWithWeeks,
+): void {
+  const weekNo = state.filters.weekNo ?? entry.weeks[0] ?? 1;
+  const date = resolveEntryDate(selected.term_start_date, weekNo, entry.weekday);
+  if (!date) {
+    content.appendChild(
+      notice("warn", "这门课没有可定位的日期（缺少学期起始日或周次），无法打开感想页。"),
+    );
+    return;
+  }
+  ctx.navigate(
+    buildDiscussionRoute({
+      scheduleId: selected.id,
+      logicalEntryId: entry.logical_entry_id,
+      entryDate: date,
+    }),
+  );
 }
 
 function buildWeekGrid(
