@@ -8,6 +8,7 @@ import type {
   AlgorithmOutcome,
   DraftEntry,
   DraftState,
+  FieldRow,
   MapResult,
   NormalizedText,
   PdfMeta,
@@ -27,6 +28,7 @@ import {
   confidenceTier,
   dedupe,
   lowConfidenceFieldLabels,
+  missingConfigSlots,
   qualityChecks,
   tierCriterionText,
   tierLabel,
@@ -602,6 +604,43 @@ class PdfImportPage {
       this.state.slots = [];
       this.addNotice(`读取节次时间失败：${String(error)}。将只显示节次序号。`);
     }
+  }
+
+  /**
+   * 课表节次超出当前作息覆盖范围时，自动改为「不提供作息」。
+   *
+   * 节次与作息解耦：这次导入的节次是课表自带的，作息只是钟点表；缺钟点不该用
+   * 十几条「阻止发布」把用户挡在门外，也不该替用户编造时间。改为节次模式后
+   * 发布与比对都照常，想按真实钟点发布再回课表视图补齐作息。
+   */
+  private autoReleaseConfigIfInsufficient(rows: readonly FieldRow[]): void {
+    const configId = this.state.selectedConfigId;
+    if (!configId || this.state.slots.length === 0) return;
+    const missing: string[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      for (const no of missingConfigSlots(this.state.slots, {
+        weekday: row.weekday,
+        startSlotNo: row.startSlotNo,
+        endSlotNo: row.endSlotNo,
+      })) {
+        const key = `${row.weekday}-${no}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        missing.push(`${weekdayLabel(row.weekday as number)}第${no}节`);
+      }
+    }
+    if (missing.length === 0) return;
+    const config = this.state.configs.find((c) => c.id === configId);
+    this.state.selectedConfigId = null;
+    this.state.binding = { ...this.state.binding, timeConfigId: null };
+    this.state.slots = [];
+    this.addNotice(
+      `导入的节次（${missing.slice(0, 6).join("、")}${
+        missing.length > 6 ? ` 等 ${missing.length} 处` : ""
+      }）不在当前作息「${config?.name ?? "已选配置"}」的覆盖范围内。` +
+        "已自动改为「不提供作息」：节次照常保存，按节次发布与比对；要按真实钟点发布，请先到课表视图「作息时间」补齐这些节次，再回来重选作息。",
+    );
   }
 
   private addNotice(text: string): void {
@@ -1374,6 +1413,7 @@ class PdfImportPage {
       })),
     };
     this.state.draft = createDraft(this.state.map.rows);
+    this.autoReleaseConfigIfInsufficient(this.state.map.rows);
     this.state.reviewedAck = false;
     this.state.overlapAck = false;
     this.state.impact = null;

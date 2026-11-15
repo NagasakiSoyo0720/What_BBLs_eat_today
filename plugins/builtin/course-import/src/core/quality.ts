@@ -151,9 +151,10 @@ function slotKnown(slots: TimeSlotLike[], weekday: number, slotNo: number): bool
   return slots.some((s) => s.weekday === weekday && s.slot_no === slotNo);
 }
 
-function missingConfigSlots(
+/** 条目覆盖的节次里，作息没定义的那些（只用三个字段，便于导入页直接复用）。 */
+export function missingConfigSlots(
   slots: TimeSlotLike[],
-  entry: DraftEntry,
+  entry: { weekday: number | null; startSlotNo: number | null; endSlotNo: number | null },
 ): number[] {
   if (entry.weekday === null || entry.startSlotNo === null || entry.endSlotNo === null) return [];
   const missing: number[] = [];

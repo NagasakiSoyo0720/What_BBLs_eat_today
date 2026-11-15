@@ -5,6 +5,7 @@ import {
   entryDuplicateKey,
   findDuplicateGroups,
   findOverlaps,
+  missingConfigSlots,
   qualityChecks,
 } from "./quality";
 import { markConflicts } from "./draft";
@@ -174,5 +175,23 @@ describe("markConflicts", () => {
     const flagged = markConflicts([entry(), entry({ id: "e2" })], [{ a: "e1", b: "e2" }]);
     expect(flagged.map((e) => e.conflict)).toEqual([true, true]);
     expect(markConflicts(flagged, []).every((e) => !e.conflict)).toBe(true);
+  });
+});
+
+describe("missingConfigSlots", () => {
+  const slots = [
+    { weekday: 1, slot_no: 1 },
+    { weekday: 1, slot_no: 2 },
+    { weekday: 3, slot_no: 5 },
+  ];
+
+  it("只报作息没定义的节次", () => {
+    expect(missingConfigSlots(slots, { weekday: 1, startSlotNo: 1, endSlotNo: 3 })).toEqual([3]);
+    expect(missingConfigSlots(slots, { weekday: 3, startSlotNo: 4, endSlotNo: 6 })).toEqual([4, 6]);
+  });
+
+  it("缺星期/节次时返回空数组，不误报", () => {
+    expect(missingConfigSlots(slots, { weekday: null, startSlotNo: 1, endSlotNo: 2 })).toEqual([]);
+    expect(missingConfigSlots(slots, { weekday: 1, startSlotNo: null, endSlotNo: 2 })).toEqual([]);
   });
 });
