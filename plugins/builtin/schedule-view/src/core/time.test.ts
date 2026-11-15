@@ -80,6 +80,20 @@ describe("resolveEntryInterval / calculateDurations", () => {
     expect(calculateDurations(entry(1, 9), slots)).toBeNull();
   });
 
+  it("未提供作息（slots=null）：未换算而非无效", () => {
+    expect(resolveEntryInterval(entry(1, 2), null)).toEqual({
+      kind: "unresolved",
+      startSlotNo: 1,
+      endSlotNo: 2,
+    });
+    expect(calculateDurations(entry(1, 2), null)).toEqual({ kind: "unresolved" });
+  });
+
+  it("空作息数组是覆盖不足，与未提供作息严格区分", () => {
+    expect(resolveEntryInterval(entry(1, 2), [])).toBeNull();
+    expect(calculateDurations(entry(1, 2), [])).toBeNull();
+  });
+
   it("时长相等只给一个数字，不等给双显示", () => {
     expect(formatDurations({ elapsedMinutes: 45, teachingMinutes: 45 })).toEqual({
       text: "45 分钟",

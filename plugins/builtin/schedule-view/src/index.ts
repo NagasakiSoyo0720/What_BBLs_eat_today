@@ -4,7 +4,7 @@ import { registerPlugin } from "../../../../frontend/src/registry";
 import { ALGORITHM_IMPACT, ALGORITHM_PUBLISH, type AlgorithmRegistrar } from "./core/algorithms";
 import { registerScheduleAlgorithms } from "./ui/algorithm-provider";
 import { renderPublishPage } from "./ui/publish-page";
-import { renderSchedulePage } from "./ui/schedule-page";
+import { disposeSchedulePage, renderSchedulePage } from "./ui/schedule-page";
 import { renderTimeConfigPage } from "./ui/time-config-page";
 
 export { registerScheduleAlgorithms } from "./ui/algorithm-provider";
@@ -29,15 +29,15 @@ registerPlugin({
     if (registrar) registerScheduleAlgorithms(registrar, ctx.host);
 
     ctx.registerNav({ label: "课表", path: "/plugins/schedule-view" });
-    // 先注册具体子路径，再注册基路径（路由器按注册顺序匹配前缀）。
+    // §17.7：路由回调必须把页面 Promise 交还路由器（禁止 void 丢弃）。
     ctx.registerRoute("/plugins/schedule-view/time-config", (root) => {
-      void renderTimeConfigPage(ctx, root);
+      disposeSchedulePage();
+      return renderTimeConfigPage(ctx, root);
     });
     ctx.registerRoute("/plugins/schedule-view/publish", (root) => {
-      void renderPublishPage(ctx, root);
+      disposeSchedulePage();
+      return renderPublishPage(ctx, root);
     });
-    ctx.registerRoute("/plugins/schedule-view", (root) => {
-      void renderSchedulePage(ctx, root);
-    });
+    ctx.registerRoute("/plugins/schedule-view", (root) => renderSchedulePage(ctx, root));
   },
 });

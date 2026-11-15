@@ -1,864 +1,407 @@
-// 课表页（effect shell）：筛选、周视图/窄窗卡片、等价列表、四态。
+// 课表页 effect shell（ADR-17 17.1/17.7 / U3.6+U5）：
+// Host raw → Decoder → DomainData → ViewModel → RenderModel → 组件字符串渲染。
+// 壳只做取数、订阅、dispatch、生命周期与焦点/滚动恢复，不含业务规则。
+
 import type { PluginContext } from "../../../../../frontend/src/registry";
-import { formatWeekRanges } from "../core/dates";
-import {
-  buildMobileCards,
-  buildWeekLayout,
-  clampPxPerMinute,
-  DEFAULT_PX_PER_MINUTE,
-  PX_PER_MINUTE_MAX,
-  PX_PER_MINUTE_MIN,
-  ZOOM_LEVELS,
-  type PositionedEntry,
-  type WeekLayout,
-} from "../core/layout";
-import {
-  buildQueryView,
-  uniqueTerms,
-  type ScheduleQueryFilters,
-} from "../core/query";
-import { weekdayLabel, weekdayShort } from "../core/time";
+import type { Schedule } from "../core/types";
 import { resolveEntryDate } from "../core/dates";
-import { buildDiscussionRoute } from "../../../discussion/src/core/route";
-import { deriveSlotStructure, describeSlotStructure } from "../core/slotStructure";
-import type { Schedule, EntryWithWeeks } from "../core/types";
+import { discussionDeepLink, planAction } from "./actions";
+import { renderSurface, renderInstancePicker } from "./components";
 import {
-  configSlots,
-  currentUserId,
-  describeError,
-  loadData,
-  userById,
-  userLabel,
-  type LoadedData,
-} from "./data";
+  decodeRows,
+  decodeUser,
+  type DecodeFailure,
+  type DiscussionRow,
+  type DomainData,
+  type ScheduleEntryRow,
+  type TimeSlotRow,
+  type UserRow,
+  type WeekRow,
+} from "./decoder";
+import { focusSelectorFor, reduceUiAction, restoreViewState, shouldWriteDom } from "./page-state";
+import { toRenderModel } from "./render-model";
+import { mountPage } from "./shell";
 import {
-  button,
-  conflictLabel,
-  el,
-  field,
-  link,
-  notice,
-  table,
-  tbody,
-  tnum,
-} from "./dom";
-import {
-  mountPage,
-  renderLoadFailure,
-  requireLogin,
-} from "./shell";
+  buildSchedulePageViewModel,
+  deriveCurrentWeek,
+  type ScheduleActionId,
+  type ScheduleViewState,
+  type UiAction,
+} from "./viewmodel";
 
-interface PageState {
-  filters: ScheduleQueryFilters;
-  pxPerMinute: number;
-  mobileWeekday: number;
+const PLUGIN_ID = "schedule-view";
+const VIEW_STATE_KEY = "view-state:v1";
+
+/** 页面代次：每次进入页面递增；异步续段写 DOM 前必须核对（17.7）。 */
+let revisionCounter = 0;
+/** 上一次页面的 dispose；路由离开时路由器不会回调，靠下一次进入时收尾。 */
+let activeDispose: (() => void) | null = null;
+
+/** 供 index.ts 在其他课表子页面前调用：确保旧页面资源被释放。 */
+export function disposeSchedulePage(): void {
+  activeDispose?.();
+  activeDispose = null;
 }
 
-function defaultTerm(data: LoadedData, ownerId: string): string {
-  const terms = uniqueTerms(data.schedules, ownerId, currentUserId(data));
-  const published = data.schedules
-    .filter((s) => s.owner_id === ownerId && s.status === "published")
-    .sort((a, b) => b.version - a.version);
-  const current = published.find((s) => s.is_current);
-  if (current) return current.term_name;
-  if (published[0]) return published[0].term_name;
-  return terms[0] ?? "";
+interface PageRuntime {
+  revision: number;
+  controller: AbortController;
+  unsubscribe: (() => void) | null;
+  dispose: () => void;
+  disposed: boolean;
 }
 
-function initialState(data: LoadedData): PageState {
-  // C-4：离线只读时没有当前用户，退到"镜像里第一个有课表的账号"，否则页面空白。
-  const ownerId = data.currentUser?.id ?? data.schedules[0]?.owner_id ?? currentUserId(data);
+async function loadDomain(ctx: PluginContext): Promise<DomainData> {
+  const [usersRaw, schedulesRaw, entriesRaw, weeksRaw, configsRaw, slotsRaw, reflectionsRaw, messagesRaw, currentRaw] =
+    await Promise.all([
+      ctx.host.dataQuery("users"),
+      ctx.host.dataQuery("schedules"),
+      ctx.host.dataQuery("schedule_entries"),
+      ctx.host.dataQuery("schedule_entry_weeks"),
+      ctx.host.dataQuery("time_configs"),
+      ctx.host.dataQuery("time_slots"),
+      ctx.host.dataQuery("reflections"),
+      ctx.host.dataQuery("schedule_messages"),
+      ctx.host.sessionCurrent(),
+    ]);
+
+  const users = decodeRows<UserRow>("users", usersRaw);
+  const schedules = decodeRows<Schedule>("schedules", schedulesRaw);
+  const entries = decodeRows<ScheduleEntryRow>("entries", entriesRaw);
+  const weeks = decodeRows<WeekRow>("weeks", weeksRaw);
+  const configs = decodeRows<DomainData["configs"][number]>("time_configs", configsRaw);
+  const slots = decodeRows<TimeSlotRow>("time_slots", slotsRaw);
+  const reflections = decodeRows<DiscussionRow>("reflections", reflectionsRaw);
+  const messages = decodeRows<DiscussionRow>("schedule_messages", messagesRaw);
+  const current = currentRaw ? decodeUser(currentRaw) : null;
+
+  const failures: DecodeFailure[] = [
+    ...users.failures,
+    ...schedules.failures,
+    ...entries.failures,
+    ...weeks.failures,
+    ...configs.failures,
+    ...slots.failures,
+    ...reflections.failures,
+    ...messages.failures,
+  ];
+
   return {
-    filters: {
-      ownerId,
-      termName: defaultTerm(data, ownerId),
-      weekNo: null,
-      weekday: null,
-      dateRange: null,
-      keyword: "",
-    },
-    pxPerMinute: DEFAULT_PX_PER_MINUTE,
-    mobileWeekday: 1,
+    currentUser: current?.ok ? current.data : null,
+    users: users.items,
+    schedules: schedules.items,
+    entries: entries.items,
+    weeks: weeks.items,
+    configs: configs.items,
+    slots: slots.items,
+    discussions: [...reflections.items, ...messages.items],
+    decodeFailures: failures,
   };
 }
 
-export async function renderSchedulePage(
-  ctx: PluginContext,
-  root: HTMLElement,
-): Promise<void> {
+function pickSchedule(domain: DomainData, ownerId: string, termName: string): Schedule | undefined {
+  const mine = domain.schedules.filter(
+    (s) => s.owner_id === ownerId && (termName === "" || s.term_name === termName),
+  );
+  return (
+    mine.find((s) => s.status === "published" && s.is_current) ??
+    mine.find((s) => s.status === "published") ??
+    mine[0]
+  );
+}
+
+function todayWeekday(): number {
+  const day = new Date().getDay();
+  return day === 0 ? 7 : day;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement): Promise<void> {
+  disposeSchedulePage();
+
+  const revision = ++revisionCounter;
+  const controller = new AbortController();
+  let disposed = false;
+  const runtime: PageRuntime = {
+    revision,
+    controller,
+    unsubscribe: null,
+    disposed: false,
+    dispose: () => {
+      if (runtime.disposed) return;
+      runtime.disposed = true;
+      controller.abort();
+      try {
+        runtime.unsubscribe?.();
+      } catch {
+        // 退订失败不应阻塞离开页面。
+      }
+      runtime.unsubscribe = null;
+      if (activeDispose === runtime.dispose) activeDispose = null;
+    },
+  };
+  activeDispose = runtime.dispose;
+
   const { content } = mountPage(ctx, root, "view");
-  ctx.states.renderLoading(content, "加载课表");
-  let data: LoadedData;
+  const slots = {
+    status: document.createElement("div"),
+    notice: document.createElement("div"),
+    body: document.createElement("div"),
+    picker: document.createElement("div"),
+  };
+  slots.status.dataset.svSlot = "status";
+  slots.notice.dataset.svSlot = "notice";
+  slots.body.dataset.svSlot = "body";
+  content.append(slots.status, slots.notice, slots.body, slots.picker);
+  slots.status.innerHTML = '<p role="status" class="sv-meta">正在加载课表…</p>';
+
+  let domain: DomainData;
   try {
-    data = await loadData(ctx);
+    domain = await loadDomain(ctx);
   } catch (error) {
-    renderLoadFailure(ctx, content, describeError(error), () => {
-      void renderSchedulePage(ctx, root);
+    if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
+    slots.status.replaceChildren();
+    ctx.states.renderError(slots.status, {
+      what: "课表数据加载失败",
+      why: error instanceof Error ? error.message : String(error),
+      action: "重试",
+      onAction: () => void renderSchedulePage(ctx, root),
     });
     return;
   }
-  // C-4：课表页允许离线只读；配置/发布页仍要求登录（写操作需要有效会话）。
-  if (!(await requireLogin(ctx, data, content, { readOnly: true }))) return;
-  const state = initialState(data);
-  renderBody(ctx, content, data, state, root);
-}
+  if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
 
-function refresh(ctx: PluginContext, root: HTMLElement): void {
-  void renderSchedulePage(ctx, root);
-}
+  // 未登录：有本机缓存则离线只读，否则给登录入口。
+  if (!domain.currentUser && domain.schedules.length === 0) {
+    slots.status.replaceChildren();
+    ctx.states.renderEmpty(
+      slots.status,
+      "尚未登录",
+      "登录后即可查看课表、编辑节次时间并发布版本。",
+      "去登录",
+      () => ctx.navigate("/login"),
+    );
+    return;
+  }
 
-function renderBody(
-  ctx: PluginContext,
-  content: HTMLElement,
-  data: LoadedData,
-  state: PageState,
-  root: HTMLElement,
-): void {
-  content.replaceChildren();
-  const doRefresh = (): void => refresh(ctx, root);
-  content.appendChild(buildToolbar(ctx, content, data, state, root, doRefresh));
+  const ownerId = domain.currentUser?.id ?? domain.schedules[0]?.owner_id ?? "";
+  let schedule = pickSchedule(domain, ownerId, "");
+  const saved = await ctx.host.dataStoreGet(PLUGIN_ID, VIEW_STATE_KEY).catch(() => null);
+  const now = nowIso();
+  const innerWidth = window.innerWidth;
+  const totalWeeks = Math.max(1, schedule?.total_weeks ?? 1);
+  const currentWeek = schedule ? (deriveCurrentWeek(now, schedule.term_start_date ?? "") ?? 1) : 1;
+  let dataAsOfLabel = "";
+  try {
+    const status = await ctx.host.syncStatus();
+    dataAsOfLabel = status.lastSyncAt ? status.lastSyncAt.replace("T", " ").replace(/\.\d+Z$/, "") : "";
+  } catch {
+    dataAsOfLabel = "";
+  }
 
-  const view = buildQueryView(data, currentUserId(data), state.filters);
-  const selected = view.selected;
+  const base: ScheduleViewState = {
+    ownerId,
+    termName: schedule?.term_name ?? "",
+    scheduleVersion: schedule?.version ?? null,
+    weekNo: currentWeek,
+    weekday: todayWeekday(),
+    keyword: "",
+    zoom: 1,
+    preferredForm: "auto",
+    logicalWidthPx: innerWidth,
+    dataAsOfLabel: dataAsOfLabel || null,
+    mobileDay: null,
+    revision,
+  };
+  let view = restoreViewState(saved, base);
+  if (view.ownerId === "") view = { ...view, ownerId };
+  if (view.termName === "" && schedule) view = { ...view, termName: schedule.term_name };
 
-  if (!selected) {
-    if (view.versions.length === 0 && view.terms.length === 0) {
-      const ownerIsMe = (state.filters.ownerId ?? currentUserId(data)) === currentUserId(data);
-      if (ownerIsMe) {
-        ctx.states.renderEmpty(
-          content,
-          "还没有课表",
-          "先创建节次时间配置，再在「版本与发布」新建课表草稿并发布。",
-          "去版本与发布",
-          () => ctx.navigate("/plugins/schedule-view/publish"),
-        );
+  const persist = (next: ScheduleViewState): void => {
+    void ctx.host
+      .dataStoreSet(PLUGIN_ID, VIEW_STATE_KEY, {
+        ownerId: next.ownerId,
+        termName: next.termName,
+        weekNo: next.weekNo,
+        weekday: next.weekday,
+        keyword: next.keyword,
+        zoom: next.zoom,
+        preferredForm: next.preferredForm,
+        mobileDay: next.mobileDay,
+      })
+      .catch(() => {
+        // 偏好写不进去只影响下次恢复，不影响当前页面。
+      });
+  };
+
+  const draw = (): void => {
+    if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
+    schedule = pickSchedule(domain, view.ownerId, view.termName) ?? schedule;
+    const nextView: ScheduleViewState = {
+      ...view,
+      logicalWidthPx: window.innerWidth,
+      dataAsOfLabel: view.dataAsOfLabel,
+      revision: runtime.revision,
+    };
+    const focused =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.getAttribute("data-sv-focus-key")
+        : null;
+    const previousWrap = slots.body.querySelector<HTMLElement>(".sv-week-wrap");
+    const scrollTop = previousWrap ? previousWrap.scrollTop : 0;
+
+    const vm = buildSchedulePageViewModel(domain, now, nextView, null);
+    const rm = toRenderModel(vm);
+    const html = renderSurface(rm);
+    slots.status.innerHTML = html.status;
+    slots.notice.innerHTML = html.notice;
+    slots.body.innerHTML = html.body;
+    slots.picker.innerHTML = html.picker;
+    persist(nextView);
+
+    if (focused) {
+      const selector = focusSelectorFor(focused);
+      const target = selector ? slots.body.querySelector<HTMLElement>(selector) : null;
+      if (target) {
+        target.focus();
       } else {
-        renderNoData(ctx, content, state, data, root);
+        const fallback = slots.body.querySelector<HTMLElement>("[data-sv-component='schedule-meta-bar']");
+        fallback?.setAttribute("tabindex", "-1");
+        fallback?.focus();
       }
+    }
+    const nextWrap = slots.body.querySelector<HTMLElement>(".sv-week-wrap");
+    if (nextWrap) nextWrap.scrollTop = scrollTop;
+  };
+
+  const readAction = (target: HTMLElement): UiAction | null => {
+    const actionId = target.getAttribute("data-sv-action");
+    if (!actionId) return null;
+    const payload: Record<string, string | number | null> = {};
+    const form = target.getAttribute("data-sv-form");
+    if (form) payload.form = form;
+    const weekday = target.getAttribute("data-sv-weekday");
+    if (weekday) payload.weekday = Number(weekday);
+    const entry = target.getAttribute("data-sv-entry");
+    if (entry) payload.logicalEntryId = entry;
+    const week = target.getAttribute("data-sv-week");
+    if (week) payload.weekNo = Number(week);
+    return { actionId: actionId as ScheduleActionId, payload };
+  };
+
+  const refreshData = async (): Promise<void> => {
+    try {
+      const next = await loadDomain(ctx);
+      if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
+      domain = next;
+      draw();
+    } catch {
+      // 刷新失败保留当前画面；连接状态由壳层状态栏展示。
+    }
+  };
+
+  const handle = (action: UiAction): void => {
+    if (action.actionId !== "schedule.pick.instance") slots.picker.innerHTML = "";
+    if (action.actionId === "refresh") {
+      void refreshData();
       return;
     }
-    renderNoData(ctx, content, state, data, root);
-    return;
-  }
-
-  if (selected.status === "draft") {
-    content.appendChild(
-      notice("warn", "当前查看的是草稿（未发布）。草稿仅本人可见，发布后其他人才看得到。"),
-    );
-  } else if (selected.status === "archived") {
-    content.appendChild(notice("notice", "当前查看的是历史版本（只读）。"));
-  }
-  const slots = configSlots(data, selected.time_config_id);
-  if (slots.length === 0 && selected.time_config_id) {
-    content.appendChild(
-      notice("warn", "该课表引用的节次时间配置缺失，无法换算真实时间。请先在节次时间配置中修复。"),
-    );
-    ctx.states.renderEmpty(
-      content,
-      "节次时间配置缺失",
-      "课表引用了一份本地没有的配置节次；请编辑配置或选择其他版本。",
-      "去节次时间配置",
-      () => ctx.navigate("/plugins/schedule-view/time-config"),
-    );
-    return;
-  }
-  // 节次与作息解耦：没有作息时按条目自带节次号推导结构显示，不编造钟点。
-  if (slots.length === 0) {
-    renderSlotMode(ctx, content, data, state, selected, view.entries);
-    return;
-  }
-  if (view.entries.length === 0) {
-    const hasFilter = Boolean(
-      state.filters.weekNo ||
-        state.filters.weekday ||
-        state.filters.dateRange ||
-        (state.filters.keyword && state.filters.keyword.trim()),
-    );
-    if (hasFilter) {
-      ctx.states.renderEmpty(
-        content,
-        "没有符合条件的课程",
-        "当前教学周/星期/日期范围/关键字组合下没有课程。",
-        "清除筛选",
-        () => {
-          state.filters.weekNo = null;
-          state.filters.weekday = null;
-          state.filters.dateRange = null;
-          state.filters.keyword = "";
-          renderBody(ctx, content, data, state, root);
-        },
-      );
-    } else {
-      ctx.states.renderEmpty(
-        content,
-        "该课表还没有课程",
-        "可以手动添加课程，或由 PDF 导入插件生成草稿。",
-        "去版本与发布编辑",
-        () => ctx.navigate("/plugins/schedule-view/publish"),
-      );
-    }
-    return;
-  }
-
-  const layout = buildWeekLayout(view.entries, slots, {
-    weekdays: [1, 2, 3, 4, 5, 6, 7],
-    pxPerMinute: state.pxPerMinute,
-    tickMinutes: 60,
-  });
-  content.appendChild(
-    buildViewHeader(ctx, content, data, state, root, selected, view.versions, layout),
-  );
-  // C-3：课程块点击 → 该次课发生实例的感想页（URL 由 discussion 的路由构造函数生成，
-  // 不在这里手写拼接，避免两处路由规则漂移）。
-  const openEntry = (item: PositionedEntry): void => {
-    const weekNo = state.filters.weekNo ?? item.entry.weeks[0] ?? 1;
-    const date = resolveEntryDate(selected.term_start_date, weekNo, item.weekday);
-    if (!date) {
-      content.appendChild(notice("warn", "这门课没有可定位的日期（缺少学期起始日或周次），无法打开感想页。"));
+    if (action.actionId === "schedule.pick.instance") {
+      const logicalEntryId = String(action.payload.logicalEntryId ?? "");
+      const weekNo = Number(action.payload.weekNo ?? 0);
+      const entry = domain.entries.find((e) => e.logical_entry_id === logicalEntryId);
+      if (!schedule || !entry || weekNo < 1) return;
+      const date = resolveEntryDate(schedule.term_start_date ?? "", weekNo, entry.weekday);
+      if (!date) return;
+      slots.picker.innerHTML = "";
+      ctx.navigate(discussionDeepLink({ scheduleId: schedule.id, logicalEntryId, entryDate: date }));
       return;
     }
-    ctx.navigate(
-      buildDiscussionRoute({
-        scheduleId: selected.id,
-        logicalEntryId: item.entry.logical_entry_id,
-        entryDate: date,
-      }),
-    );
-  };
-  content.appendChild(buildWeekGrid(layout, openEntry));
-  content.appendChild(buildLegend(layout));
-  content.appendChild(buildMobile(ctx, layout, state, content, data, root));
-  content.appendChild(buildList(layout, openEntry));
-}
-
-function buildToolbar(
-  ctx: PluginContext,
-  content: HTMLElement,
-  data: LoadedData,
-  state: PageState,
-  root: HTMLElement,
-  doRefresh: () => void,
-): HTMLElement {
-  const toolbar = el("div", "sv-toolbar");
-  const ownerId = state.filters.ownerId ?? currentUserId(data);
-
-  const ownerSelect = el("select");
-  const users = [...data.users].sort((a, b) => userLabel(a).localeCompare(userLabel(b)));
-  if (!users.some((u) => u.id === ownerId) && data.currentUser) users.unshift(data.currentUser);
-  for (const user of users) {
-    const opt = el("option", "", userLabel(user));
-    opt.value = user.id;
-    if (user.id === ownerId) opt.selected = true;
-    ownerSelect.appendChild(opt);
-  }
-  ownerSelect.addEventListener("change", () => {
-    state.filters.ownerId = ownerSelect.value;
-    state.filters.termName = defaultTerm(data, ownerSelect.value);
-    state.filters.scheduleId = undefined;
-    state.filters.weekNo = null;
-    renderBody(ctx, content, data, state, root);
-  });
-  toolbar.appendChild(field("所有者", ownerSelect));
-
-  const terms = uniqueTerms(data.schedules, ownerId, currentUserId(data));
-  const termSelect = el("select");
-  if (terms.length === 0) {
-    const opt = el("option", "", "无学期");
-    termSelect.appendChild(opt);
-  }
-  for (const term of terms) {
-    const opt = el("option", "", term);
-    opt.value = term;
-    if (term === state.filters.termName) opt.selected = true;
-    termSelect.appendChild(opt);
-  }
-  termSelect.addEventListener("change", () => {
-    state.filters.termName = termSelect.value;
-    state.filters.scheduleId = undefined;
-    state.filters.weekNo = null;
-    renderBody(ctx, content, data, state, root);
-  });
-  toolbar.appendChild(field("学期", termSelect));
-
-  const view = buildQueryView(data, currentUserId(data), state.filters);
-  const versionSelect = el("select");
-  for (const version of view.versions) {
-    const opt = el("option", "", versionLabel(version));
-    opt.value = version.id;
-    if (view.selected?.id === version.id) opt.selected = true;
-    versionSelect.appendChild(opt);
-  }
-  if (view.versions.length === 0) {
-    const opt = el("option", "", "无版本");
-    versionSelect.appendChild(opt);
-  }
-  versionSelect.addEventListener("change", () => {
-    state.filters.scheduleId = versionSelect.value || undefined;
-    renderBody(ctx, content, data, state, root);
-  });
-  toolbar.appendChild(field("版本", versionSelect));
-
-  const weekSelect = el("select");
-  const allOpt = el("option", "", "全部教学周");
-  weekSelect.appendChild(allOpt);
-  if (view.selected) {
-    for (let w = 1; w <= view.selected.total_weeks; w += 1) {
-      const opt = el("option", "", `第 ${w} 周`);
-      opt.value = String(w);
-      if (state.filters.weekNo === w) opt.selected = true;
-      weekSelect.appendChild(opt);
-    }
-  }
-  weekSelect.addEventListener("change", () => {
-    state.filters.weekNo = weekSelect.value ? Number(weekSelect.value) : null;
-    renderBody(ctx, content, data, state, root);
-  });
-  toolbar.appendChild(field("教学周", weekSelect));
-
-  const weekdaySelect = el("select");
-  const anyDay = el("option", "", "每天");
-  weekdaySelect.appendChild(anyDay);
-  for (let w = 1; w <= 7; w += 1) {
-    const opt = el("option", "", weekdayLabel(w));
-    opt.value = String(w);
-    if (state.filters.weekday === w) opt.selected = true;
-    weekdaySelect.appendChild(opt);
-  }
-  weekdaySelect.addEventListener("change", () => {
-    state.filters.weekday = weekdaySelect.value ? Number(weekdaySelect.value) : null;
-    renderBody(ctx, content, data, state, root);
-  });
-  toolbar.appendChild(field("星期", weekdaySelect));
-
-  const start = el("input");
-  start.type = "date";
-  if (state.filters.dateRange) start.value = state.filters.dateRange.startDate;
-  const end = el("input");
-  end.type = "date";
-  if (state.filters.dateRange) end.value = state.filters.dateRange.endDate;
-  const applyRange = (): void => {
-    if (start.value && end.value && start.value <= end.value) {
-      state.filters.dateRange = { startDate: start.value, endDate: end.value };
-    } else {
-      state.filters.dateRange = null;
-    }
-    renderBody(ctx, content, data, state, root);
-  };
-  start.addEventListener("change", applyRange);
-  end.addEventListener("change", applyRange);
-  toolbar.appendChild(field("日期范围·起", start));
-  toolbar.appendChild(field("日期范围·止", end));
-
-  const keyword = el("input");
-  keyword.type = "search";
-  keyword.placeholder = "课程名/教师/地点";
-  keyword.value = state.filters.keyword ?? "";
-  keyword.addEventListener("change", () => {
-    state.filters.keyword = keyword.value;
-    renderBody(ctx, content, data, state, root);
-  });
-  toolbar.appendChild(field("关键字", keyword));
-
-  const actions = el("div", "sv-actions");
-  actions.appendChild(
-    button("刷新", doRefresh, "secondary"),
-  );
-  actions.appendChild(
-    link("管理配置与发布", "#/plugins/schedule-view/publish", "sv-tab"),
-  );
-  toolbar.appendChild(actions);
-  return toolbar;
-}
-
-function versionLabel(schedule: Schedule): string {
-  const status =
-    schedule.status === "published" ? "已发布" : schedule.status === "archived" ? "历史" : "草稿";
-  return `v${schedule.version}・${status}${schedule.is_current ? "・当前" : ""}`;
-}
-
-function buildViewHeader(
-  ctx: PluginContext,
-  content: HTMLElement,
-  data: LoadedData,
-  state: PageState,
-  root: HTMLElement,
-  selected: Schedule,
-  versions: Schedule[],
-  layout: WeekLayout,
-): HTMLElement {
-  const box = el("div", "sv-inline");
-  const owner = userById(data, selected.owner_id);
-  const line = el("p", "sv-meta");
-  line.append(
-    document.createTextNode(`${owner ? userLabel(owner) : selected.owner_id} ・ ${selected.term_name} ・ `),
-    tnum(selected.total_weeks),
-    document.createTextNode(` 周 ・ v${selected.version} ・ `),
-    document.createTextNode(
-      selected.status === "published" ? "已发布" : selected.status === "draft" ? "草稿" : "历史",
-    ),
-    document.createTextNode(` ・ ${layout.entries.length} 门课程`),
-  );
-  box.appendChild(line);
-
-  const zoom = el("div", "sv-actions sv-desktop-only");
-  zoom.appendChild(el("span", "sv-meta", "行高密度"));
-  const down = button("−", () => {
-    const index = ZOOM_LEVELS.findIndex((z) => z >= state.pxPerMinute - 0.001);
-    state.pxPerMinute = clampPxPerMinute(
-      ZOOM_LEVELS[Math.max(0, (index < 0 ? 2 : index) - 1)],
-    );
-    renderBody(ctx, content, data, state, root);
-  });
-  down.setAttribute("aria-label", "减少行高");
-  const up = button("+", () => {
-    const index = ZOOM_LEVELS.findIndex((z) => z >= state.pxPerMinute - 0.001);
-    state.pxPerMinute = clampPxPerMinute(
-      ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, (index < 0 ? 2 : index) + 1)],
-    );
-    renderBody(ctx, content, data, state, root);
-  });
-  up.setAttribute("aria-label", "增加行高");
-  zoom.append(down, tnum(`${state.pxPerMinute.toFixed(1)} px/分`), up);
-  zoom.appendChild(
-    button("重置", () => {
-      state.pxPerMinute = DEFAULT_PX_PER_MINUTE;
-      renderBody(ctx, content, data, state, root);
-    }),
-  );
-  zoom.appendChild(
-    el("span", "sv-meta", `缩放范围 ${PX_PER_MINUTE_MIN}–${PX_PER_MINUTE_MAX}，只改垂直比例`),
-  );
-  box.appendChild(zoom);
-
-  if (versions.length > 1) {
-    const hint = el("span", "sv-meta", "所有者可切换历史版本");
-    box.appendChild(hint);
-  }
-  return box;
-}
-
-/**
- * 无作息课表：按节次结构渲染周表（行 = 第 N 节，列 = 星期）。
- * 节次结构完全来自条目（抓取/导入结果）本身，不生成也不显示任何钟点。
- */
-function renderSlotMode(
-  ctx: PluginContext,
-  content: HTMLElement,
-  data: LoadedData,
-  state: PageState,
-  selected: Schedule,
-  entries: EntryWithWeeks[],
-): void {
-  const structure = deriveSlotStructure(entries);
-  const owner = userById(data, selected.owner_id);
-  const box = el("div", "sv-inline");
-  const line = el("p", "sv-meta");
-  line.append(
-    document.createTextNode(`${owner ? userLabel(owner) : selected.owner_id} ・ ${selected.term_name} ・ `),
-    tnum(selected.total_weeks),
-    document.createTextNode(` 周 ・ v${selected.version} ・ `),
-    document.createTextNode(
-      selected.status === "published" ? "已发布" : selected.status === "draft" ? "草稿" : "历史",
-    ),
-    document.createTextNode(` ・ ${entries.length} 门课程`),
-  );
-  box.appendChild(line);
-  content.appendChild(box);
-
-  if (entries.length === 0) {
-    ctx.states.renderEmpty(
-      content,
-      "该课表还没有课程",
-      "可以手动添加课程，或由导入插件生成草稿。",
-      "去版本与发布编辑",
-      () => ctx.navigate("/plugins/schedule-view/publish"),
-    );
-    return;
-  }
-
-  content.appendChild(
-    notice(
-      "notice",
-      `该课表未提供作息：按抓取到的节次结构显示（${describeSlotStructure(structure)}）。课间与上下课时间不参与展示；要按真实时间查看，请配置作息。`,
-    ),
-  );
-  const actions = el("div", "sv-toolbar");
-  actions.appendChild(
-    button("去配置作息", () => ctx.navigate("/plugins/schedule-view/time-config")),
-  );
-  content.appendChild(actions);
-  content.appendChild(
-    buildSlotGrid(entries, structure.maxSlot, (entry) => openEntryAt(ctx, content, selected, state, entry)),
-  );
-}
-
-/** 节次周表：多节课程用 rowspan 合并，避免同一门课在每一节重复出现。 */
-function buildSlotGrid(
-  entries: readonly EntryWithWeeks[],
-  maxSlot: number,
-  onOpen: (entry: EntryWithWeeks) => void,
-): HTMLElement {
-  const wrap = el("div", "sv-slot-wrap");
-  const grid = document.createElement("table");
-  grid.className = "sv-slot-table";
-  const thead = document.createElement("thead");
-  const headRow = document.createElement("tr");
-  headRow.appendChild(el("th", "", "节次"));
-  for (const weekday of [1, 2, 3, 4, 5, 6, 7]) {
-    headRow.appendChild(el("th", "", weekdayLabel(weekday)));
-  }
-  thead.appendChild(headRow);
-  grid.appendChild(thead);
-
-  const bodyEl = document.createElement("tbody");
-  const covered = new Set<string>();
-  for (let slot = 1; slot <= maxSlot; slot += 1) {
-    const tr = document.createElement("tr");
-    const head = document.createElement("th");
-    head.className = "sv-slot-no";
-    head.scope = "row";
-    head.textContent = `第${slot}节`;
-    tr.appendChild(head);
-    for (const weekday of [1, 2, 3, 4, 5, 6, 7]) {
-      const key = `${weekday}-${slot}`;
-      if (covered.has(key)) continue;
-      const starting = entries.filter(
-        (entry) => entry.weekday === weekday && entry.start_slot_no === slot,
+    if (action.actionId === "open-discussion") {
+      const logicalEntryId = String(action.payload.logicalEntryId ?? "");
+      const entry = domain.entries.find((e) => e.logical_entry_id === logicalEntryId);
+      if (!schedule || !entry) return;
+      const weeks = domain.weeks
+        .filter((w) => w.entry_id === entry.id)
+        .map((w) => w.week_no)
+        .sort((a, b) => a - b);
+      // C7：「全部周」下多教学周课程必须先选发生实例，禁止静默取 weeks[0]。
+      if (view.weekNo === 0 && weeks.length > 1) {
+        slots.picker.innerHTML = renderInstancePicker({
+          title: `${entry.course_name}：选择上课周次`,
+          options: weeks.map((weekNo) => {
+            const date = resolveEntryDate(schedule!.term_start_date ?? "", weekNo, entry.weekday);
+            return {
+              logicalEntryId,
+              weekNo,
+              label: `第 ${weekNo} 周`,
+              dateLabel: date ? date.slice(5) : "",
+            };
+          }),
+        });
+        return;
+      }
+      const weekNo = view.weekNo === 0 ? (weeks[0] ?? 1) : view.weekNo;
+      const date = resolveEntryDate(schedule.term_start_date ?? "", weekNo, entry.weekday);
+      if (!date) {
+        slots.notice.innerHTML = `<div class="sv-notice sv-notice-warning" role="status">这门课没有可定位的日期（缺少学期起始日或周次），无法打开讨论页。</div>`;
+        return;
+      }
+      ctx.navigate(
+        discussionDeepLink({
+          scheduleId: schedule.id,
+          logicalEntryId,
+          entryDate: date,
+        }),
       );
-      if (starting.length === 0) {
-        const empty = el("td", "sv-slot-empty");
-        empty.setAttribute("aria-label", "无课");
-        tr.appendChild(empty);
-        continue;
-      }
-      const span = Math.max(
-        1,
-        ...starting.map((entry) => entry.end_slot_no - entry.start_slot_no + 1),
-      );
-      const cell = el("td", "sv-slot-cell");
-      cell.rowSpan = span;
-      for (const entry of starting) {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "sv-slot-course";
-        item.appendChild(el("strong", "", entry.course_name));
-        const meta: string[] = [];
-        if (entry.location) meta.push(entry.location);
-        if (entry.teacher) meta.push(entry.teacher);
-        if (meta.length > 0) item.appendChild(el("span", "sv-slot-meta", meta.join(" · ")));
-        item.addEventListener("click", () => onOpen(entry));
-        cell.appendChild(item);
-      }
-      tr.appendChild(cell);
-      for (let i = 0; i < span; i += 1) covered.add(`${weekday}-${slot + i}`);
+      return;
     }
-    bodyEl.appendChild(tr);
-  }
-  grid.appendChild(bodyEl);
-  wrap.appendChild(grid);
-  return wrap;
-}
 
-/** 节次模式的课程点击：定位到该次课发生实例的感想页。 */
-function openEntryAt(
-  ctx: PluginContext,
-  content: HTMLElement,
-  selected: Schedule,
-  state: PageState,
-  entry: EntryWithWeeks,
-): void {
-  const weekNo = state.filters.weekNo ?? entry.weeks[0] ?? 1;
-  const date = resolveEntryDate(selected.term_start_date, weekNo, entry.weekday);
-  if (!date) {
-    content.appendChild(
-      notice("warn", "这门课没有可定位的日期（缺少学期起始日或周次），无法打开感想页。"),
-    );
-    return;
-  }
-  ctx.navigate(
-    buildDiscussionRoute({
-      scheduleId: selected.id,
-      logicalEntryId: entry.logical_entry_id,
-      entryDate: date,
-    }),
-  );
-}
-
-function buildWeekGrid(
-  layout: WeekLayout,
-  onOpen?: (item: PositionedEntry) => void,
-): HTMLElement {
-  const wrap = el("div", "sv-week-wrap");
-  const head = el("div", "sv-week-head");
-  head.appendChild(el("div", "", "时间"));
-  for (const weekday of [1, 2, 3, 4, 5, 6, 7]) {
-    head.appendChild(el("div", "", weekdayLabel(weekday)));
-  }
-  wrap.appendChild(head);
-
-  const body = el("div", "sv-week-body");
-  body.style.height = `${layout.totalHeightPx}px`;
-  const ruler = el("div", "sv-ruler");
-  ruler.style.height = `${layout.totalHeightPx}px`;
-  for (const tick of layout.ticks) {
-    const label = el("div", "sv-tick tnum", tick.label);
-    label.style.top = `${tick.topPx}px`;
-    ruler.appendChild(label);
-  }
-  body.appendChild(ruler);
-
-  for (const weekday of [1, 2, 3, 4, 5, 6, 7]) {
-    const day = el("div", "sv-day");
-    day.style.height = `${layout.totalHeightPx}px`;
-    day.setAttribute("aria-label", weekdayLabel(weekday));
-    for (const tick of layout.ticks) {
-      const line = el("div", "sv-day-line");
-      line.style.top = `${tick.topPx}px`;
-      day.appendChild(line);
+    const plan = planAction(action, { scheduleId: schedule?.id });
+    if (plan.kind === "route") {
+      ctx.navigate(plan.path);
+      return;
     }
-    for (const item of layout.byWeekday.get(weekday) ?? []) {
-      day.appendChild(buildEntryBlock(item, onOpen));
-    }
-    body.appendChild(day);
-  }
-  wrap.appendChild(body);
-  return wrap;
-}
-
-function buildEntryBlock(
-  item: PositionedEntry,
-  onOpen?: (item: PositionedEntry) => void,
-): HTMLElement {
-  const hit = el("div", "sv-hit");
-  hit.style.top = `${item.hitTopPx}px`;
-  hit.style.height = `${item.hitHeightPx}px`;
-  hit.style.left = `calc(${item.leftPct}% + 1px)`;
-  hit.style.width = `calc(${item.widthPct}% - 2px)`;
-  hit.dataset["entryId"] = item.entry.id;
-  hit.dataset["logicalEntryId"] = item.entry.logical_entry_id;
-  hit.dataset["conflict"] = item.conflict ? "true" : "false";
-  hit.dataset["hitExpanded"] = item.hitExpanded ? "true" : "false";
-
-  const card = el("div", "sv-entry");
-  card.style.top = `${item.topPx - item.hitTopPx}px`;
-  card.style.height = `${item.heightPx}px`;
-  card.tabIndex = 0;
-  card.setAttribute("role", "button");
-  card.setAttribute("aria-haspopup", "page");
-  if (onOpen) {
-    card.classList.add("sv-entry-clickable");
-    card.addEventListener("click", () => onOpen(item));
-    card.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        onOpen(item);
-      }
+    view = reduceUiAction(view, action, {
+      currentWeek: schedule ? (deriveCurrentWeek(now, schedule.term_start_date ?? "") ?? 0) : 0,
+      totalWeeks,
     });
-  }
-  card.setAttribute(
-    "aria-label",
-    `${item.entry.course_name}，${item.timeRange}，${item.slotLabel}，${item.durationText}${
-      item.conflict ? "，时间冲突" : ""
-    }`,
-  );
-  const full = [
-    item.entry.course_name,
-    item.timeRange,
-    item.slotLabel,
-    item.durationText,
-    item.entry.teacher,
-    item.entry.location,
-    `教学周 ${formatWeekRanges(item.entry.weeks)}`,
-    item.conflict ? "时间冲突" : "",
-  ]
-    .filter(Boolean)
-    .join(" ・ ");
-  card.title = full;
+    draw();
+  };
 
-  for (const segment of item.segments) {
-    if (segment.kind !== "break") continue;
-    const breakEl = el("div", "sv-entry-break");
-    breakEl.style.top = `${segment.topPx}px`;
-    breakEl.style.height = `${segment.heightPx}px`;
-    if (segment.heightPx >= 12) breakEl.textContent = "课间";
-    card.appendChild(breakEl);
+  const onClick = (event: Event): void => {
+    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-sv-action]");
+    if (!target) return;
+    const action = readAction(target);
+    if (action) handle(action);
+  };
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-sv-action]");
+    if (!target) return;
+    event.preventDefault();
+    const action = readAction(target);
+    if (action) handle(action);
+  };
+  content.addEventListener("click", onClick);
+  content.addEventListener("keydown", onKeyDown);
+  const originalDispose = runtime.dispose;
+  runtime.dispose = () => {
+    content.removeEventListener("click", onClick);
+    content.removeEventListener("keydown", onKeyDown);
+    originalDispose();
+  };
+  activeDispose = runtime.dispose;
+
+  // sync：只重取数据与重建 VM，不重置筛选/周次/缩放（U5.2）。
+  try {
+    runtime.unsubscribe = await ctx.host.onSync(() => void refreshData());
+  } catch {
+    runtime.unsubscribe = null;
   }
 
-  const body = el("div", "sv-entry-body");
-  body.appendChild(el("div", "sv-entry-title", item.entry.course_name));
-  const meta = el("div", "sv-entry-meta tnum", `${item.timeRange}・${item.slotLabel}`);
-  body.appendChild(meta);
-  if (item.entry.teacher || item.entry.location) {
-    body.appendChild(
-      el(
-        "div",
-        "sv-entry-meta",
-        [item.entry.teacher, item.entry.location].filter(Boolean).join(" ・ "),
-      ),
-    );
-  }
-  if (item.dualDuration && item.heightPx >= 58) {
-    body.appendChild(el("div", "sv-entry-meta", item.durationText));
-  }
-  if (item.conflict && item.heightPx >= 42) {
-    body.appendChild(conflictLabel());
-  }
-  card.appendChild(body);
-  hit.appendChild(card);
-  return hit;
-}
-
-function buildLegend(layout: WeekLayout): HTMLElement {
-  const legend = el("div", "sv-legend");
-  legend.appendChild(el("span", "sv-meta", "课间留白可见；课程块按真实分钟线性比例定位。"));  if (layout.hasExpandedHit) {
-    legend.appendChild(
-      el(
-        "span",
-        "sv-meta",
-        "过短课程保持真实比例，悬停/聚焦出现扩展热区；完整信息见下方课程列表。",
-      ),
-    );
-  }
-  if (layout.conflictGroups > 0) {
-    const box = el("span", "sv-inline");
-    box.appendChild(conflictLabel());
-    box.appendChild(tnum(`${layout.conflictGroups} 处重叠课程已水平错开`));
-    legend.appendChild(box);
-  }
-  return legend;
-}
-
-function buildMobile(
-  ctx: PluginContext,
-  layout: WeekLayout,
-  state: PageState,
-  content: HTMLElement,
-  data: LoadedData,
-  root: HTMLElement,
-): HTMLElement {
-  const box = el("div", "sv-mobile");
-  const switchBox = el("div", "sv-day-switch");
-  for (let weekday = 1; weekday <= 7; weekday += 1) {
-    const count = (layout.byWeekday.get(weekday) ?? []).length;
-    const active = state.mobileWeekday === weekday;
-    const b = button(
-      `${weekdayShort(weekday)}${count > 0 ? ` ${count}` : ""}`,
-      () => {
-        state.mobileWeekday = weekday;
-        renderBody(ctx, content, data, state, root);
-      },
-      active ? "" : "secondary",
-    );
-    b.setAttribute("aria-pressed", active ? "true" : "false");
-    switchBox.appendChild(b);
-  }
-  box.appendChild(switchBox);
-
-  const cards = buildMobileCards(layout, state.mobileWeekday);
-  if (cards.length === 0) {
-    box.appendChild(el("p", "sv-hint", `${weekdayLabel(state.mobileWeekday)}没有课程。`));
-    return box;
-  }
-  const list = el("div", "sv-cards");
-  for (const card of cards) {
-    const item = el("article", "sv-card");
-    item.setAttribute("aria-label", `${card.entry.course_name}，${card.timeRange}`);
-    const head = el("div", "sv-card-head");
-    head.appendChild(el("span", "sv-strong", card.entry.course_name));
-    head.appendChild(el("span", "sv-meta tnum", card.timeRange));
-    item.appendChild(head);
-    item.appendChild(
-      el(
-        "div",
-        "sv-meta",
-        [card.slotLabel, card.durationText, card.entry.teacher, card.entry.location]
-          .filter(Boolean)
-          .join(" ・ "),
-      ),
-    );
-    item.appendChild(el("div", "sv-meta", `教学周 ${formatWeekRanges(card.entry.weeks)}`));
-    if (card.conflict) item.appendChild(conflictLabel());
-    const bar = el("div", "sv-mini-bar");
-    bar.setAttribute("aria-hidden", "true");
-    const fill = el("span");
-    fill.style.left = `${Math.max(0, Math.min(100, card.barLeftPct))}%`;
-    fill.style.width = `${Math.max(0.5, Math.min(100, card.barWidthPct))}%`;
-    bar.appendChild(fill);
-    item.appendChild(bar);
-    list.appendChild(item);
-  }
-  box.appendChild(list);
-  return box;
-}
-
-function buildList(
-  layout: WeekLayout,
-  onOpen?: (item: PositionedEntry) => void,
-): HTMLElement {
-  const box = el("section", "sv-list");
-  const h = el("h2", "", "课程列表（与周视图等价）");
-  box.appendChild(h);
-  box.appendChild(el("p", "sv-meta", "点课程名或「感想」可查看该次课的感想留言。"));
-  const t = table(["星期", "起止", "节次", "课程", "教师/地点", "时长", "教学周", "冲突", "感想"]);
-  const body = tbody(t);
-  for (const item of layout.entries) {
-    const tr = el("tr");
-    tr.appendChild(el("td", "", item.weekdayLabel));
-    tr.appendChild(el("td", "tnum", item.timeRange));
-    tr.appendChild(el("td", "tnum", item.slotLabel));
-    // C-3：列表等价物也要能进感想页，否则窄窗用户没有入口。
-    const courseCell = el("td");
-    const courseButton = el("button", "sv-link-button", item.entry.course_name);
-    if (onOpen) {
-      courseButton.addEventListener("click", () => onOpen(item));
-    } else {
-      courseButton.disabled = true;
-    }
-    courseCell.appendChild(courseButton);
-    tr.appendChild(courseCell);
-    tr.appendChild(
-      el(
-        "td",
-        "",
-        [item.entry.teacher, item.entry.location].filter(Boolean).join(" ・ ") || "—",
-      ),
-    );
-    tr.appendChild(el("td", "", item.durationText));
-    tr.appendChild(el("td", "tnum", formatWeekRanges(item.entry.weeks)));
-    const conflict = el("td");
-    if (item.conflict) conflict.appendChild(conflictLabel());
-    else conflict.textContent = "—";
-    tr.appendChild(conflict);
-    const discuss = el("td");
-    const discussButton = el("button", "sv-link-button", "感想");
-    if (onOpen) discussButton.addEventListener("click", () => onOpen(item));
-    else discussButton.disabled = true;
-    discuss.appendChild(discussButton);
-    tr.appendChild(discuss);
-    body.appendChild(tr);
-  }
-  box.appendChild(t);
-  return box;
-}
-
-function renderNoData(
-  ctx: PluginContext,
-  content: HTMLElement,
-  state: PageState,
-  data: LoadedData,
-  root: HTMLElement,
-): void {
-  ctx.states.renderEmpty(
-    content,
-    "无数据",
-    "该用户尚未发布课表。无课表不等于空闲，比对时会标为「无数据」而非空闲。",
-    "切换到我的课表",
-    () => {
-      const me = currentUserId(data);
-      state.filters.ownerId = me;
-      state.filters.termName = defaultTerm(data, me);
-      state.filters.scheduleId = undefined;
-      renderBody(ctx, content, data, state, root);
-    },
-  );
+  draw();
 }

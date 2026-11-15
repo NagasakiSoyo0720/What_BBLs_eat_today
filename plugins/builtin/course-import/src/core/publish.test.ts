@@ -90,13 +90,13 @@ describe("buildPublishInput", () => {
       end_slot_no: 2,
       course_name: "高等数学",
       weeks: [1, 2, 3],
-      conflict: false,
+      review_conflict: false,
     });
     expect(JSON.stringify(input)).not.toContain("rawText");
   });
 
-  it("toPublishEntries 保留冲突标记", () => {
-    expect(toPublishEntries([entry({ conflict: true })])[0].conflict).toBe(true);
+  it("toPublishEntries 用 review_ 前缀标记复核态冲突（不持久化）", () => {
+    expect(toPublishEntries([entry({ conflict: true })])[0].review_conflict).toBe(true);
   });
 });
 

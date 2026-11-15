@@ -6,9 +6,11 @@
 import {
   ALGORITHM_IMPACT,
   ALGORITHM_PUBLISH,
+  ALGORITHM_TIME_CONFIG_SAVE,
   emptyImpactReport,
   isImpactAnalysisInput,
   runImpactAlgorithm as runDirectImpact,
+  runTimeConfigSaveAlgorithm,
   shapeImpactReport,
   type AlgorithmRegistrar,
 } from "../core/algorithms";
@@ -41,12 +43,12 @@ import type {
   TimeSlot,
 } from "../core/types";
 import {
-  buildDiscussions,
-  normalizeEntry,
-  normalizeSchedule,
-  normalizeSlot,
-  normalizeWeek,
-} from "./data";
+  decodeRows,
+  type DiscussionRow,
+  type ScheduleEntryRow,
+  type TimeSlotRow,
+  type WeekRow,
+} from "./decoder";
 
 export interface AlgorithmHost {
   dataQuery(entity: string, filter?: Record<string, unknown>): Promise<unknown[]>;
@@ -69,7 +71,7 @@ function is2xx(status: number): boolean {
   return status >= 200 && status < 300;
 }
 
-/** 一次取回全部实体（6 人规模，客户端过滤）。 */
+/** 一次取回全部实体（6 人规模，客户端过滤）；严格解码，非法行不进入算法输入。 */
 export async function loadSnapshot(host: AlgorithmHost): Promise<AlgorithmSnapshot> {
   const [schedulesRaw, entriesRaw, weeksRaw, reflectionsRaw, messagesRaw, slotsRaw] =
     await Promise.all([
@@ -80,13 +82,20 @@ export async function loadSnapshot(host: AlgorithmHost): Promise<AlgorithmSnapsh
       host.dataQuery("schedule_messages"),
       host.dataQuery("time_slots"),
     ]);
-  const entries = (entriesRaw as unknown[]).map(normalizeEntry);
+  const entries = decodeRows<ScheduleEntryRow>("entries", entriesRaw).items;
+  const byRevision = new Map(entries.map((e) => [e.id, e.logical_entry_id]));
+  const reflections = decodeRows<DiscussionRow>("reflections", reflectionsRaw).items;
+  const messages = decodeRows<DiscussionRow>("schedule_messages", messagesRaw).items.map((m) => ({
+    ...m,
+    // 留言行的 logical_entry_id 存的是物理修订 id，需解析回逻辑身份。
+    logical_entry_id: byRevision.get(m.logical_entry_id) ?? m.logical_entry_id,
+  }));
   return {
-    schedules: (schedulesRaw as unknown[]).map(normalizeSchedule),
+    schedules: decodeRows<Schedule>("schedules", schedulesRaw).items,
     entries,
-    weeks: (weeksRaw as unknown[]).map(normalizeWeek),
-    slots: (slotsRaw as unknown[]).map(normalizeSlot),
-    discussions: buildDiscussions(reflectionsRaw as unknown[], messagesRaw as unknown[], entries),
+    weeks: decodeRows<WeekRow>("weeks", weeksRaw).items,
+    slots: decodeRows<TimeSlotRow>("time_slots", slotsRaw).items,
+    discussions: [...reflections, ...messages],
   };
 }
 
@@ -185,7 +194,7 @@ async function createThenPublish(
 ): Promise<PublishContractResponse> {
   let expected = contract.baseVersion;
   if (expected === null) {
-    const schedules = (await host.dataQuery("schedules")).map(normalizeSchedule);
+    const schedules = decodeRows<Schedule>("schedules", await host.dataQuery("schedules")).items;
     const base = pickBaseSchedule(
       schedules,
       { ownerId: contract.schedule.owner_id ?? "", termName: contract.schedule.term_name },
@@ -276,4 +285,6 @@ export function registerScheduleAlgorithms(
 ): void {
   register(ALGORITHM_IMPACT, (input) => runImpactAlgorithm(input, host));
   register(ALGORITHM_PUBLISH, (input) => runPublishAlgorithm(input, host));
+  // §6.3 第 3 条：作息保存是纯构造——不碰 host、不落库；实际写由调用方执行。
+  register(ALGORITHM_TIME_CONFIG_SAVE, (input) => runTimeConfigSaveAlgorithm(input));
 }

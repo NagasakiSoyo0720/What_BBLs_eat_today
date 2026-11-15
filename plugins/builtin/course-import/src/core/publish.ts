@@ -59,7 +59,7 @@ export function toPublishEntries(
     location: entry.location,
     confidence: entry.confidence,
     weeks: Array.from(new Set(entry.weeks)).sort((a, b) => a - b),
-    conflict: entry.conflict,
+    review_conflict: entry.conflict,
     extras: serializeExtras(entry.extras, fieldEnabled),
   }));
 }

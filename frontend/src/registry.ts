@@ -23,6 +23,45 @@ export interface PluginModule {
   register(ctx: PluginContext): void | Promise<void>;
 }
 
+/** 插件入口导出的注册函数（上下文由加载方构造）。 */
+export type PluginEntryFunction = (ctx: PluginContext) => void | Promise<void>;
+
+/** 入口缺导出时的统一说法：两条加载路径报同一句话。 */
+export const MISSING_ENTRY_MESSAGE = "入口未导出 register(ctx) 或 default";
+
+/**
+ * §6：入口导出解析——register、default 函数或 default.register。
+ * 内置模块（bundle）与第三方模块（Blob）共用这一套规则。
+ */
+export function resolvePluginEntry(mod: unknown): PluginEntryFunction | null {
+  if (mod === null || (typeof mod !== "object" && typeof mod !== "function")) return null;
+  const m = mod as {
+    register?: unknown;
+    default?: unknown;
+  };
+  if (typeof m.register === "function") return m.register as PluginEntryFunction;
+  if (typeof m.default === "function") return m.default as PluginEntryFunction;
+  if (m.default && typeof m.default === "object") {
+    const nested = (m.default as { register?: unknown }).register;
+    if (typeof nested === "function") return nested as PluginEntryFunction;
+  }
+  return null;
+}
+
+/**
+ * §6/§6.4：两条加载路径（bundle / Blob）唯一的入口校验与执行点。
+ * 校验失败与 register 抛错都从这里冒泡，由调用方决定收集为失败项还是中断启动。
+ */
+export async function activatePluginModule(
+  pluginId: string,
+  mod: unknown,
+  makeContext: (pluginId: string) => PluginContext,
+): Promise<void> {
+  const register = resolvePluginEntry(mod);
+  if (!register) throw new Error(MISSING_ENTRY_MESSAGE);
+  await register(makeContext(pluginId));
+}
+
 export const pluginModules: PluginModule[] = [];
 export const pluginNav: NavItem[] = [];
 

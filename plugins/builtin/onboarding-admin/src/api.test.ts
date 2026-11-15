@@ -34,6 +34,9 @@ describe("write result parsing (§7.7)", () => {
   it("explains known error codes", () => {
     expect(explainCode("USERNAME_TAKEN")).toContain("NFC");
     expect(explainCode("AUTH_REQUIRED")).toContain("重新登录");
+    // U1.4：满员与登录即占坑文案（§4.1 / §6.1）。
+    expect(explainCode("USER_LIMIT_REACHED")).toContain("6 人名额已满");
+    expect(explainCode("USER_LIMIT_REACHED")).toContain("已有账号仍可登录");
     expect(explainCode("SOMETHING_NEW")).toContain("SOMETHING_NEW");
     expect(reasonText(parseWriteResult({ status: 401, body: { code: "AUTH_REQUIRED", message: "authentication required" } }))).toContain(
       "重新登录",

@@ -1,5 +1,14 @@
 // 插件样式（§8.4）：只注入自己的 Shadow Root；只消费 tokens.css 变量；
 // 无渐变、无装饰插画、无 emoji。数字统一 .tnum。
+
+/**
+ * mobile 断点族唯一来源（ADR-17 17.6）：
+ * `mobile ⟺ 逻辑宽度 < 768`。样式派生只允许 `BP_MOBILE_PX - 1`（767px）。
+ */
+export const BP_MOBILE_PX = 768;
+/** 独立的 narrow 增强断点，不属于 mobile 唯一性门禁。 */
+export const BP_NARROW_MAX_PX = 520;
+
 export const PLUGIN_CSS = `
 .sv-header { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-3); flex-wrap: wrap; }
 .sv-header h1 { margin: 0 0 var(--space-2); }
@@ -110,7 +119,7 @@ export const PLUGIN_CSS = `
 .sv-hint { font-size: var(--text-1); color: var(--color-text-muted); }
 .sv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-@media (max-width: 768px) {
+@media (max-width: ${BP_MOBILE_PX - 1}px) {
   .sv-week-wrap { display: none; }
   .sv-mobile { display: block; }
   .sv-desktop-only { display: none; }
@@ -119,7 +128,22 @@ export const PLUGIN_CSS = `
   .sv-toolbar { gap: var(--space-2); }
   .sv-field input[type="text"], .sv-field input[type="search"] { min-width: 120px; }
 }
-@media (max-width: 520px) {
+@media (max-width: ${BP_NARROW_MAX_PX}px) {
   .sv-impact-grid { grid-template-columns: 1fr; }
 }
+
+/* V3.2 component tokens（ADR-17 17.6）：装饰性视觉只走 --sv-*，改版不改组件逻辑。 */
+.sv-entry { border-radius: var(--sv-card-radius); padding: var(--sv-card-padding); background: var(--sv-card-bg); border: var(--sv-card-border); box-shadow: var(--sv-card-shadow); display: flex; flex-direction: column; gap: var(--sv-card-gap); }
+.sv-entry-title { font-size: var(--sv-card-title-size); }
+.sv-week-wrap, .sv-slot-wrap { border-radius: var(--sv-card-radius); }
+.sv-mobile-card { border-radius: var(--sv-card-radius); padding: var(--sv-card-padding); }
+.sv-mobile-cards { display: flex; flex-direction: column; gap: var(--sv-mobile-card-gap); }
+.sv-notices .sv-notice { border-radius: var(--sv-notice-radius); padding: var(--sv-notice-padding); }
+.sv-picker { border-radius: var(--sv-picker-radius); }
+.sv-toolbar { gap: var(--sv-toolbar-gap); background: var(--sv-toolbar-bg); border-radius: var(--sv-toolbar-radius); }
+.sv-slot-course { border-radius: var(--sv-slot-radius); }
+.sv-slot-table th, .sv-slot-table td { padding: var(--sv-cell-padding); border: var(--sv-cell-border); }
+.sv-week-head { height: var(--sv-grid-header-height); }
+.sv-week-body { --sv-hour: var(--sv-hour-height); }
+.sv-list-item, .sv-equivalence-list .sv-list-item { padding: var(--sv-list-item-padding); }
 `;

@@ -15,6 +15,7 @@ describe("算法契约 pure core", () => {
     expect(SCHEDULE_ALGORITHM_NAMES).toEqual([
       "schedule-view:impact:v1",
       "schedule-view:publish:v1",
+      "schedule-view:time-config:save:v1",
     ]);
     expect(ALGORITHM_IMPACT).toBe("schedule-view:impact:v1");
     expect(ALGORITHM_PUBLISH).toBe("schedule-view:publish:v1");

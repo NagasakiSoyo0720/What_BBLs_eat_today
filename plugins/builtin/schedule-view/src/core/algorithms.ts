@@ -17,14 +17,20 @@ import type {
   ScheduleEntry,
   ScheduleEntryWeek,
   TimeSlot,
+  TimeSlotInput,
+  ValidationError,
 } from "./types";
+import { validateTimeConfig } from "./validate";
 
 export const ALGORITHM_IMPACT = "schedule-view:impact:v1";
 export const ALGORITHM_PUBLISH = "schedule-view:publish:v1";
+/** §6.3 第 3 条：作息保存是**纯函数**——校验草稿并构造写请求，自身零 IO。 */
+export const ALGORITHM_TIME_CONFIG_SAVE = "schedule-view:time-config:save:v1";
 
 export const SCHEDULE_ALGORITHM_NAMES: readonly string[] = [
   ALGORITHM_IMPACT,
   ALGORITHM_PUBLISH,
+  ALGORITHM_TIME_CONFIG_SAVE,
 ];
 
 export type AlgorithmRunner = (input: unknown) => Promise<unknown> | unknown;
@@ -174,4 +180,98 @@ export function shapeImpactReport(report: ImpactAnalysisReport): ImpactAnalysisR
     detached: report.detached,
     ambiguousMappings: report.ambiguousMappings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// §6.3 第 3-4 条：作息保存 / 绑定 / 解绑的纯构造
+//
+// 三个函数都只做「校验 + 构造写请求」，不落库、不调 Host、不发网络。
+// 实际写由调用方 shell 经既有 data.write 打到既有端点（不新增服务器端点）。
+// ---------------------------------------------------------------------------
+
+export interface WriteRequest {
+  method: "POST" | "PATCH";
+  path: string;
+  body: Record<string, unknown>;
+}
+
+export interface TimeConfigSaveResult {
+  ok: boolean;
+  errors: ValidationError[];
+  /** 校验通过时的写请求构造；失败为 null。 */
+  request: WriteRequest | null;
+}
+
+function normalizeDraftSlots(raw: unknown): TimeSlotInput[] {
+  return asArray(raw).map((item) => {
+    const r = asRecord(item);
+    return {
+      weekday: num(r["weekday"]),
+      slot_no: num(r["slot_no"] ?? r["slotNo"]),
+      label: str(r["label"]),
+      start_time: str(r["start_time"] ?? r["startTime"]),
+      end_time: str(r["end_time"] ?? r["endTime"]),
+    };
+  });
+}
+
+/**
+ * `schedule-view:time-config:save:v1`
+ * 输入：`{ name, slots: [{weekday, slot_no, label, start_time, end_time}] }`
+ * 输出：`{ok, errors, request}`；request 指向现有 `POST /api/v1/time-configs`。
+ *
+ * 纯函数：相同输入必得相同输出；不读取时钟、不生成 id（服务器分配）。
+ */
+export function runTimeConfigSaveAlgorithm(raw: unknown): TimeConfigSaveResult {
+  const r = asRecord(raw);
+  const name = str(r["name"] ?? r["draftName"]).trim();
+  const slots = normalizeDraftSlots(r["slots"]);
+
+  const errors: ValidationError[] = [];
+  if (!name) {
+    errors.push({
+      field: "name",
+      code: "MISSING_FIELD",
+      message: "作息草稿必须有名称",
+    });
+  }
+  errors.push(...validateTimeConfig(slots));
+  if (errors.length > 0) {
+    return { ok: false, errors, request: null };
+  }
+  return {
+    ok: true,
+    errors: [],
+    request: {
+      method: "POST",
+      path: "/api/v1/time-configs",
+      body: {
+        name,
+        slots: slots.map((slot) => ({
+          weekday: slot.weekday,
+          slot_no: slot.slot_no,
+          label: slot.label,
+          start_time: slot.start_time,
+          end_time: slot.end_time,
+        })),
+      },
+    },
+  };
+}
+
+/** 绑定/解绑作息：`PATCH /api/v1/schedules/{id}`，null 表示显式不提供作息。 */
+export function buildBindTimeConfigRequest(
+  scheduleId: string,
+  timeConfigId: string | null,
+): WriteRequest {
+  return {
+    method: "PATCH",
+    path: `/api/v1/schedules/${scheduleId}`,
+    body: { time_config_id: timeConfigId },
+  };
+}
+
+/** 解绑：只经用户显式动作调用，禁止在导入流程里静默触发。 */
+export function buildUnbindTimeConfigRequest(scheduleId: string): WriteRequest {
+  return buildBindTimeConfigRequest(scheduleId, null);
 }

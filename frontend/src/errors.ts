@@ -9,6 +9,7 @@ export type ErrorStage =
   | "dns"
   | "tls"
   | "credential"
+  | "capacity"
   | "http"
   | "schema"
   | "host"
@@ -39,6 +40,8 @@ export function stageOf(raw: string): ErrorStage {
   if (has(text, "tls", "fingerprint", "certificate", "证书", "指纹")) return "tls";
   // 服务器返回的 schema 区间不兼容（§5.2）。
   if (has(text, "schema", "schema_version", "不兼容")) return "schema";
+  // §4.1：6 人容量已满（新用户名占坑 / 管理员建号被拒）。
+  if (has(text, "user_limit_reached", "user limit reached", "名额已满", "容量已满")) return "capacity";
   // 传输层：DNS / 连接拒绝 / 超时 / 网线断了。
   if (has(text, "transport", "dns", "lookup", "connect", "refused", "timed out", "timeout", "network", "unreachable")) {
     return has(text, "dns", "lookup", "resolve") ? "dns" : "network";
@@ -65,6 +68,10 @@ const MESSAGES: Record<ErrorStage, { title: string; next: string }> = {
   credential: {
     title: "用户名或固定密码不对",
     next: "核对管理员发给你的「用户名 + 初始密码」；仍不行请让管理员重置默认密码。",
+  },
+  capacity: {
+    title: "6 人名额已满",
+    next: "已有账号仍可直接登录；如需新账号，请让管理员停用或清理一个旧账号后再试。",
   },
   http: {
     title: "服务器拒绝了这次请求",

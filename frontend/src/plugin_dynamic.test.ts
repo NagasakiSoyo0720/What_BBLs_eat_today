@@ -1,21 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { loadDynamicPlugins, pickRegister } from "./plugin_dynamic";
-import type { PluginContext } from "./registry";
+import { loadDynamicPlugins } from "./plugin_dynamic";
+import {
+  MISSING_ENTRY_MESSAGE,
+  activatePluginModule,
+  resolvePluginEntry,
+  type PluginContext,
+} from "./registry";
 
 function context(pluginId: string): PluginContext {
   return { pluginId } as unknown as PluginContext;
 }
 
-describe("pickRegister", () => {
+describe("resolvePluginEntry", () => {
   it("接受 register、default 函数与 default.register", () => {
     const a = () => {};
-    expect(pickRegister({ register: a })).toBe(a);
-    expect(pickRegister({ default: a })).toBe(a);
+    expect(resolvePluginEntry({ register: a })).toBe(a);
+    expect(resolvePluginEntry({ default: a })).toBe(a);
     const nested = { register: a };
-    expect(pickRegister({ default: nested })).toBe(a);
-    expect(pickRegister({})).toBeNull();
-    expect(pickRegister(null)).toBeNull();
-    expect(pickRegister("x")).toBeNull();
+    expect(resolvePluginEntry({ default: nested })).toBe(a);
+    expect(resolvePluginEntry({})).toBeNull();
+    expect(resolvePluginEntry(null)).toBeNull();
+    expect(resolvePluginEntry("x")).toBeNull();
   });
 });
 
@@ -73,5 +78,75 @@ describe("loadDynamicPlugins", () => {
     expect(failures[0].reason).toContain("import boom");
     expect(failures[1].reason).toContain("register(ctx)");
     expect(failures[2].reason).toContain("register boom");
+  });
+});
+
+// §6.4 / E7：bundle（内置）与 Blob（第三方）两条路径共用同一入口校验与执行点。
+describe("双路径同序执行", () => {
+  function traced(events: string[]) {
+    const makeContext = (pluginId: string): PluginContext => {
+      events.push(`context:${pluginId}`);
+      return context(pluginId);
+    };
+    return makeContext;
+  }
+
+  it("同一模块经两条路径产生相同调用序列（context → register）", async () => {
+    const moduleOf = (events: string[]) => ({
+      register: (ctx: PluginContext) => {
+        events.push(`register:${ctx.pluginId}`);
+      },
+    });
+
+    const bundled: string[] = [];
+    await activatePluginModule("schedule-view", moduleOf(bundled), traced(bundled));
+
+    const dynamic: string[] = [];
+    await loadDynamicPlugins(
+      {
+        loadable: [
+          { pluginId: "schedule-view", version: "3.2.0", entry: "dist/index.js", code: "" },
+        ],
+        rejected: [],
+      },
+      traced(dynamic),
+      async () => moduleOf(dynamic),
+    );
+
+    expect(bundled).toEqual(["context:schedule-view", "register:schedule-view"]);
+    expect(dynamic).toEqual(bundled);
+  });
+
+  it("入口缺导出时两条路径给出同一句失败原因", async () => {
+    await expect(activatePluginModule("ghost", {}, context)).rejects.toThrow(
+      MISSING_ENTRY_MESSAGE,
+    );
+    const failures = await loadDynamicPlugins(
+      {
+        loadable: [{ pluginId: "ghost", version: "1.0.0", entry: "dist/index.js", code: "" }],
+        rejected: [],
+      },
+      context,
+      async () => ({}),
+    );
+    expect(failures).toEqual([{ pluginId: "ghost", reason: MISSING_ENTRY_MESSAGE }]);
+  });
+
+  it("register 抛错时两条路径都原样冒泡同一错误", async () => {
+    const boom = () => {
+      throw new Error("register boom");
+    };
+    await expect(activatePluginModule("x", { register: boom }, context)).rejects.toThrow(
+      "register boom",
+    );
+    const failures = await loadDynamicPlugins(
+      {
+        loadable: [{ pluginId: "x", version: "1.0.0", entry: "dist/index.js", code: "" }],
+        rejected: [],
+      },
+      context,
+      async () => ({ register: boom }),
+    );
+    expect(failures).toEqual([{ pluginId: "x", reason: "register boom" }]);
   });
 });

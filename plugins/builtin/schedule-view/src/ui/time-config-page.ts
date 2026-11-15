@@ -36,6 +36,7 @@ import {
 } from "./data";
 import { button, el, field, notice } from "./dom";
 import { mountPage, renderLoadFailure, requireLogin } from "./shell";
+import { isConfigDraftDirty } from "./page-state";
 
 interface ConfigState {
   selectedId: string;
@@ -125,6 +126,14 @@ function renderConfigBody(
   api: ConfigApi,
 ): void {
   content.replaceChildren();
+  if (data.decodeFailures.length > 0) {
+    content.appendChild(
+      notice(
+        "warn",
+        `有 ${data.decodeFailures.length} 条数据未能载入：这些条目已跳过；可刷新重试或联系课表所有者修正数据。`,
+      ),
+    );
+  }
   if (state.message) content.appendChild(notice("success", state.message));
   if (state.errors.length > 0) content.appendChild(errorBox(state.errors));
   // C-1：先渲染空态会调用 replaceChildren()，把随后 append 的建表表单一起清掉，
@@ -168,6 +177,18 @@ function renderConfigBody(
   content.appendChild(layout);
 
   function selectConfig(config: TimeConfig): void {
+    // U5.8：切换配置前保护未保存草稿，禁止静默丢弃。
+    const savedConfig = configs.find((c) => c.id === state.selectedId);
+    const dirty = isConfigDraftDirty(
+      { name: state.nameDraft, slots: sortSlots(state.slots) as unknown as Record<string, unknown>[] },
+      {
+        name: savedConfig?.name ?? "",
+        slots: sortSlots(configSlots(data, state.selectedId)) as unknown as Record<string, unknown>[],
+      },
+    );
+    if (config.id !== state.selectedId && dirty && !window.confirm("当前配置有未保存修改，切换会丢弃。继续？")) {
+      return;
+    }
     state.selectedId = config.id;
     state.nameDraft = config.name;
     state.slots = configSlots(data, config.id);
@@ -468,18 +489,19 @@ function buildDay(
   for (const slot of daySlots) {
     const tr = el("tr");
     const index = state.slots.findIndex((s) => s === slot);
+    const invalid = state.errors.length > 0;
     tr.appendChild(inputCell("number", String(slot.slot_no), "sv-num", (value) => {
       updateSlot(index, { slot_no: Number(value) });
-    }));
+    }, invalid));
     tr.appendChild(inputCell("text", slot.label, "", (value) => {
       updateSlot(index, { label: value });
-    }));
+    }, invalid));
     tr.appendChild(inputCell("time", slot.start_time, "sv-time", (value) => {
       updateSlot(index, { start_time: value });
-    }));
+    }, invalid));
     tr.appendChild(inputCell("time", slot.end_time, "sv-time", (value) => {
       updateSlot(index, { end_time: value });
-    }));
+    }, invalid));
     const op = el("td", "sv-op");
     op.appendChild(
       button("删除", () => {
@@ -516,12 +538,17 @@ function inputCell(
   value: string,
   cls: string,
   onInput: (value: string) => void,
+  invalid = false,
 ): HTMLTableCellElement {
   const td = el("td", cls);
   const input = el("input");
   input.type = type;
   if (type === "time") input.step = "60";
   input.value = value;
+  if (invalid) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", "tc-error-summary");
+  }
   input.addEventListener("input", () => onInput(input.value));
   td.appendChild(input);
   return td;
@@ -529,6 +556,9 @@ function inputCell(
 
 function errorBox(errors: ValidationError[]): HTMLElement {
   const box = el("div", "sv-errors");
+  box.id = "tc-error-summary";
+  box.setAttribute("role", "alert");
+  box.setAttribute("aria-live", "assertive");
   box.appendChild(el("p", "sv-strong", `校验未通过：${errors.length} 项`));
   const list = el("ul");
   for (const e of errors.slice(0, 20)) {

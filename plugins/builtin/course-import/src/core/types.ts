@@ -174,7 +174,11 @@ export interface PublishEntry {
   location: string | null;
   confidence: number;
   weeks: number[];
-  conflict: boolean;
+  /**
+   * 复核态：个人课程重叠且用户已确认保留。`review_` 前缀表示**不持久化**，
+   * 接收端只用于复核提示，服务器不存该字段（§6.3 第 6 条）。
+   */
+  review_conflict: boolean;
   /** 可选扩展字段的 JSON 文本；null/缺省表示不上传。 */
   extras?: string | null;
 }

@@ -38,9 +38,23 @@ export interface EntryInterval {
   endMinute: number;
 }
 
+/**
+ * 未绑定作息时的换算结果（ADR-14 / §6.3）：节次仍然有效，只是没有钟点。
+ * 与「节次缺失/时间文本非法」的 null（无效）严格区分。
+ */
+export interface UnresolvedInterval {
+  kind: "unresolved";
+  startSlotNo: number;
+  endSlotNo: number;
+}
+
 export interface Durations {
   elapsedMinutes: number;
   teachingMinutes: number;
+}
+
+export interface UnresolvedDurations {
+  kind: "unresolved";
 }
 
 export type IntervalEntry = Pick<
@@ -50,12 +64,25 @@ export type IntervalEntry = Pick<
 
 /**
  * 条目 → 当日真实起止分钟：起点=起始节 start_time，终点=结束节 end_time。
- * 节次缺失或时间文本非法返回 null（与 Rust resolve_entry_interval 同）。
+ * - `slots === null`：课表未提供作息 → 返回 `{kind:"unresolved"}`，**不是**无效；
+ * - 节次缺失或时间文本非法 → 返回 null（无效/覆盖不足）。
  */
 export function resolveEntryInterval(
   entry: IntervalEntry,
   slots: readonly TimeSlot[],
-): EntryInterval | null {
+): EntryInterval | null;
+export function resolveEntryInterval(entry: IntervalEntry, slots: null): UnresolvedInterval;
+export function resolveEntryInterval(
+  entry: IntervalEntry,
+  slots: readonly TimeSlot[] | null,
+): EntryInterval | UnresolvedInterval | null {
+  if (slots === null) {
+    return {
+      kind: "unresolved",
+      startSlotNo: entry.start_slot_no,
+      endSlotNo: entry.end_slot_no,
+    };
+  }
   const startSlot = findSlot(slots, entry.weekday, entry.start_slot_no);
   const endSlot = findSlot(slots, entry.weekday, entry.end_slot_no);
   if (!startSlot || !endSlot) return null;
@@ -67,12 +94,18 @@ export function resolveEntryInterval(
 
 /**
  * elapsedMinutes（真实跨度，含课间）与 teachingMinutes（Σ 覆盖节次时长）。
- * 任一覆盖节次缺失/非法返回 null；两者相等表示无课间（单节或零间隔连排）。
+ * 未提供作息时返回 `{kind:"unresolved"}`——不编造时长；覆盖缺失/非法返回 null。
  */
 export function calculateDurations(
   entry: IntervalEntry,
   slots: readonly TimeSlot[],
-): Durations | null {
+): Durations | null;
+export function calculateDurations(entry: IntervalEntry, slots: null): UnresolvedDurations;
+export function calculateDurations(
+  entry: IntervalEntry,
+  slots: readonly TimeSlot[] | null,
+): Durations | UnresolvedDurations | null {
+  if (slots === null) return { kind: "unresolved" };
   const interval = resolveEntryInterval(entry, slots);
   if (!interval) return null;
   let teachingMinutes = 0;

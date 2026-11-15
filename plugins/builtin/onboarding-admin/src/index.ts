@@ -229,6 +229,13 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
     add(card, node("p", "muted", "证书指纹由安装包内置；请向服务器管理员核对，指纹变化必须显式确认。"));
     add(
       card,
+      notice(
+        "新用户名会自动占坑登录：服务器最多 6 个账号（含管理员与已停用账号）。名额已满时已有账号仍可登录，新用户名会被拒绝。",
+        "info",
+      ),
+    );
+    add(
+      card,
       defList([
         ["当前服务器", current.serverUrl || "未配置"],
         ["当前证书指纹", current.certFingerprint ? wizard.formatFingerprint(current.certFingerprint) : "未配置"],
@@ -781,7 +788,7 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
 
   const draw = (): void => {
     root.replaceChildren();
-    add(root, pageHead("账号管理", "建号、启用/停用、角色调整与吊销会话；最后一名管理员受保护。"));
+    add(root, pageHead("账号管理", "新同学登录即自动占坑；本页建号仅作辅助。可启用/停用、调整角色与吊销会话；最后一名管理员受保护。"));
     add(root, notice("账号列表来自本地同步镜像；所有写操作在线直连服务器，以服务器校验为准。", "info"));
     add(root, flashBlock(flash));
     if (handoff) add(root, handoffCard(handoff));
@@ -793,7 +800,7 @@ async function renderAdmin(ctx: Ctx, root: HTMLElement): Promise<void> {
       node(
         "p",
         "muted",
-        "用户名不限格式，NFC 规范化后全局唯一。新账号的初始密码＝服务器统一固定密码（部署服务器时在 .env 里设置的 FIXED_PASSWORD），建号成功后会给出一键复制卡片。",
+        "登录即占坑已启用：新同学用自己的用户名 + 固定密码登录就会自动建号，本页建号仅作辅助。用户名不限格式，NFC 规范化后全局唯一；账号总数上限 6（含管理员与已停用账号），满员时任何入口都不能新增。新账号的初始密码＝服务器统一固定密码（部署服务器时在 .env 里设置的 FIXED_PASSWORD），建号成功后会给出一键复制卡片。",
       ),
     );
     const username = textInput("text", "", "admin-new-username");

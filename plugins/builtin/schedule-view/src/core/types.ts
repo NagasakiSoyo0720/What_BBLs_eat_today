@@ -73,6 +73,11 @@ export interface ScheduleEntry {
   teacher?: string | null;
   location?: string | null;
   confidence?: number | null;
+  /**
+   * 可选扩展字段：导入插件写入的 JSON 对象，内核不解释（ADR-7 只增不改）。
+   * 数据库列为 TEXT；归一化时解析为对象，缺失或非法为 null。
+   */
+  extras?: Record<string, unknown> | null;
   weeks?: number[];
   created_at?: string;
   updated_at?: string;

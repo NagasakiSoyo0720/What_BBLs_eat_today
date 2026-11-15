@@ -55,7 +55,8 @@ th { background: var(--color-surface); font-size: var(--text-1); color: var(--co
 }
 .flash-detail summary { font-size: var(--text-1); color: var(--color-text-muted); cursor: pointer; }
 .settings-sync { margin-top: var(--space-3); }
-@media (max-width: 768px) {
+/* 壳层 mobile 派生点（ADR-17 17.6 允许派生 ②）：语义与 BP_MOBILE_PX=768 对齐 → 767px。 */
+@media (max-width: 767px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .nav { flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--color-border); }
   .nav-title { width: 100%; margin-bottom: var(--space-1); }

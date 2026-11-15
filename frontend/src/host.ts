@@ -182,10 +182,15 @@ export const host = {
     return (await invoke("sync_status")) as SyncStatus;
   },
 
-  onSync(cb: (entities: string[]) => void): void {
+  /**
+   * §4.6/§8.3（V3.2）：返回 `Promise<Unsubscribe>`，实现桥接 Tauri listen 的异步退订函数；
+   * 浏览器开发模式返回 noop。调用方必须在 dispose 时调用，禁止 void 丢弃。
+   */
+  async onSync(cb: (entities: string[]) => void): Promise<Unsubscribe> {
     const t = tauri();
-    if (!t) return;
-    void t.event.listen("sync://changes", (e) => cb(e.payload as string[]));
+    if (!t) return () => {};
+    const unsub = await t.event.listen("sync://changes", (e) => cb(e.payload as string[]));
+    return typeof unsub === "function" ? unsub : () => {};
   },
 
   async sessionLogin(username: string, password: string): Promise<unknown> {
@@ -323,6 +328,9 @@ export const host = {
 };
 
 export type Host = typeof host;
+
+/** §4.6：退订函数；dispose 时必须调用。 */
+export type Unsubscribe = () => void;
 
 /** 下载目录里的课表候选文件（内核扫描结果）。 */
 export interface RecentImportFile {

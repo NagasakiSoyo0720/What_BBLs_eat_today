@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import impactFixture from "../../fixtures/impact-v1.json";
 import publishFixture from "../../fixtures/publish-v1.json";
-import { ALGORITHM_IMPACT, ALGORITHM_PUBLISH } from "../core/algorithms";
+import {
+  ALGORITHM_IMPACT,
+  ALGORITHM_PUBLISH,
+  ALGORITHM_TIME_CONFIG_SAVE,
+} from "../core/algorithms";
 import type { ImpactReason } from "../core/impact";
 import type { PublishContractResponse } from "../core/publish";
 import {
@@ -134,7 +138,20 @@ describe("schedule-view:impact:v1（与 course-import 发布输入兼容）", ()
       schedules: base.schedules,
       entries: base.entries,
       weeks: base.weeks,
-      reflections: [{ id: "r1", logical_entry_id: "L1", entry_date: "2026-03-02" }],
+      reflections: [
+        {
+          id: "r1",
+          author_id: "u2",
+          logical_entry_id: "L1",
+          entry_date: "2026-03-02",
+          schedule_id_at_creation: "pub-1",
+          source_entry_revision_id: "o1",
+          current_entry_revision_id: "o1",
+          entry_snapshot: { course_name: "高等数学" },
+          link_status: "active",
+          content: "今天讲了极限的定义",
+        },
+      ],
       messages: [],
       slots: [...base.slots, ...shiftedSlots],
     });
@@ -345,11 +362,15 @@ describe("schedule-view:publish:v1", () => {
     expect(writes[1]?.body).toEqual({ expectedBaseVersion: 3 });
   });
 
-  it("注册两个算法名，runner 可被宿主分发调用", async () => {
+  it("注册三个算法名，runner 可被宿主分发调用", async () => {
     const registered = new Map<string, (input: unknown) => Promise<unknown> | unknown>();
     const host = fixtureHost();
     registerScheduleAlgorithms((name, runner) => registered.set(name, runner), host);
-    expect([...registered.keys()]).toEqual([ALGORITHM_IMPACT, ALGORITHM_PUBLISH]);
+    expect([...registered.keys()]).toEqual([
+      ALGORITHM_IMPACT,
+      ALGORITHM_PUBLISH,
+      ALGORITHM_TIME_CONFIG_SAVE,
+    ]);
     const impactRunner = registered.get(ALGORITHM_IMPACT);
     const report = (await impactRunner?.(impactFixture.input)) as Record<string, unknown>;
     expect(Object.keys(report).sort()).toEqual([

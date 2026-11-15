@@ -164,6 +164,14 @@ function renderPublishBody(
   api: PublishApi,
 ): void {
   content.replaceChildren();
+  if (data.decodeFailures.length > 0) {
+    content.appendChild(
+      notice(
+        "warn",
+        `有 ${data.decodeFailures.length} 条数据未能载入：这些条目已跳过；发布前请刷新核对。`,
+      ),
+    );
+  }
   if (state.message) content.appendChild(notice("success", state.message));
   if (state.errors.length > 0) content.appendChild(errorBox("写入未完成", state.errors));
 

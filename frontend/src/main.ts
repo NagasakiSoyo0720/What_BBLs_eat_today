@@ -7,7 +7,7 @@ import { host } from "./host";
 import { registerRoute, startRouter, navigate, setNotFound, setRouteErrorHandler, currentPath } from "./router";
 import { createPluginSurface } from "./shadow";
 import * as states from "./ui/states";
-import { pluginModules, pluginNav, registerNav, registerAlgorithm, resolveEnabled, matchDisabledPluginRoute, pluginRouteAllowed, type NavItem, type PluginContext } from "./registry";
+import { pluginModules, pluginNav, registerNav, registerAlgorithm, resolveEnabled, matchDisabledPluginRoute, pluginRouteAllowed, activatePluginModule, type NavItem, type PluginContext } from "./registry";
 import { loadDynamicPlugins, type DynamicLoadFailure } from "./plugin_dynamic";
 import { classifyError } from "./errors";
 // 内置插件自注册（§6 同权同流程）；side-effect import
@@ -304,7 +304,12 @@ async function boot(): Promise<void> {
       disabledBuiltinPlugins.push(m.pluginId);
       continue;
     }
-    await m.register(makePluginContext(m.pluginId));
+    // §6.4：内置插件走与第三方 Blob 相同的入口校验/执行点，失败也进同一清单。
+    try {
+      await activatePluginModule(m.pluginId, m, makePluginContext);
+    } catch (error) {
+      dynamicLoadFailures.push({ pluginId: m.pluginId, reason: failureReason(error) });
+    }
   }
 
   // compare:v1 前端算法提供器接入 host 分发（ADR-MAIN-37）；compare 停用时不注册。

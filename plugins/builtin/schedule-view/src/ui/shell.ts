@@ -2,7 +2,12 @@
 import type { PluginContext } from "../../../../../frontend/src/registry";
 import { el, notice } from "./dom";
 import { PLUGIN_CSS } from "./styles";
-import type { LoadedData } from "./data";
+
+/** 壳只关心「是否登录」与「本地是否有课表」，不依赖 data.ts 的完整归一化结果。 */
+export interface LoginProbe {
+  currentUser: { id: string } | null;
+  schedules: readonly unknown[];
+}
 
 export type Tab = "view" | "config" | "publish";
 
@@ -49,7 +54,7 @@ export function mountPage(ctx: PluginContext, root: HTMLElement, active: Tab): P
  */
 export async function requireLogin(
   ctx: PluginContext,
-  data: LoadedData,
+  data: LoginProbe,
   content: HTMLElement,
   options: { readOnly?: boolean } = {},
 ): Promise<boolean> {

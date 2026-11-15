@@ -58,6 +58,8 @@ export function explainCode(code: string): string {
       return "当前账号没有执行该操作的权限";
     case "USERNAME_TAKEN":
       return "用户名已被占用（服务器按 NFC 规范化后全局唯一）";
+    case "USER_LIMIT_REACHED":
+      return "6 人名额已满：已有账号仍可登录，新用户名不再建号";
     case "VALIDATION_ERROR":
       return "输入未通过服务器校验";
     case "NOT_FOUND":
