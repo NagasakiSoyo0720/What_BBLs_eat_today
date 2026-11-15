@@ -1179,12 +1179,12 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 |---|---|---|
 | G1 | 完成 | `setup-3.2.0-x64.exe` 静默安装/启动/卸载通过；server `/`→404、`/api/v1/hello`=3.2.0 |
 | G2 | 完成 | 既有 `sync_test`（白名单、游标、断网读）通过 |
-| G3 | 缺证据 | 未跑 `sched-client` TLS 指纹测试 |
+| G3 | 完成 | `session_test::wrong_fingerprint_login_rejected`、`tofu_update_fingerprint_gate`、`invalid_fingerprint_hex_rejected_at_construction` 全过 |
 | G4 | 完成 | `governance_test`（记名/2-3/撤回/tally）通过 |
 | G5 | 完成 | `discussion_test` 权限矩阵与三态通过 |
 | G6 | 完成 | `foundation_test` 断言 dev-guide 3.2 |
 | G7 | 完成 | 六个 `.schedpkg` verify OK，无秘密/数据 |
-| G8 | 缺证据 | 插件多版本生命周期未跑 `sched-client` 测试 |
+| G8 | 完成 | `kernel_test` 多版本：`builtin_upgrade_registers_new_version_without_reviving_disabled`、`plugin_lifecycle_install_enable_switch_delete_uninstall`、`loadable_returns_enabled_third_party_plugin_code` 全过 |
 | G9 | 缺证据 | 迁移四步与 7 份备份未演练 |
 | G10 | 缺证据 | 无安装包与干净环境 |
 | G11 | 缺证据 | 缺截图集；设计研究记录在 `.work/design-research.md`（§6.7，4 个信息型产品 → token/密度基调） |
@@ -1209,8 +1209,8 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 #### 合计（92/92 有条目）
 
-- 完成 **59**；未完成 **0**；缺证据 **33**。
-- 缺证据 **33** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 5（G3/G8/G9/G10/G11）、H 组 5（H3/H5/H6/H9/H11）。
+- 完成 **61**；未完成 **0**；缺证据 **31**。
+- 缺证据 **31** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 3（G9/G10/G11）、H 组 5（H3/H5/H6/H9/H11）。
 
 ### §11.1 V3.1 旧 31 条 → V3.2 映射（31/31）
 
@@ -1261,6 +1261,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - G11 静态依据：§6.7 设计研究记录在 `.work/design-research.md`（4 个信息型产品 → token/密度基调），报告中补上指向。
 - H5 静态半边：`pure-core.mjs` 增加 `core/src` 绝对路径扫描（Windows/POSIX 两类），当前零命中。
 - H10：首次完整跑 `cargo test -p sched-client`，暴露并修正两条按旧版本写的断言——`kernel_range_accepts` 写死 `3.0.0`（改为以 `KERNEL_VERSION` 为基准）、会话测试仍按「用户不存在即 401」断言（按 SPEC-3.2 LoginOrClaim 改为不存在 + 固定密码占坑成功、错误密码仍 401）。
+- 同一次全量运行顺带关闭 G3（TLS 指纹拒绝/TOFU 门控/非法指纹）与 G8（多版本升级、启停切换、指定版本加载）。
 
 **门禁实测**
 
@@ -1272,4 +1273,4 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | `node scripts/checks/run-all.mjs` | 7/7 通过 |
 | `cargo test -p sched-client` | 96 passed / 0 failed / 2 ignored |
 
-**口径变化**：完成 56 → 59，未完成 1 → 0，缺证据 35 → 33（B6、E7、H10 补齐；H5 静态半边入库）。
+**口径变化**：完成 56 → 61，未完成 1 → 0，缺证据 35 → 31（B6、E7、H10 补齐，G3、G8 由全量客户端测试关闭；H5 静态半边入库）。
