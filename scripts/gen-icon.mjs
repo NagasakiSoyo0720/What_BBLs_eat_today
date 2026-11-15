@@ -1,5 +1,5 @@
 // 生成多尺寸 ICO（零依赖）：给 client/icons/icon.ico 一个真实可用的图标。
-// 图形：强调色底 + 三条白色课表行，避免空图标导致安装包显示空白。
+// 图形：WBET 标识 = 电光蓝底 + 白色 W 笔画 + 荧光黄底线（与 tokens.css / 导航标识同源）。
 import { deflateSync } from "node:zlib";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -9,8 +9,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(ROOT, "client/icons/icon.ico");
 const SIZES = [16, 32, 48, 64, 128, 256];
 
-const BG = [31, 111, 235, 255]; // --color-accent 近似
+const BG = [0, 0, 242, 255]; // Hermes primary #0000f2
 const FG = [255, 255, 255, 255];
+const MARK = [242, 242, 0, 255]; // Hermes accent #f2f200
 
 function crc32(buf) {
   let table = crc32.table;
@@ -38,7 +39,7 @@ function chunk(type, data) {
 
 function draw(size) {
   const px = Buffer.alloc(size * size * 4);
-  const r = Math.max(2, Math.round(size * 0.18)); // 圆角
+  const r = Math.max(2, Math.round(size * 0.14)); // 圆角
   const inside = (x, y) => {
     if (x >= r && x < size - r) return true;
     if (y >= r && y < size - r) return true;
@@ -46,17 +47,39 @@ function draw(size) {
     const cy = y < r ? r : size - 1 - r;
     return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
   };
-  // 三条横杠（课表行）
-  const rows = [0.3, 0.5, 0.7].map((f) => Math.round(size * f));
-  const rowH = Math.max(1, Math.round(size * 0.08));
-  const barX0 = Math.round(size * 0.24);
-  const barX1 = Math.round(size * 0.76);
+  // W 笔画：五个折点，线宽随尺寸缩放
+  const pts = [
+    [0.2, 0.28],
+    [0.34, 0.68],
+    [0.5, 0.42],
+    [0.66, 0.68],
+    [0.8, 0.28],
+  ].map(([x, y]) => [x * size, y * size]);
+  const thick = Math.max(1.2, size * 0.09);
+  const distToSegment = (x, y, [x0, y0], [x1, y1]) => {
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / len2));
+    return Math.hypot(x - (x0 + t * dx), y - (y0 + t * dy));
+  };
+  // 底部强调色底线（WBET 标识的荧光黄）
+  const barY0 = Math.round(size * 0.76);
+  const barY1 = Math.max(barY0 + 1, Math.round(size * 0.83));
+  const barX0 = Math.round(size * 0.2);
+  const barX1 = Math.round(size * 0.8);
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
       const i = (y * size + x) * 4;
       if (!inside(x, y)) continue;
-      const onRow = rows.some((ry) => y >= ry && y < ry + rowH && x >= barX0 && x < barX1);
-      const c = onRow ? FG : BG;
+      let c = BG;
+      if (y >= barY0 && y < barY1 && x >= barX0 && x < barX1) c = MARK;
+      for (let k = 0; k < pts.length - 1; k += 1) {
+        if (distToSegment(x + 0.5, y + 0.5, pts[k], pts[k + 1]) <= thick / 2) {
+          c = FG;
+          break;
+        }
+      }
       px[i] = c[0];
       px[i + 1] = c[1];
       px[i + 2] = c[2];

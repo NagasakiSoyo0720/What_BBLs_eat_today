@@ -1,5 +1,5 @@
 {
-  "productName": "sched-client",
+  "productName": "WBET",
   "version": "3.2.0",
   "identifier": "com.sched.client",
   "build": {
@@ -9,7 +9,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "课表比对",
+        "title": "WBET · What_BBLs_eat_today",
         "width": 1200,
         "height": 800,
         "resizable": true

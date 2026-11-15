@@ -200,7 +200,7 @@ export interface Handoff {
  */
 export function buildHandoffText(handoff: Handoff): string {
   return [
-    "课表比对 3.0 登录信息",
+    "WBET（What_BBLs_eat_today）登录信息",
     "",
     `用户名：${handoff.username}`,
     `昵称：${handoff.displayName}`,

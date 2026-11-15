@@ -1,6 +1,7 @@
-# 课表比对系统（SPEC-3.2 / 3.2.0）
+# WBET · What_BBLs_eat_today（SPEC-3.2 / 3.2.0）
 
 6 人熟人玩具项目。一切皆插件；Rust 内核 + Tauri 2 客户端 + headless 服务器。
+产品名 `What_BBLs_eat_today`，简称 `WBET`；内部包名/插件 ID/`com.sched.client` 保持不变。
 
 ## 文档地图
 

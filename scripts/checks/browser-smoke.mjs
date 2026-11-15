@@ -1,6 +1,6 @@
 // U7.2-light：零依赖浏览器冒烟（CDP + 系统 Edge/Chrome，不下载浏览器）。
 // 用法：node scripts/checks/browser-smoke.mjs --url=http://127.0.0.1:5173/ [--port=9333]
-// 断言：页面标题包含「课表」、h1 非空、运行时无未捕获异常。
+// 断言：页面标题包含「WBET」、h1 非空、运行时无未捕获异常。
 // 退出码：0 通过；1 失败（打印原因）。
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -127,7 +127,7 @@ try {
   cdp.close();
 
   const passed =
-    String(value.title).includes("课表") &&
+    String(value.title).includes("WBET") &&
     String(value.h1).trim().length > 0 &&
     Number(value.bodyLen) > 0 &&
     cdp.exceptions.length === 0;

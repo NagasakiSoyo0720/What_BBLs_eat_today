@@ -79,7 +79,7 @@ run(
 
 // 6. 归位为 release 命名（必须按本次版本精确匹配，避免误取旧版本产物）
 const bundleDir = path.join(ROOT, "target", "release", "bundle", "nsis");
-const expected = `sched-client_${ver}_x64-setup.exe`;
+const expected = `WBET_${ver}_x64-setup.exe`;
 const candidates = readdirSync(bundleDir).filter((n) => n.endsWith("-setup.exe"));
 const produced = candidates.includes(expected)
   ? expected
