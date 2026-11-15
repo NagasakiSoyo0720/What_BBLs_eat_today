@@ -9,6 +9,7 @@ export function renderEquivalenceList(rm: EquivalenceListRM): string {
         `<li><button type="button" class="sv-list-item" ${svAttrs({
           component: "equivalence-list",
           action: item.actionId,
+          entry: item.logicalEntryId,
           variant: item.variant,
           "focus-key": item.focusKey,
         })} aria-label="${esc(item.ariaLabel)}">${esc(item.displayText)}</button></li>`,

@@ -24,6 +24,7 @@ export function renderSlotGrid(rm: SlotGridRM): string {
           `<td rowspan="${start.block.rowspan}"><button type="button" class="sv-slot-course" ${svAttrs({
             component: "slot-grid",
             action: start.block.actionId,
+            entry: start.block.logicalEntryId,
             "focus-key": start.block.focusKey,
           })} aria-label="${esc(start.block.ariaLabel)}">${esc(start.block.displayText)}</button></td>`,
         );

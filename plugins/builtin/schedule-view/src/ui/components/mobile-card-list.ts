@@ -20,6 +20,7 @@ export function renderMobileCardList(rm: MobileCardListRM): string {
       return `<li><button type="button" class="sv-mobile-card" ${svAttrs({
         component: "mobile-card-list",
         action: card.actionId,
+        entry: card.logicalEntryId,
         variant: card.variant,
         "focus-key": card.focusKey,
       })} aria-label="${esc(card.ariaLabel)}">

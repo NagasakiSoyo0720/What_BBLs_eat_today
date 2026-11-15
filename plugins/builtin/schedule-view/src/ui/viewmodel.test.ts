@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   buildSchedulePageViewModel,
+  deriveCurrentWeek,
+  formatLocalIso,
   selectRenderForm,
   type ScheduleViewState,
 } from "./viewmodel";
@@ -112,5 +114,14 @@ describe("viewmodel（ADR-17 17.3）", () => {
     expect(vm.toolbar.weekFilter).toBe(0);
     expect(vm.meta.dateRangeLabel).toBe("");
     expect(vm.body?.form).toBe("week");
+  });
+
+  it("本地时间不跨日：凌晨 1:30 仍算当天，本周不落回上一周（C1）", () => {
+    const local = new Date(2026, 10, 16, 1, 30, 0); // 当地时间 2026-11-16 01:30
+    const iso = formatLocalIso(local);
+    // 用 toISOString() 时东八区会得到 2026-11-15，这正是本条要挡住的回归。
+    expect(iso.startsWith("2026-11-16T01:30:00")).toBe(true);
+    expect(/[+-]\d{2}:\d{2}$/.test(iso)).toBe(true);
+    expect(deriveCurrentWeek(iso, "2026-09-07")).toBe(11);
   });
 });

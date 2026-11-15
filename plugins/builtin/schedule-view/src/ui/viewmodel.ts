@@ -333,6 +333,22 @@ function mondayOf(ymd: Ymd): number {
   return day - offset;
 }
 
+/**
+ * 本机时区的 ISO 时间（带偏移、不带 Z）。
+ * 本周/今天必须按用户当地时间判定：直接 `toISOString()` 在东八区凌晨会落到前一天，错一周。
+ */
+export function formatLocalIso(d: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  const offset = -d.getTimezoneOffset();
+  const sign = offset >= 0 ? "+" : "-";
+  const abs = Math.abs(offset);
+  return (
+    `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` +
+    `T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` +
+    `${sign}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+  );
+}
+
 export function deriveCurrentWeek(now: string, termStart: string): number | null {
   const nowYmd = parseYmd(now);
   const startYmd = parseYmd(termStart);

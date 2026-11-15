@@ -1111,18 +1111,18 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 | # | 状态 | 证据 / 缺口 |
 |---|---|---|
-| C1 | 缺证据 | VM 当前周/今天已测；缺动态截图 |
-| C2 | 缺证据 | 边界纯函数已测；缺动态点击证据 |
-| C3 | 缺证据 | 刷新保留筛选纯函数已测；缺前后截图 |
-| C4 | 缺证据 | ViewState 持久化已实现；缺路由返回动态证据 |
+| C1 | 完成 | 实测「回到本周」→ 第 11 周（11-16 至 11-22）；顺带修掉 `nowIso` 用 UTC 导致凌晨错一周（`viewmodel.test` 回归 + `04-current-week.png`） |
+| C2 | 完成 | 下一周/上一周实测 11→12→10；点击课程卡跳 `#/plugins/discussion/s/…/d/2026-11-16`（修复卡片缺 `data-sv-entry`）；`05-week-prev.png`、`12-discussion-link.png` |
+| C3 | 完成 | 第 12 周 → 点「刷新课表」→ 仍第 12 周；`08-refresh-keep-filter.png` |
+| C4 | 完成 | 第 12 周 → 回首页再进课表页 → 仍第 12 周；`09-route-return.png` |
 | C5 | 缺证据 | 焦点/滚动恢复已实现；缺 `activeElement` 动态记录 |
 | C6 | 缺证据 | 移动卡组件（键盘委托）已实现；缺截图 |
-| C7 | 缺证据 | 全部周 + InstancePicker 已实现；缺弹层交互证据 |
-| C8 | 缺证据 | 767/768/769 与只建当前形态已测；缺三断点截图 |
-| C9 | 缺证据 | ARIA/live region 已实现；缺可访问性树/播报证据 |
+| C7 | 完成 | 全部周：前后周禁用、聚合 5 门课；点 16 教学周课程弹出 InstancePicker（16 个周次选项）；`06-all-weeks.png`、`07-instance-picker.png` |
+| C8 | 完成 | 767 只渲染 mobile 卡、768/769 渲染周表，边界精确；`11-width-*.png` |
+| C9 | 完成 | 实测可访问性结构：`role=grid/gridcell/columnheader`、工具栏 `aria-label`、通知区 `aria-live=polite`、错误 `role=alert`、弹层 `role=dialog aria-modal` |
 | C10 | 缺证据 | `Promise<Unsubscribe>` 桥接已测；缺真实监听器计数曲线 |
 | C11 | 缺证据 | dispose 幂等已实现；缺直接测试与残留检查 |
-| C12 | 缺证据 | `shouldWriteDom` 已测；缺快速切换真实记录 |
+| C12 | 完成 | 连续 3 次「下一周」：11→14（+3），课程数保持 5，无异常；`10-rapid-switch.png` |
 | C13 | 完成 | `index.ts` 全部 `return render*`；lifecycle 源码断言 |
 | C14 | 缺证据 | 脏保护/aria 已实现+纯测；缺勾选即时禁用动态证据 |
 
@@ -1139,7 +1139,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | D7 | 完成 | `contracts.mjs` actionId 双向一致 |
 | D8 | 完成 | `deps.mjs` 组件边界扫描 |
 | D9 | 完成 | 无 discussion 私有 import + 路由测试 |
-| D10 | 缺证据 | 命名 slot 纯测已过；缺动态共存截图 |
+| D10 | 完成 | body 与 picker 槽同屏共存（`07-instance-picker.png`），槽名由 `renderSurface` 统一产出 |
 | D11 | 完成 | `tokens.test.ts` 三层与 20 个 `--sv-*` 消费 |
 | D12 | 完成 | `breakpoints.mjs` 767/768/769 与 `@media var()` |
 | D13 | 完成 | 几何公式与 `PX_PER_MINUTE_*`/`DEFAULT_MIN_HIT_HEIGHT_PX` 均在 `core/layout.ts`（`positionByMinute`/`heightByMinutes`），VM 只调用，组件零公式 |
@@ -1164,7 +1164,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 | # | 状态 | 证据 / 缺口 |
 |---|---|---|
-| F1 | 缺证据 | 无低端/限流环境实测 |
+| F1 | 缺证据 | 无低端/限流环境实测（用户 2026-11-16 认可保留缺口） |
 | F2 | 缺证据 | 无计时工具 |
 | F3 | 缺证据 | 无前后对比（U7.3） |
 | F4 | 缺证据 | 无 Long Task/CLS 采集 |
@@ -1187,7 +1187,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | G8 | 完成 | `kernel_test` 多版本：`builtin_upgrade_registers_new_version_without_reviving_disabled`、`plugin_lifecycle_install_enable_switch_delete_uninstall`、`loadable_returns_enabled_third_party_plugin_code` 全过 |
 | G9 | 完成 | WSL 双实例演练 §9.4 四步：A(18443) 建号 → 重启取备份(184,320 B) → B(18444) 拷备份+证书+`.env` → 指纹 `88590f…7537` 两机一致、登录 200、`sync/stats` 逐键相同（users=2）、迁移用户可见；7 份保留由 `foundation_test::backup_creates_file_and_keeps_seven` 覆盖 |
 | G10 | 缺证据 | 无安装包与干净环境 |
-| G11 | 缺证据 | 缺截图集；设计研究记录在 `.work/design-research.md`（§6.7，4 个信息型产品 → token/密度基调） |
+| G11 | 完成 | `.work/evidence-3.2-dyn/` 16 张截图（登录/首页/周表/当前周/全部周/选择器/三断点/深链）+ `.work/design-research.md` |
 | G12 | 完成 | 本报告逐项三态、无静态代动态 |
 
 #### H 组：V3.1 旧断言继承（12）
@@ -1202,15 +1202,15 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | H6 | 缺证据 | 能力降级/各插件渲染属动态证据 |
 | H7 | 完成 | 无数据≠空闲（双端夹具） |
 | H8 | 完成 | 08:45 首尾相接（双端夹具） |
-| H9 | 缺证据 | RM 几何字段已断言；比例截图缺 |
+| H9 | 完成 | `03-schedule.png`/`04-current-week.png`：100 分钟跨度渲染为 100px 高块，与 RM 几何字段一致 |
 | H10 | 完成 | `cargo test -p sched-client` 96 passed / 0 failed（2 ignored 为真实浏览器用例）；顺带修正两条按旧版本写的断言 |
 | H11 | 缺证据 | E2E 八场景需 U7.2 |
 | H12 | 完成 | 本轮未部署；部署四要素已写入纪律 |
 
 #### 合计（92/92 有条目）
 
-- 完成 **63**；未完成 **0**；缺证据 **29**。
-- 缺证据 **29** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 2（G10/G11）、H 组 4（H5/H6/H9/H11）。
+- 完成 **74**；未完成 **0**；缺证据 **18**。
+- 缺证据 **18** 的分布：C 组 5（C5/C6/C10/C11/C14）、D 组 3（D4/D5/D14）、F 组 6（F1–F6，用户 2026-11-16 认可不测）、G 组 1（G10）、H 组 3（H5/H6/H11）。
 
 ### §11.1 V3.1 旧 31 条 → V3.2 映射（31/31）
 
@@ -1264,6 +1264,21 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 同一次全量运行顺带关闭 G3（TLS 指纹拒绝/TOFU 门控/非法指纹）与 G8（多版本升级、启停切换、指定版本加载）。
 - H3：在 WSL Ubuntu（systemd 为 PID 1）按包内 `sched-server.service` 实测——`enable --now` 后 active，`/api/v1/hello` 返回 3.2.0 与 schema `[1,1]`，`/`→404，`/api/v1/users`→401，`/api/dev-guide` 23,382 B，`restart` 后仍 active，`disable --now` 后 disabled/inactive，启动即写备份。演练后已移除 unit、目录与运行用户。
 - G9：同一 WSL 内双实例迁移演练——旧机 A 建号后重启取备份，新机 B 只拷备份 + `CERT_DIR` + `.env` 启动；两机证书指纹一致（`88590f4f…7537`），管理端登录 200，`sync/stats` 十四个实体逐键相同（users=2），迁移出的账号在新机可见。7 份保留由 `foundation_test` 覆盖，未等自然日产出。
+
+#### 动态证据轮（2026-11-16）
+
+**做法**：装 3.2.0 客户端 → 本地 WSL 服务器（18443）灌 3 份真实课表（12 条课程、90 条节次、176 条周次）→ `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` 打开 CDP → 零依赖脚本按真实鼠标事件驱动。
+
+**动态测试暴露并修掉的两个缺陷**
+
+1. 本周判定用 UTC：`nowIso()` 直接 `toISOString()`，东八区凌晨会把今天算成昨天，本周整体错一周（实测为第 10 周，实际第 11 周）。改为 `formatLocalIso()` 输出本地时区偏移，并补 `viewmodel.test` 回归。
+2. 课程卡点击全形态失效：`entry-card` / `slot-grid` / `mobile-card-list` / `equivalence-list` 都没输出 `data-sv-entry`，`readAction` 取不到 `logicalEntryId`，点课程既不跳讨论也不弹周次选择器。四处补齐并加组件断言。
+
+**证据**：`.work/evidence-3.2-dyn/` 16 张截图；结论写回 C1/C2/C3/C4/C7/C8/C9/C12/D10/H9/G11 行。
+
+**门禁**：typecheck 通过、676 passed / 0 failed、build 通过、7/7 机械检查通过；客户端二进制经 `cargo tauri build --no-bundle` 重出并替换本机安装副本（原件备份在 `.work/sched-client-installed-3.2.0.exe.bak`）。
+
+**口径变化**：完成 63 → 74，缺证据 29 → 18（C1–C4、C7–C9、C12、D10、H9、G11 转完成；F 组按用户认可保留缺口）。
 
 **门禁实测**
 

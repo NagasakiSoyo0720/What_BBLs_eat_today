@@ -24,6 +24,7 @@ import { mountPage } from "./shell";
 import {
   buildSchedulePageViewModel,
   deriveCurrentWeek,
+  formatLocalIso,
   type ScheduleActionId,
   type ScheduleViewState,
   type UiAction,
@@ -115,8 +116,9 @@ function todayWeekday(): number {
   return day === 0 ? 7 : day;
 }
 
+/** 本机时区的 ISO 时间：本周/今天按用户当地时间判定，用 UTC 会在地日界处错一周。 */
 function nowIso(): string {
-  return new Date().toISOString();
+  return formatLocalIso(new Date());
 }
 
 export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement): Promise<void> {

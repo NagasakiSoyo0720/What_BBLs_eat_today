@@ -15,6 +15,7 @@ export function renderEntryCard(entry: EntryCardRM): string {
     component: "entry-card",
     variant: entry.variant,
     action: entry.actionId,
+    entry: entry.logicalEntryId,
     "focus-key": entry.focusKey,
     week: entry.instanceWeekNo,
   })} class="sv-entry" role="button" tabindex="0" aria-label="${esc(entry.ariaLabel)}" style="${esc(style)}">

@@ -83,6 +83,15 @@ describe("组件层（ADR-17 17.5/17.6）", () => {
     expect(surface.body).not.toContain('data-sv-component="week-grid"');
   });
 
+  it("三种形态的课程入口都带 data-sv-entry：点击能定位到逻辑条目", () => {
+    const week = renderSurface(model());
+    const mobile = renderSurface(model({ logicalWidthPx: 767 }));
+    const list = renderSurface(model({ preferredForm: "list" }));
+    for (const surface of [week, mobile, list]) {
+      expect(surface.body).toMatch(/data-sv-entry="[^"]+"/);
+    }
+  });
+
   it("显式 list 形态渲染等价列表", () => {
     const surface = renderSurface(model({ preferredForm: "list" }));
     expect(surface.body).toContain('data-sv-component="equivalence-list"');
