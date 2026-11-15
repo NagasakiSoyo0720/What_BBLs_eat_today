@@ -1185,7 +1185,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | G6 | 完成 | `foundation_test` 断言 dev-guide 3.2 |
 | G7 | 完成 | 六个 `.schedpkg` verify OK，无秘密/数据 |
 | G8 | 完成 | `kernel_test` 多版本：`builtin_upgrade_registers_new_version_without_reviving_disabled`、`plugin_lifecycle_install_enable_switch_delete_uninstall`、`loadable_returns_enabled_third_party_plugin_code` 全过 |
-| G9 | 缺证据 | 迁移四步与 7 份备份未演练 |
+| G9 | 完成 | WSL 双实例演练 §9.4 四步：A(18443) 建号 → 重启取备份(184,320 B) → B(18444) 拷备份+证书+`.env` → 指纹 `88590f…7537` 两机一致、登录 200、`sync/stats` 逐键相同（users=2）、迁移用户可见；7 份保留由 `foundation_test::backup_creates_file_and_keeps_seven` 覆盖 |
 | G10 | 缺证据 | 无安装包与干净环境 |
 | G11 | 缺证据 | 缺截图集；设计研究记录在 `.work/design-research.md`（§6.7，4 个信息型产品 → token/密度基调） |
 | G12 | 完成 | 本报告逐项三态、无静态代动态 |
@@ -1196,7 +1196,7 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 |---|---|---|
 | H1 | 完成 | `auth_guardrails.rs` 最后管理员保护 |
 | H2 | 完成 | `$argon2id$` 前缀与参数实测 |
-| H3 | 缺证据 | 需 Linux + systemd 环境 |
+| H3 | 完成 | WSL Ubuntu + systemd：unit `enable --now` → active，`/api/v1/hello`=3.2.0/schema 1..1、`/`→404、`/api/v1/users`→401、`/api/dev-guide` 23,382 B；`restart` 后仍 active，`disable --now` → disabled/inactive；启动即写备份 |
 | H4 | 完成 | `pure-core.mjs` Rust core 扫描零命中 |
 | H5 | 缺证据 | 绝对路径扫描已并入 `pure-core.mjs`（`core/src` 零命中）；`can_custom_data_dir` 双态仍缺移动端构建 |
 | H6 | 缺证据 | 能力降级/各插件渲染属动态证据 |
@@ -1209,8 +1209,8 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 #### 合计（92/92 有条目）
 
-- 完成 **61**；未完成 **0**；缺证据 **31**。
-- 缺证据 **31** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 3（G9/G10/G11）、H 组 5（H3/H5/H6/H9/H11）。
+- 完成 **63**；未完成 **0**；缺证据 **29**。
+- 缺证据 **29** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 2（G10/G11）、H 组 4（H5/H6/H9/H11）。
 
 ### §11.1 V3.1 旧 31 条 → V3.2 映射（31/31）
 
@@ -1262,6 +1262,8 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - H5 静态半边：`pure-core.mjs` 增加 `core/src` 绝对路径扫描（Windows/POSIX 两类），当前零命中。
 - H10：首次完整跑 `cargo test -p sched-client`，暴露并修正两条按旧版本写的断言——`kernel_range_accepts` 写死 `3.0.0`（改为以 `KERNEL_VERSION` 为基准）、会话测试仍按「用户不存在即 401」断言（按 SPEC-3.2 LoginOrClaim 改为不存在 + 固定密码占坑成功、错误密码仍 401）。
 - 同一次全量运行顺带关闭 G3（TLS 指纹拒绝/TOFU 门控/非法指纹）与 G8（多版本升级、启停切换、指定版本加载）。
+- H3：在 WSL Ubuntu（systemd 为 PID 1）按包内 `sched-server.service` 实测——`enable --now` 后 active，`/api/v1/hello` 返回 3.2.0 与 schema `[1,1]`，`/`→404，`/api/v1/users`→401，`/api/dev-guide` 23,382 B，`restart` 后仍 active，`disable --now` 后 disabled/inactive，启动即写备份。演练后已移除 unit、目录与运行用户。
+- G9：同一 WSL 内双实例迁移演练——旧机 A 建号后重启取备份，新机 B 只拷备份 + `CERT_DIR` + `.env` 启动；两机证书指纹一致（`88590f4f…7537`），管理端登录 200，`sync/stats` 十四个实体逐键相同（users=2），迁移出的账号在新机可见。7 份保留由 `foundation_test` 覆盖，未等自然日产出。
 
 **门禁实测**
 
@@ -1272,5 +1274,6 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | `npm run build` | 通过 |
 | `node scripts/checks/run-all.mjs` | 7/7 通过 |
 | `cargo test -p sched-client` | 96 passed / 0 failed / 2 ignored |
+| WSL systemd（H3）/ 双实例迁移（G9） | 手工实测通过，详见 H3、G9 行 |
 
-**口径变化**：完成 56 → 61，未完成 1 → 0，缺证据 35 → 31（B6、E7、H10 补齐，G3、G8 由全量客户端测试关闭；H5 静态半边入库）。
+**口径变化**：完成 56 → 63，未完成 1 → 0，缺证据 35 → 29（B6、E7、H10、H3、G9 补齐，G3、G8 由全量客户端测试关闭；H5 静态半边入库）。
