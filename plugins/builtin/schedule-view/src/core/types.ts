@@ -50,7 +50,8 @@ export interface Schedule {
   term_start_date: string;
   term_end_date: string;
   total_weeks: number;
-  time_config_id: string;
+  /** null = 未提供作息，课表只按节次比对。 */
+  time_config_id: string | null;
   status: ScheduleStatus;
   is_current: boolean;
   version: number;

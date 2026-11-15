@@ -231,9 +231,9 @@ async function publishExistingDraft(
   const snapshot = context ? context.snapshot : await loadSnapshot(host);
   const desiredConfig = contract.schedule.time_config_id;
   const draftRow = snapshot.schedules.find((s) => s.id === scheduleId);
-  if (draftRow && desiredConfig && draftRow.time_config_id !== desiredConfig) {
+  if (draftRow && (draftRow.time_config_id ?? null) !== (desiredConfig ?? null)) {
     // 用户补节次后服务器给的是新配置 id（PUT 一律克隆），草稿还绑着旧的 →
-    // 不换绑的话发布时会因「节次未定义」恒 400。
+    // 不换绑的话发布时会因「节次未定义」恒 400；desiredConfig 为 null 时同样要清空。
     const failed = await writeAll(
       [buildDraftRebindRequest(scheduleId, desiredConfig)],
       host,

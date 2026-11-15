@@ -667,12 +667,13 @@ function buildConfigSwitch(
   const row = el("div", "sv-toolbar");
   const select = el("select");
   const configs = allConfigsFor(data, draft.time_config_id);
+  select.appendChild(new Option("不提供作息（按节次比对）", ""));
   for (const config of configs) {
     const opt = el("option", "", `${config.name}（v${config.version}）`);
     opt.value = config.id;
     select.appendChild(opt);
   }
-  select.value = draft.time_config_id;
+  select.value = draft.time_config_id ?? "";
   row.appendChild(field("草稿使用的时间配置", select));
   row.appendChild(
     button("应用配置", () => {
@@ -681,19 +682,25 @@ function buildConfigSwitch(
   );
   box.appendChild(row);
   box.appendChild(
-    el("p", "sv-hint", "切换配置只改草稿；发布时服务器会校验所有课程节次在该配置中完整定义。"),
+    el(
+      "p",
+      "sv-hint",
+      "切换配置只改草稿；发布时服务器会校验所有课程节次在该配置中完整定义。选「不提供作息」会清空配置，该课表只按节次参与比对。",
+    ),
   );
 
   async function applyConfig(): Promise<void> {
     const configId = select.value;
-    if (!configId || configId === draft.time_config_id) {
+    const currentId = draft.time_config_id ?? "";
+    if (configId === currentId) {
       state.message = "配置未变化。";
       api.render();
       return;
     }
-    const newSlots = configSlots(data, configId);
-    const invalid = entries.filter((e) => resolveEntryInterval(e, newSlots) === null);
-    ctx.states.renderLoading(content, "切换时间配置");
+    const clearing = configId === "";
+    const newSlots = clearing ? [] : configSlots(data, configId);
+    const invalid = clearing ? [] : entries.filter((e) => resolveEntryInterval(e, newSlots) === null);
+    ctx.states.renderLoading(content, clearing ? "清空作息配置" : "切换时间配置");
     let outcome;
     try {
       outcome = await sendWrite(
@@ -701,7 +708,7 @@ function buildConfigSwitch(
         {
           method: "PATCH",
           path: `/api/v1/schedules/${draft.id}`,
-          body: { time_config_id: configId },
+          body: { time_config_id: clearing ? null : configId },
         },
       );
     } catch (error) {
@@ -717,10 +724,14 @@ function buildConfigSwitch(
       return;
     }
     await api.refresh(() => {
-      state.message =
-        invalid.length > 0
-          ? `已切换时间配置；有 ${invalid.length} 门课程在新配置下节次未定义，发布会被服务器拒绝，请先调整。`
-          : "已切换草稿时间配置。";
+      if (clearing) {
+        state.message = "已清空作息：该课表只按节次参与比对，发布不再校验节次时间。";
+      } else {
+        state.message =
+          invalid.length > 0
+            ? `已切换时间配置；有 ${invalid.length} 门课程在新配置下节次未定义，发布会被服务器拒绝，请先调整。`
+            : "已切换草稿时间配置。";
+      }
       state.errors = [];
       state.conflictDiff = null;
     });
@@ -1270,7 +1281,7 @@ function ownConfigs(data: LoadedData): TimeConfig[] {
     );
 }
 
-function allConfigsFor(data: LoadedData, currentId: string): TimeConfig[] {
+function allConfigsFor(data: LoadedData, currentId: string | null): TimeConfig[] {
   const list = [...ownConfigs(data)];
   const current = data.configs.find((c) => c.id === currentId);
   if (current && !list.some((c) => c.id === current.id)) list.unshift(current);

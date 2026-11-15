@@ -235,7 +235,8 @@ export function scheduleEntries(
   return entriesWithWeeks(data.entries, data.weeks, scheduleId);
 }
 
-export function configSlots(data: LoadedData, configId: string): TimeSlot[] {
+export function configSlots(data: LoadedData, configId: string | null): TimeSlot[] {
+  if (!configId) return [];
   return data.slots.filter((s) => s.config_id === configId);
 }
 

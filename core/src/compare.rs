@@ -1,9 +1,10 @@
 //! SPEC-3.0 §6.4 —— 课表比对全套纯函数（compare:v1）。
 //!
-//! 区间标准：半开区间 `[start, end)`，全部为分钟整数；
+//! 区间标准：半开区间 `[start, end)`。
 //! 08:45 结束与 08:45 开始首尾相接不算冲突。
 //! 冲突判定：正时长交集 `max(a.start, b.start) < min(a.end, b.end)`。
-//! 各用户按自己的时间配置（time_slots）换算真实分钟，禁止按节次编号比较。
+//! 两种模式：`minutes` 按各自时间配置换算真实分钟；`slots` 为缺作息时的降级，
+//! 统一用节次半开区间 `[start_slot_no, end_slot_no + 1)`，禁止分钟与节次混算。
 //!
 //! 无数据规则（ADR-MAIN-8）：无已发布课表的参与者**不参与计算**——
 //! 本模块函数输入只含有数据参与者；无数据者由上层记录
@@ -122,6 +123,40 @@ pub fn to_minute_intervals(
             let end_slot = find_slot(slots, e.weekday, e.end_slot_no)?;
             let start = parse_hhmm(&start_slot.start_time)?;
             let end = parse_hhmm(&end_slot.end_time)?;
+            if end <= start {
+                return None;
+            }
+            Some(MinuteInterval {
+                start,
+                end,
+                source_entry_ids: vec![e.id.clone()],
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        (&a.start, &a.end, &a.source_entry_ids).cmp(&(&b.start, &b.end, &b.source_entry_ids))
+    });
+    out
+}
+
+/// 节次模式换算（§6.4 `slots`）：缺作息时**不依赖时间配置**，
+/// 直接把条目映射为节次半开区间 `[start_slot_no, end_slot_no + 1)`。
+/// 第 1-2 节 = `[1,3)`，与「第 3 节开始」不相接。
+pub fn to_slot_intervals(
+    entries: &[ScheduleEntry],
+    week_no: i64,
+    entry_weeks: &[ScheduleEntryWeek],
+) -> Vec<MinuteInterval> {
+    let mut out: Vec<MinuteInterval> = entries
+        .iter()
+        .filter(|e| {
+            entry_weeks
+                .iter()
+                .any(|w| w.entry_id == e.id && w.week_no == week_no)
+        })
+        .filter_map(|e| {
+            let start = e.start_slot_no;
+            let end = e.end_slot_no + 1;
             if end <= start {
                 return None;
             }

@@ -1213,6 +1213,47 @@ async fn entry_extras_roundtrip_and_size_limit() {
 }
 
 #[tokio::test]
+async fn patch_clears_time_config_back_to_slot_only() {
+    let (app, state) = test_app();
+    let (_uid, token) = new_user(&state, "alice");
+    let cid = api_create_config(
+        &app,
+        &token,
+        "标准作息",
+        vec![
+            json!({"weekday": 1, "slot_no": 1, "label": "第1节", "start_time": "08:00", "end_time": "08:45"}),
+            json!({"weekday": 1, "slot_no": 2, "label": "第2节", "start_time": "08:55", "end_time": "09:40"}),
+        ],
+    )
+    .await;
+    let (sid, _lid) = api_create_draft(&app, &token, &cid).await;
+
+    // 切换配置允许清空：null = 只按节次比对。
+    let (status, body) = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/schedules/{sid}"),
+        Some(&token),
+        Some(json!({ "time_config_id": null })),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body["schedule"]["time_config_id"].is_null(), "{body}");
+
+    // 清空后发布不再做节次时间解析，成功。
+    let (status, published) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/schedules/{sid}/publish"),
+        Some(&token),
+        Some(json!({ "expectedBaseVersion": 0 })),
+    )
+    .await;
+    assert_eq!(status, 200, "{published}");
+    assert!(published["schedule"]["time_config_id"].is_null(), "{published}");
+}
+
+#[tokio::test]
 async fn draft_without_time_config_is_slot_only() {
     let (app, state) = test_app();
     let (_uid, token) = new_user(&state, "alice");

@@ -1,16 +1,16 @@
 // 首次使用向导的 pure core（spec §6.1）：步骤顺序、指纹判定、学期/作息校验、
 // 默认模板生成与复制、提交载荷组装。无 DOM / 主机 API / 时钟 / 随机源。
 
-export type StepId = "server" | "semester" | "periods" | "source" | "done";
+export type StepId = "server" | "semester" | "source" | "periods" | "done";
 
-/** §6.1 顺序固定：服务器与登录 → 学期 → 节次时间 → 课表来源 → 完成。 */
-export const STEP_ORDER: readonly StepId[] = ["server", "semester", "periods", "source", "done"];
+/** §6.1 顺序固定：服务器与登录 → 学期 → 课表来源 → 节次时间（可选）→ 完成。 */
+export const STEP_ORDER: readonly StepId[] = ["server", "semester", "source", "periods", "done"];
 
 export const STEP_LABELS: Record<StepId, string> = {
   server: "1 服务器与登录",
   semester: "2 学期",
-  periods: "3 节次时间",
-  source: "4 课表来源",
+  source: "3 课表来源",
+  periods: "4 节次时间（可选）",
   done: "5 完成",
 };
 
@@ -60,6 +60,11 @@ export interface PeriodRow {
 }
 
 export interface PeriodInput {
+  /**
+   * 是否提供作息：false = 不提供，课表只按节次参与比对（§6.4 slots 模式）。
+   * 首次引导不强制创建作息，默认 false。
+   */
+  provided: boolean;
   name: string;
   rows: PeriodRow[];
   /** 是否基于默认模板；默认模板必须用户确认（§6.1）。 */
@@ -273,6 +278,8 @@ export function periodNameFor(termName: string): string {
 
 export function defaultPeriodInput(termName: string): PeriodInput {
   return {
+    // 首启不预置作息：用户显式选择「配置节次时间」才创建（§6.1）。
+    provided: false,
     name: periodNameFor(termName),
     rows: defaultPeriodRows(),
     // 初始即默认模板：未经确认不得继续（§6.1「默认模板必须用户确认」）。
@@ -346,6 +353,8 @@ export function validateSlotDrafts(slots: SlotDraft[]): Issue[] {
  * （防止误输入造成空白页面），不是服务器业务规则。
  */
 export function validatePeriods(input: PeriodInput): Issue[] {
+  // 不提供作息：跳过全部节次校验，课表只按节次比对。
+  if (!input.provided) return [];
   const issues: Issue[] = [];
   if (input.name.trim() === "") issues.push({ field: "name", message: "请填写作息配置名称" });
   const seen = new Set<number>();
@@ -538,12 +547,12 @@ export function buildTimeConfigPayload(input: PeriodInput, fallbackName: string)
   return { name: input.name.trim() || fallbackName, slots };
 }
 
-export function buildSchedulePayload(semester: SemesterInput, timeConfigId: string): {
+export function buildSchedulePayload(semester: SemesterInput, timeConfigId: string | null): {
   term_name: string;
   term_start_date: string;
   term_end_date: string;
   total_weeks: number;
-  time_config_id: string;
+  time_config_id: string | null;
 } {
   return {
     term_name: semester.name.trim(),
@@ -554,12 +563,12 @@ export function buildSchedulePayload(semester: SemesterInput, timeConfigId: stri
   };
 }
 
-/** 草稿字段更新（PATCH /schedules/{id} 只接受这些字段）。 */
-export function buildSchedulePatch(semester: SemesterInput, timeConfigId: string): {
+/** 草稿字段更新（PATCH /schedules/{id} 只接受这些字段）；null = 清空作息。 */
+export function buildSchedulePatch(semester: SemesterInput, timeConfigId: string | null): {
   term_start_date: string;
   term_end_date: string;
   total_weeks: number;
-  time_config_id: string;
+  time_config_id: string | null;
 } {
   return {
     term_start_date: semester.startDate,
@@ -600,12 +609,12 @@ export function finishActionLabel(source: SourceId | null, committed: boolean): 
   if (option.id === "course-import") {
     return {
       label: committed ? "前往课表导入" : "保存并开始导入课表",
-      hint: "保存学期草稿与作息后跳到课表导入页；识别并校对后发布到这份草稿。",
+      hint: "保存学期草稿后跳到课表导入页；未提供作息时，导入与发布仍照常，比对按节次进行。",
     };
   }
   return {
     label: committed ? "进入我的课表" : "保存并进入我的课表",
-    hint: "保存学期草稿与作息后进入课表视图，可在其中手工录入课程。",
+    hint: "保存学期草稿后进入课表视图，可在其中手工录入课程。",
   };
 }
 
@@ -698,6 +707,8 @@ export function decodeWizardState(raw: unknown): WizardState {
     };
   });
   const periods: PeriodInput = {
+    // 旧进度的作息已经填过，按「提供」解码；新进度缺省不提供。
+    provided: bool(periodsRaw.provided, true),
     name: str(periodsRaw.name, periodsBase.name),
     rows,
     templateUsed: bool(periodsRaw.templateUsed, periodsBase.templateUsed),
@@ -712,7 +723,8 @@ export function decodeWizardState(raw: unknown): WizardState {
     const c = commitRaw as Record<string, unknown>;
     const timeConfigId = str(c.timeConfigId, "");
     const scheduleId = str(c.scheduleId, "");
-    if (timeConfigId && scheduleId) {
+    // timeConfigId 可为空（不提供作息），只要有草稿 id 即视为已提交。
+    if (scheduleId) {
       commit = { timeConfigId, scheduleId, scheduleTermName: str(c.scheduleTermName, "") };
     }
   }

@@ -113,7 +113,7 @@ async function showPage(ctx: Ctx, hostEl: HTMLElement, rest: string): Promise<vo
 // ---------------------------------------------------------------------------
 
 const HUB_LINKS: Array<[string, string, string]> = [
-  [BASE + "/wizard", "首次使用向导", "五步：服务器与登录 → 学期 → 节次时间 → 课表来源 → 完成。"],
+  [BASE + "/wizard", "首次使用向导", "五步：服务器与登录 → 学期 → 课表来源 → 节次时间（可选）→ 完成。"],
   [BASE + "/admin", "账号管理", "管理员建号、启用/停用、角色调整、吊销会话；最后管理员受保护。"],
   [BASE + "/logins", "我的登录记录", "最近 20 次登录的时间与来源 IP，仅本人可见。"],
   [BASE + "/governance", "治理记录", "提案、选民快照、记名票与改票留痕、本地计票重算。"],
@@ -188,7 +188,7 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
 
   const draw = (): void => {
     root.replaceChildren();
-    add(root, pageHead("首次使用向导", "顺序固定、每步可返回；完成后创建学期草稿并进入我的课表。"));
+    add(root, pageHead("首次使用向导", "顺序固定、每步可返回；先选课表来源，作息按需配置。完成后创建学期草稿并进入所选插件。"));
     const steps = node("ol", "steps");
     for (const s of wizard.STEP_ORDER) {
       const li = node("li", "", wizard.STEP_LABELS[s]);
@@ -345,7 +345,7 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         ...state,
         semester: input,
         periods: keepingConfirmed ? state.periods : { ...state.periods, name: wizard.periodNameFor(input.name) },
-        step: "periods",
+        step: "source",
       };
       dirtySinceCommit = state.commit !== null;
       flash = null;
@@ -359,7 +359,55 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
 
   const drawPeriodsStep = (): void => {
     const card = node("section", "card");
-    add(card, node("h2", "", "3 节次时间配置"));
+    add(card, node("h2", "", "4 节次时间配置（可选）"));
+
+    // §6.1：首启不强制作息。不提供时课表只按节次参与比对（§6.4 slots 模式）。
+    const choiceNone = document.createElement("input");
+    choiceNone.type = "radio";
+    choiceNone.name = "wiz-periods-mode";
+    choiceNone.id = "per-mode-none";
+    choiceNone.checked = !state.periods.provided;
+    const choiceCustom = document.createElement("input");
+    choiceCustom.type = "radio";
+    choiceCustom.name = "wiz-periods-mode";
+    choiceCustom.id = "per-mode-custom";
+    choiceCustom.checked = state.periods.provided;
+    const labelOf = (box: HTMLInputElement, title: string, desc: string): HTMLElement => {
+      const label = node("label", "choice");
+      label.setAttribute("for", box.id);
+      add(label, node("span", "link-title", title), node("span", "link-desc", desc));
+      const wrap = node("div", "check");
+      add(wrap, box, label);
+      return wrap;
+    };
+    const setProvided = (provided: boolean): void => {
+      state = { ...state, periods: { ...state.periods, provided } };
+      void persist().then(draw);
+    };
+    choiceNone.addEventListener("change", () => setProvided(false));
+    choiceCustom.addEventListener("change", () => setProvided(true));
+    add(
+      card,
+      labelOf(choiceNone, "不提供作息（按节次比对）", "跳过作息配置，课表只按节次参与比对；课间与上下课时间不参与计算。"),
+      labelOf(choiceCustom, "配置节次时间", "逐日设置节数与起止时间，比对时换算为真实钟点。"),
+    );
+
+    if (!state.periods.provided) {
+      add(card, notice("本次不创建作息配置：导入与发布仍照常，比对时会自动切换为按节次比对。", "info"));
+      const skip = button("保存并继续", () => {
+        state = { ...state, periods: { ...state.periods, provided: false }, step: "done" };
+        dirtySinceCommit = state.commit !== null;
+        issues = [];
+        flash = null;
+        void persist().then(draw);
+      });
+      const nav = node("div", "toolbar");
+      add(nav, skip);
+      add(card, nav);
+      add(root, card);
+      return;
+    }
+
     add(card, node("p", "muted", "逐日设置节数与起止；默认模板必须确认后才能继续。"));
     const name = textInput("text", state.periods.name, "per-name");
     add(card, field("配置名称", name));
@@ -502,6 +550,7 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
 
     const next = button("保存并继续", () => {
       const input: wizard.PeriodInput = {
+        provided: true,
         name: name.value,
         rows: readRows(),
         templateUsed: state.periods.templateUsed,
@@ -513,7 +562,7 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         draw();
         return;
       }
-      state = { ...state, periods: input, step: "source" };
+      state = { ...state, periods: input, step: "done" };
       dirtySinceCommit = state.commit !== null;
       issues = [];
       flash = null;
@@ -527,7 +576,8 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
 
   const drawSourceStep = (): void => {
     const card = node("section", "card");
-    add(card, node("h2", "", "4 课表来源"));
+    add(card, node("h2", "", "3 课表来源"));
+    add(card, node("p", "muted", "先决定课表怎么进来；作息可在下一步按需配置，也可以不提供。"));
     for (const option of wizard.SOURCE_OPTIONS) {
       const box = document.createElement("input");
       box.type = "radio";
@@ -552,7 +602,7 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         draw();
         return;
       }
-      state = { ...state, step: "done" };
+      state = { ...state, step: "periods" };
       issues = [];
       flash = null;
       void persist().then(draw);
@@ -566,7 +616,9 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
   const drawDoneStep = (): void => {
     const card = node("section", "card");
     add(card, node("h2", "", "5 完成"));
-    const slotCount = wizard.buildTimeConfigPayload(state.periods, wizard.periodNameFor(state.semester.name)).slots.length;
+    const slotCount = state.periods.provided
+      ? wizard.buildTimeConfigPayload(state.periods, wizard.periodNameFor(state.semester.name)).slots.length
+      : 0;
     add(
       card,
       defList([
@@ -574,13 +626,31 @@ async function renderWizard(ctx: Ctx, root: HTMLElement): Promise<void> {
         ["学期", state.semester.name],
         ["起止", `${state.semester.startDate} ～ ${state.semester.endDate}`],
         ["总周数", `${state.semester.totalWeeks} 周`],
-        ["作息", `${state.periods.name}（${slotCount} 节/周）`],
+        [
+          "作息",
+          state.periods.provided ? `${state.periods.name}（${slotCount} 节/周）` : "不提供（按节次比对）",
+        ],
         ["课表来源", wizard.SOURCE_OPTIONS.find((o) => o.id === state.source)?.label ?? "未选择"],
-        ["保存状态", state.commit ? `已创建（作息 ${state.commit.timeConfigId.slice(0, 8)}…）` : "尚未保存到服务器"],
+        [
+          "保存状态",
+          state.commit
+            ? state.commit.timeConfigId
+              ? `已创建（作息 ${state.commit.timeConfigId.slice(0, 8)}…）`
+              : "已创建（不提供作息）"
+            : "尚未保存到服务器",
+        ],
       ]),
     );
     if (state.commit) {
-      add(card, notice("学期草稿与作息配置已在服务器创建。", "success"));
+      add(
+        card,
+        notice(
+          state.commit.timeConfigId
+            ? "学期草稿与作息配置已在服务器创建。"
+            : "学期草稿已在服务器创建（不提供作息）。",
+          "success",
+        ),
+      );
     }
     // A-6：按钮文案必须反映真实落点（选 PDF 来源时跳的是导入页，不是课表页）。
     const action = wizard.finishActionLabel(state.source, state.commit !== null);
@@ -631,24 +701,28 @@ async function commitWizard(
   ctx: Ctx,
   state: wizard.WizardState,
 ): Promise<{ state: wizard.WizardState; error: string | null }> {
-  const payload = wizard.buildTimeConfigPayload(state.periods, wizard.periodNameFor(state.semester.name));
-  let timeConfigId = state.commit?.timeConfigId ?? "";
-  if (!timeConfigId) {
-    const res = await safeWrite(ctx, "POST", "/api/v1/time-configs", payload);
-    const out = parseWriteResult(res);
-    if (!out.ok) return { state, error: `创建作息配置失败：${reasonText(out)}` };
-    timeConfigId = stringField(res.body, ["config", "id"]);
-    if (!timeConfigId) return { state, error: "创建作息配置失败：响应缺少 config.id" };
-  } else {
-    const res = await safeWrite(ctx, "PUT", `/api/v1/time-configs/${timeConfigId}`, payload);
-    const out = parseWriteResult(res);
-    if (!out.ok) return { state, error: `更新作息配置失败：${reasonText(out)}` };
-    timeConfigId = stringField(res.body, ["config", "id"]) || timeConfigId;
+  // 不提供作息：跳过作息写入，草稿的 time_config_id 保持/落为 null。
+  let timeConfigId = state.periods.provided ? (state.commit?.timeConfigId ?? "") : "";
+  if (state.periods.provided) {
+    const payload = wizard.buildTimeConfigPayload(state.periods, wizard.periodNameFor(state.semester.name));
+    if (!timeConfigId) {
+      const res = await safeWrite(ctx, "POST", "/api/v1/time-configs", payload);
+      const out = parseWriteResult(res);
+      if (!out.ok) return { state, error: `创建作息配置失败：${reasonText(out)}` };
+      timeConfigId = stringField(res.body, ["config", "id"]);
+      if (!timeConfigId) return { state, error: "创建作息配置失败：响应缺少 config.id" };
+    } else {
+      const res = await safeWrite(ctx, "PUT", `/api/v1/time-configs/${timeConfigId}`, payload);
+      const out = parseWriteResult(res);
+      if (!out.ok) return { state, error: `更新作息配置失败：${reasonText(out)}` };
+      timeConfigId = stringField(res.body, ["config", "id"]) || timeConfigId;
+    }
   }
 
+  const configForSchedule = timeConfigId || null;
   let scheduleId = state.commit?.scheduleId ?? "";
   if (wizard.shouldCreateNewSchedule(state.commit, state.semester)) {
-    const res = await safeWrite(ctx, "POST", "/api/v1/schedules", wizard.buildSchedulePayload(state.semester, timeConfigId));
+    const res = await safeWrite(ctx, "POST", "/api/v1/schedules", wizard.buildSchedulePayload(state.semester, configForSchedule));
     const out = parseWriteResult(res);
     if (!out.ok) return { state, error: `创建学期草稿失败：${reasonText(out)}` };
     scheduleId = stringField(res.body, ["schedule", "id"]);
@@ -657,7 +731,7 @@ async function commitWizard(
     const res = await safeWrite(ctx,
       "PATCH",
       `/api/v1/schedules/${scheduleId}`,
-      wizard.buildSchedulePatch(state.semester, timeConfigId),
+      wizard.buildSchedulePatch(state.semester, configForSchedule),
     );
     const out = parseWriteResult(res);
     if (!out.ok) return { state, error: `更新学期草稿失败：${reasonText(out)}` };

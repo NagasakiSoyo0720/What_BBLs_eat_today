@@ -73,7 +73,7 @@ export function buildDraftFromPublishedRequest(scheduleId: string): WriteRequest
  */
 export function buildDraftRebindRequest(
   scheduleId: string,
-  timeConfigId: string,
+  timeConfigId: string | null,
 ): WriteRequest {
   return {
     method: "PATCH",

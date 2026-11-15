@@ -12,8 +12,8 @@ use serde::Deserialize;
 
 use sched_core::compare::{
     build_timeline_segments, find_common_busy, find_common_free, find_pairwise_conflicts,
-    merge_intervals, to_minute_intervals, MinuteInterval, PairwiseConflict, SegmentKind,
-    TimelineSegment,
+    merge_intervals, to_minute_intervals, to_slot_intervals, MinuteInterval, PairwiseConflict,
+    SegmentKind, TimelineSegment,
 };
 use sched_core::types::{ScheduleEntry, ScheduleEntryWeek, TimeSlot};
 
@@ -452,4 +452,82 @@ fn pairwise_conflicts_sorted_and_traceable() {
             // 650..700 与 u-qian 无交集 → 不出现
         ]
     );
+}
+
+// ---------------------------------------------------------------------------
+// §6.4 slots 模式（无作息降级）：与 TS 侧 toSlotIntervals 同口径
+// ---------------------------------------------------------------------------
+
+fn slot_entry(id: &str, start: i64, end: i64, weeks: &[i64]) -> ScheduleEntry {
+    ScheduleEntry {
+        id: id.to_string(),
+        logical_entry_id: format!("l-{id}"),
+        schedule_id: "sch-1".to_string(),
+        weekday: 1,
+        start_slot_no: start,
+        end_slot_no: end,
+        course_name: format!("课程{id}"),
+        teacher: None,
+        location: None,
+        confidence: None,
+        extras: None,
+        created_at: TS_2026_SPRING.to_string(),
+        updated_at: TS_2026_SPRING.to_string(),
+        schema_version: 1,
+    }
+}
+
+fn weeks_of(entries: &[(&str, &[i64])]) -> Vec<ScheduleEntryWeek> {
+    entries
+        .iter()
+        .flat_map(|(id, ws)| {
+            ws.iter().map(move |w| ScheduleEntryWeek {
+                entry_id: (*id).to_string(),
+                week_no: *w,
+                schema_version: 1,
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn slot_intervals_are_half_open_and_week_filtered() {
+    let entries = vec![slot_entry("e-a", 1, 2, &[3]), slot_entry("e-b", 5, 7, &[4])];
+    let weeks = weeks_of(&[("e-a", &[3]), ("e-b", &[4])]);
+    let out = to_slot_intervals(&entries, 3, &weeks);
+    assert_eq!(out, vec![iv(1, 3, &["e-a"])]);
+}
+
+#[test]
+fn slot_mode_adjacent_periods_do_not_conflict() {
+    // 第 1-2 节 = [1,3)，第 3-4 节 = [3,5)：首尾相接不算冲突。
+    let a = vec![("u-a".to_string(), merge_intervals(&to_slot_intervals(
+        &[slot_entry("e-a", 1, 2, &[3])], 3, &weeks_of(&[("e-a", &[3])]),
+    )))];
+    let b = vec![("u-b".to_string(), merge_intervals(&to_slot_intervals(
+        &[slot_entry("e-b", 3, 4, &[3])], 3, &weeks_of(&[("e-b", &[3])]),
+    )))];
+    let mut busy = a;
+    busy.extend(b);
+    assert!(find_pairwise_conflicts(&busy).is_empty());
+    // 第 2-3 节与第 1-2 节重叠 1 节。
+    let c = vec![("u-c".to_string(), merge_intervals(&to_slot_intervals(
+        &[slot_entry("e-c", 2, 3, &[3])], 3, &weeks_of(&[("e-c", &[3])]),
+    )))];
+    let mut overlapped = busy;
+    overlapped.extend(c);
+    let conflicts = find_pairwise_conflicts(&overlapped);
+    assert!(conflicts.iter().any(|c| c.start == 2 && c.end == 3));
+}
+
+#[test]
+fn slot_mode_common_free_uses_period_units() {
+    let busy = vec![
+        ("u-a".to_string(), vec![iv(1, 3, &["e-a"])]),
+        ("u-b".to_string(), vec![iv(3, 4, &["e-b"])]),
+    ];
+    // 窗口 [1,6)：补集 [4,6) 两节；阈值 2 节保留，3 节过滤。
+    assert_eq!(find_common_free(&busy, 1, 6, 0), vec![iv(4, 6, &[])]);
+    assert_eq!(find_common_free(&busy, 1, 6, 2), vec![iv(4, 6, &[])]);
+    assert_eq!(find_common_free(&busy, 1, 6, 3), vec![]);
 }

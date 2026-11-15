@@ -58,6 +58,8 @@ import { gridFromDelimited } from "../core/grid";
 const PLUGIN_ID = "course-import";
 /** 教务入口配置在私有存储里的键。 */
 const EDU_PROFILE_KEY = "edu-profile";
+/** 可选字段开关在私有存储里的键。 */
+const FIELD_ENABLED_KEY = "field-enabled";
 import {
   addEntry,
   createDraft,
@@ -479,6 +481,7 @@ class PdfImportPage {
       );
     }
     await this.loadEduProfile();
+    await this.loadFieldEnabled();
 
     this.state.stage = "select";
     this.render();
@@ -504,6 +507,31 @@ class PdfImportPage {
       this.addNotice(`教务入口未能写入本机存储：${String(error)}`);
     }
     this.render();
+  }
+
+  /** 读回可选字段开关；缺项用默认值，非法值忽略（不因为个别键坏掉就清空全部）。 */
+  private async loadFieldEnabled(): Promise<void> {
+    try {
+      const raw = await this.ctx.host.dataStoreGet(PLUGIN_ID, FIELD_ENABLED_KEY);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      const saved = raw as Record<string, unknown>;
+      const merged: Record<string, boolean> = { ...DEFAULT_FIELD_ENABLED };
+      for (const key of Object.keys(merged)) {
+        if (typeof saved[key] === "boolean") merged[key] = saved[key] as boolean;
+      }
+      this.state.fieldEnabled = merged;
+    } catch {
+      // 私有存储不可用：沿用默认开关，不阻塞导入。
+    }
+  }
+
+  /** 开关变更即落盘，刷新后保持上次选择（仅本机，不同步）。 */
+  private async saveFieldEnabled(): Promise<void> {
+    try {
+      await this.ctx.host.dataStoreSet(PLUGIN_ID, FIELD_ENABLED_KEY, { ...this.state.fieldEnabled });
+    } catch {
+      // 写不进去时只在本次会话生效。
+    }
   }
 
   private async loadConfigs(): Promise<void> {
@@ -2192,6 +2220,7 @@ class PdfImportPage {
       check.checked = this.state.fieldEnabled[def.key] !== false;
       check.addEventListener("change", () => {
         this.state.fieldEnabled[def.key] = check.checked;
+        void this.saveFieldEnabled();
         this.render();
       });
       const input = textInput(entry.extras?.[def.key] ?? "", def.label);
@@ -2398,6 +2427,7 @@ class PdfImportPage {
       check.checked = this.state.fieldEnabled[def.key] !== false;
       check.addEventListener("change", () => {
         this.state.fieldEnabled[def.key] = check.checked;
+        void this.saveFieldEnabled();
         this.render();
       });
       const input = textInput(this.state.termFields[def.key] ?? "", def.label);

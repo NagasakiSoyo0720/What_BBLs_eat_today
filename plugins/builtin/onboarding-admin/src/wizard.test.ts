@@ -3,6 +3,7 @@ import {
   STEP_LABELS,
   STEP_ORDER,
   buildDaySlots,
+  buildSchedulePatch,
   buildSchedulePayload,
   buildTimeConfigPayload,
   canGoBack,
@@ -36,16 +37,19 @@ const PLACEHOLDER = "00".repeat(32);
 
 describe("wizard step order (§6.1)", () => {
   it("keeps the fixed five-step order", () => {
-    expect(STEP_ORDER).toEqual(["server", "semester", "periods", "source", "done"]);
+    expect(STEP_ORDER).toEqual(["server", "semester", "source", "periods", "done"]);
     expect(STEP_LABELS.server.startsWith("1 ")).toBe(true);
     expect(STEP_LABELS.done.startsWith("5 ")).toBe(true);
   });
 
   it("advances and goes back one step at a time", () => {
     expect(nextStep("server")).toBe("semester");
-    expect(nextStep("source")).toBe("done");
+    expect(nextStep("semester")).toBe("source");
+    expect(nextStep("source")).toBe("periods");
+    expect(nextStep("periods")).toBe("done");
     expect(nextStep("done")).toBe("done");
-    expect(prevStep("done")).toBe("source");
+    expect(prevStep("done")).toBe("periods");
+    expect(prevStep("source")).toBe("semester");
     expect(prevStep("server")).toBe("server");
     expect(canGoBack("server")).toBe(false);
     expect(canGoBack("periods")).toBe(true);
@@ -92,7 +96,7 @@ describe("period template", () => {
   });
 
   it("requires explicit confirmation of the default template", () => {
-    const input: PeriodInput = defaultPeriodInput("2026 秋");
+    const input: PeriodInput = { ...defaultPeriodInput("2026 秋"), provided: true };
     expect(input.name).toBe("2026 秋作息");
     expect(input.templateUsed).toBe(true);
     const before = validatePeriods(input);
@@ -102,8 +106,15 @@ describe("period template", () => {
     expect(after).toEqual([]);
   });
 
+  it("skips every check when the user provides no time config", () => {
+    const input = defaultPeriodInput("2026 秋");
+    expect(input.provided).toBe(false);
+    expect(validatePeriods(input)).toEqual([]);
+  });
+
   it("rejects an empty timetable and malformed times", () => {
     const empty: PeriodInput = {
+      provided: true,
       name: "空",
       rows: defaultPeriodRows().map((r) => ({ ...r, count: 0 })),
       templateUsed: false,
@@ -111,12 +122,12 @@ describe("period template", () => {
     };
     expect(validatePeriods(empty).map((i) => i.message)).toContain("至少为一天配置节次");
 
-    const badTime = defaultPeriodInput("x");
+    const badTime = { ...defaultPeriodInput("x"), provided: true };
     badTime.rows[0] = { ...badTime.rows[0], startTime: "8:00" };
     const issues = validatePeriods({ ...badTime, templateConfirmed: true });
     expect(issues.some((i) => i.field === "startTime")).toBe(true);
 
-    const overflow = defaultPeriodInput("x");
+    const overflow = { ...defaultPeriodInput("x"), provided: true };
     overflow.rows[0] = { ...overflow.rows[0], count: 20, lessonMinutes: 120 };
     expect(validatePeriods({ ...overflow, templateConfirmed: true }).some((i) => i.field === "range")).toBe(true);
   });
@@ -237,6 +248,13 @@ describe("commit payloads", () => {
       total_weeks: 16,
       time_config_id: "cfg-1",
     });
+  });
+
+  it("sends null when no time config is provided", () => {
+    const semester = { name: "2026 秋", startDate: "2026-09-01", endDate: "2026-12-20", totalWeeks: 16 };
+    expect(buildSchedulePayload(semester, null).time_config_id).toBeNull();
+    expect(buildSchedulePatch(semester, null).time_config_id).toBeNull();
+    expect(buildSchedulePatch(semester, "cfg-1").time_config_id).toBe("cfg-1");
   });
 });
 

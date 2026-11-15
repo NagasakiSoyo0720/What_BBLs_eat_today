@@ -139,7 +139,7 @@ function clock(minute: number): string {
 /** 配置是否被已发布（含历史发布）课表引用：提示"保存将复制为新版本"。 */
 export function referencedByPublished(
   configId: string,
-  schedules: ReadonlyArray<{ time_config_id: string; status: string }>,
+  schedules: ReadonlyArray<{ time_config_id: string | null; status: string }>,
 ): boolean {
   return schedules.some(
     (s) => s.time_config_id === configId && (s.status === "published" || s.status === "archived"),
@@ -149,7 +149,7 @@ export function referencedByPublished(
 /** 配置是否被任意课表引用（含草稿）。 */
 export function referencedByAnySchedule(
   configId: string,
-  schedules: ReadonlyArray<{ time_config_id: string }>,
+  schedules: ReadonlyArray<{ time_config_id: string | null }>,
 ): boolean {
   return schedules.some((s) => s.time_config_id === configId);
 }
