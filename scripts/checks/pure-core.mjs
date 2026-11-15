@@ -19,6 +19,12 @@ const RUST_FORBIDDEN = [
   [/#\[cfg\(target_os/, "#[cfg(target_os)]"],
 ];
 
+// H5/§17：core 不得写死机器绝对路径，数据目录只能由平台层注入。
+const ABSOLUTE_PATH = [
+  [/["'][A-Za-z]:[\\/]/, "Windows 绝对路径"],
+  [/["']\/(?:home|Users|mnt|opt|var|srv)\//, "POSIX 绝对路径"],
+];
+
 export function run() {
   const issues = [];
 
@@ -38,6 +44,9 @@ export function run() {
     const text = read(file);
     for (const [re, name] of RUST_FORBIDDEN) {
       if (re.test(text)) issues.push(`${rel(file)}: Rust core 出现平台 API ${name}`);
+    }
+    for (const [re, name] of ABSOLUTE_PATH) {
+      if (re.test(text)) issues.push(`${rel(file)}: Rust core 写死${name}`);
     }
   }
 

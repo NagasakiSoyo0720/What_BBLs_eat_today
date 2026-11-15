@@ -38,20 +38,28 @@ async fn login_caches_user_and_cookie() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn login_failure_unified_auth_required() {
+async fn login_unified_auth_required_and_claim() {
     let server = start_server().await;
     seed_user(&server, "carol");
 
+    // 已存在 + 密码错误：统一 401，不暴露用户名是否存在（ADR-10）。
     let mut wrong_pw = new_mgr(&server);
     let err = wrong_pw.login("carol", "not-the-password").unwrap_err();
     assert!(err.contains("401") && err.contains("AUTH_REQUIRED"), "{err}");
     assert!(!wrong_pw.is_logged_in());
 
-    let mut no_user = new_mgr(&server);
-    let err = no_user.login("ghost", TEST_PASSWORD).unwrap_err();
-    // ADR-10：不暴露用户名是否存在——与密码错误同一 code。
+    // 不存在 + 密码错误：同一 code，且不建号。
+    let mut ghost_wrong = new_mgr(&server);
+    let err = ghost_wrong.login("ghost", "not-the-password").unwrap_err();
     assert!(err.contains("AUTH_REQUIRED"), "{err}");
-    assert!(!no_user.is_logged_in());
+    assert!(!ghost_wrong.is_logged_in());
+
+    // 不存在 + 固定密码：登录即占坑（SPEC-3.2 §4.1 LoginOrClaim）。
+    let mut claim = new_mgr(&server);
+    let body = claim.login("ghost", TEST_PASSWORD).unwrap();
+    assert_eq!(body["user"]["username"], json!("ghost"));
+    assert_eq!(body["user"]["role"], json!("user"));
+    assert!(claim.is_logged_in());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

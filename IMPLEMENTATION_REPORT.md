@@ -1198,19 +1198,19 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | H2 | 完成 | `$argon2id$` 前缀与参数实测 |
 | H3 | 缺证据 | 需 Linux + systemd 环境 |
 | H4 | 完成 | `pure-core.mjs` Rust core 扫描零命中 |
-| H5 | 缺证据 | 未做 `can_custom_data_dir` 双态与绝对路径扫描 |
+| H5 | 缺证据 | 绝对路径扫描已并入 `pure-core.mjs`（`core/src` 零命中）；`can_custom_data_dir` 双态仍缺移动端构建 |
 | H6 | 缺证据 | 能力降级/各插件渲染属动态证据 |
 | H7 | 完成 | 无数据≠空闲（双端夹具） |
 | H8 | 完成 | 08:45 首尾相接（双端夹具） |
 | H9 | 缺证据 | RM 几何字段已断言；比例截图缺 |
-| H10 | 缺证据 | 仅跑 `-p sched-core`/`-p sched-server`；client 包未逐一跑 |
+| H10 | 完成 | `cargo test -p sched-client` 96 passed / 0 failed（2 ignored 为真实浏览器用例）；顺带修正两条按旧版本写的断言 |
 | H11 | 缺证据 | E2E 八场景需 U7.2 |
 | H12 | 完成 | 本轮未部署；部署四要素已写入纪律 |
 
 #### 合计（92/92 有条目）
 
-- 完成 **58**；未完成 **0**；缺证据 **34**。
-- 缺证据 **34** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 5（G3/G8/G9/G10/G11）、H 组 6（H3/H5/H6/H9/H10/H11）。
+- 完成 **59**；未完成 **0**；缺证据 **33**。
+- 缺证据 **33** 的分布：C 组 13（C1–C12、C14）、D 组 4（D4/D5/D10/D14）、F 组 6（F1–F6）、G 组 5（G3/G8/G9/G10/G11）、H 组 5（H3/H5/H6/H9/H11）。
 
 ### §11.1 V3.1 旧 31 条 → V3.2 映射（31/31）
 
@@ -1259,6 +1259,8 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - E7 门禁：`plugin-parity.mjs` 追加唯一调用点断言（禁止 `main.ts` 直连 `register`、禁止 `plugin_dynamic.ts` 自带入口解析）。
 - B6：新增 `plugins/builtin/course-import/src/shell/publisher.test.ts`，从 `host.algorithmsInvoke` 侧取真实请求体，断言顶层/`schedule`/`entries` 键集合封闭，且不含 PDF 头、Base64、页文本、HTML、页面地址与 `sourceEvidence`。
 - G11 静态依据：§6.7 设计研究记录在 `.work/design-research.md`（4 个信息型产品 → token/密度基调），报告中补上指向。
+- H5 静态半边：`pure-core.mjs` 增加 `core/src` 绝对路径扫描（Windows/POSIX 两类），当前零命中。
+- H10：首次完整跑 `cargo test -p sched-client`，暴露并修正两条按旧版本写的断言——`kernel_range_accepts` 写死 `3.0.0`（改为以 `KERNEL_VERSION` 为基准）、会话测试仍按「用户不存在即 401」断言（按 SPEC-3.2 LoginOrClaim 改为不存在 + 固定密码占坑成功、错误密码仍 401）。
 
 **门禁实测**
 
@@ -1268,5 +1270,6 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | `npm test` | 674 passed / 0 failed（68 文件） |
 | `npm run build` | 通过 |
 | `node scripts/checks/run-all.mjs` | 7/7 通过 |
+| `cargo test -p sched-client` | 96 passed / 0 failed / 2 ignored |
 
-**口径变化**：完成 56 → 58，未完成 1 → 0，缺证据 35 → 34（B6 补齐；E7 由「未完成」转为完成）。
+**口径变化**：完成 56 → 59，未完成 1 → 0，缺证据 35 → 33（B6、E7、H10 补齐；H5 静态半边入库）。

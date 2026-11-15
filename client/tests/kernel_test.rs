@@ -115,10 +115,13 @@ fn manifest_validation_and_filename_rules() {
     assert!(parse_filename("compare-plus-1.2.0.plugin.zip").is_err());
     assert!(parse_filename("kernel-3.1.0.system.schedpkg").is_ok());
 
-    assert!(kernel_range_accepts("3.0.0", "3.x"));
-    assert!(kernel_range_accepts("3.0.0", "3.0.0"));
-    assert!(!kernel_range_accepts("4.0.0", "3.x"));
-    assert!(!kernel_range_accepts("3.0.0", "2.x"));
+    // 区间判定以当前内核为准，避免版本升级后夹具写死旧版本。
+    let kernel = sched_core::version::KERNEL_VERSION;
+    let major = kernel.split('.').next().unwrap();
+    assert!(kernel_range_accepts(kernel, &format!("{major}.x")));
+    assert!(kernel_range_accepts(kernel, kernel));
+    assert!(!kernel_range_accepts("99.0.0", &format!("{major}.x")));
+    assert!(!kernel_range_accepts(kernel, "0.x"));
     assert!(!kernel_range_accepts("3.1.0", "3.0.x"));
 
     assert!(validate_plugin_id("compare-plus").is_ok());
