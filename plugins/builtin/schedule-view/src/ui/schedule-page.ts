@@ -266,6 +266,22 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
     target?.focus();
   };
 
+  /**
+   * 面板内的焦点落点：优先指定用户，其次第一个「可选」的参与者，最后退回关闭按钮。
+   * 未发布课表的参与者按钮带 disabled，对禁用元素调 focus() 是静默失败；真机
+   * WebView2 上表现为「面板开了、焦点还留在『选择参与者』上」，所以必须跳过 disabled。
+   */
+  const focusPanelEntry = (userId?: string): void => {
+    const firstEnabled = (selector: string): HTMLElement | null =>
+      Array.from(panelSlot.querySelectorAll<HTMLElement>(selector)).find((el) => !el.hasAttribute("disabled")) ?? null;
+    const preferred = userId ? firstEnabled(`[data-sv-user="${CSS.escape(userId)}"]`) : null;
+    const target =
+      preferred ??
+      firstEnabled("[data-sv-action='participants.toggle']") ??
+      panelSlot.querySelector<HTMLElement>("[data-sv-action='participants.close']");
+    target?.focus();
+  };
+
   const draw = (): void => {
     if (disposed) return;
     const schedule = scheduleFor();
@@ -350,7 +366,7 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
       case "participants.open":
         panelOpen = true;
         draw();
-        panelSlot.querySelector<HTMLElement>("[data-sv-action='participants.toggle']")?.focus();
+        focusPanelEntry();
         return;
       case "participants.close":
         panelOpen = false;
@@ -366,7 +382,9 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
         participantIds = toggleParticipant(participantIds, userId);
         if (participantIds.length === 0 && ownerId) participantIds = [ownerId];
         draw();
-        panelSlot.querySelector<HTMLElement>(`[data-sv-user="${CSS.escape(userId)}"]`)?.focus();
+        // 取消勾选后该行可能变成「未发布、不可选」的禁用按钮，focus() 会静默失败；
+        // 退回面板里第一个可聚焦项，别把焦点丢给 body（真机 WebView2 上实测到过）。
+        focusPanelEntry(userId);
         return;
       }
       case "open-discussion":
