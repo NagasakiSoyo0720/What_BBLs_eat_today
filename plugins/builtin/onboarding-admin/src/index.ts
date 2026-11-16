@@ -80,7 +80,9 @@ async function showPage(ctx: Ctx, hostEl: HTMLElement, rest: string): Promise<vo
   try {
     switch (path) {
       case "/":
-        return await renderHub(ctx, root);
+        // redesign：卡片式总站退役，统一回到「登录、设置和账号管理」。
+        ctx.navigate("/settings");
+        return;
       case "/wizard":
         return await renderWizard(ctx, root);
       case "/admin":
@@ -91,7 +93,9 @@ async function showPage(ctx: Ctx, hostEl: HTMLElement, rest: string): Promise<vo
       case "/governance":
         return await renderGovernance(ctx, root);
       case "/installer":
-        return await renderInstaller(ctx, root);
+        // redesign：安装包校验并入插件管理页，旧路由只做重定向。
+        ctx.navigate(`${BASE}/plugins`);
+        return;
       case "/plugins":
         return await renderPluginManager(ctx, root);
       default:
@@ -110,50 +114,6 @@ async function showPage(ctx: Ctx, hostEl: HTMLElement, rest: string): Promise<vo
       onAction: () => ctx.navigate(BASE),
     });
   }
-}
-
-// ---------------------------------------------------------------------------
-// 首页
-// ---------------------------------------------------------------------------
-
-const HUB_LINKS: Array<[string, string, string]> = [
-  [BASE + "/wizard", "首次使用向导", "五步：服务器与登录 → 学期 → 课表来源 → 节次时间（可选）→ 完成。"],
-  [BASE + "/admin", "账号管理", "管理员建号、启用/停用、角色调整、吊销会话；最后管理员受保护。"],
-  [BASE + "/logins", "我的登录记录", "最近 20 次登录的时间与来源 IP，仅本人可见。"],
-  [BASE + "/governance", "治理记录", "提案、选民快照、记名票与改票留痕、本地计票重算。"],
-  [BASE + "/installer", "包安装器", "客户端预校验 .schedpkg、展示信任声明、安装。"],
-  [BASE + "/plugins", "插件管理", "全部插件与多版本、当前启用版本；可启用/停用/切换/删除/卸载。"],
-];
-
-async function renderHub(ctx: Ctx, root: HTMLElement): Promise<void> {
-  ctx.states.renderLoading(root);
-  const [cfg, user] = await Promise.all([ctx.host.configGet(), ctx.host.sessionCurrent()]);
-  root.replaceChildren();
-  add(root, pageHead("引导与管理", "首次使用向导、账号管理、治理记录、包安装与插件版本。"));
-  if (!cfg.serverUrl) {
-    add(root, notice("尚未配置服务器地址：请在第 1 步填写服务器地址并登录。", "warning"));
-  }
-  add(
-    root,
-    defList([
-      ["服务器", cfg.serverUrl || "未配置"],
-      ["证书指纹", cfg.certFingerprint ? wizard.formatFingerprint(cfg.certFingerprint) : "未配置"],
-      ["数据目录", cfg.dataDir || "未知"],
-      ["当前用户", user ? `${sessionName(user)}（${isAdmin(user) ? "管理员" : "普通用户"}）` : "未登录"],
-    ]),
-  );
-  const toolbar = node("div", "toolbar");
-  add(toolbar, button("开始向导", () => ctx.navigate(`${BASE}/wizard`)));
-  add(root, toolbar);
-  const links = node("div", "links");
-  for (const [path, title, desc] of HUB_LINKS) {
-    const a = document.createElement("a");
-    a.href = `#${path}`;
-    a.className = "link-card";
-    add(a, node("span", "link-title", title), node("span", "link-desc", desc));
-    links.appendChild(a);
-  }
-  add(root, links);
 }
 
 // ---------------------------------------------------------------------------
@@ -1052,7 +1012,7 @@ async function renderGovernance(ctx: Ctx, root: HTMLElement, flash?: { text: str
   };
 
   root.replaceChildren();
-  add(root, pageHead("治理记录", "系统级更新的提案、选民快照与记名票全程公开；投票不产生自动部署。"));
+  add(root, pageHead("History of Democracy", "共同治理的记录：提案、选民快照、记名票与改票留痕全程公开；投票不产生自动部署。"));
   add(root, flashBlock(flash ?? null));
 
   const form = node("section", "card");
@@ -1294,7 +1254,7 @@ interface PickedPackage {
   contentSha256: string;
 }
 
-async function renderInstaller(ctx: Ctx, root: HTMLElement): Promise<void> {
+async function renderInstaller(ctx: Ctx, root: HTMLElement, embedded = false): Promise<void> {
   ctx.states.renderLoading(root, "加载安装器");
   const [caps, proposalRows] = await Promise.all([ctx.host.platformCapabilities(), ctx.host.dataQuery("update_proposals")]);
   const proposals = toProposals(proposalRows);
@@ -1304,7 +1264,12 @@ async function renderInstaller(ctx: Ctx, root: HTMLElement): Promise<void> {
   let installing = false;
 
   root.replaceChildren();
-  add(root, pageHead("包安装器", "选择 .schedpkg：客户端预校验 → 阅读信任声明 → 确认安装。"));
+  if (embedded) {
+    add(root, node("h2", "", "安装包校验与安装"));
+    add(root, node("p", "muted", "选择 .schedpkg：客户端预校验 → 阅读信任声明 → 确认安装"));
+  } else {
+    add(root, pageHead("包安装器", "选择 .schedpkg：客户端预校验 → 阅读信任声明 → 确认安装。"));
+  }
   const picker = node("section", "card");
   add(picker, node("h2", "", "选择安装包"));
   const file = document.createElement("input");
@@ -1533,11 +1498,18 @@ async function renderPluginManager(
   add(root, head);
   add(root, notice(availability.note, availability.available ? "info" : "warning"));
   add(root, flashBlock(flash));
+
+  // 安装包校验与安装并入本页：插件管理是唯一入口，不再有独立安装器页面。
+  const installSection = node("section", "card");
+  add(root, installSection);
+  const installBody = node("div");
+  add(installSection, installBody);
+  void renderInstaller(ctx, installBody, true);
+
   if (groups.length === 0) {
-    ctx.states.renderEmpty(root, "还没有安装任何插件", "通过「包安装器」安装 .schedpkg。", "打开包安装器", () =>
-      ctx.navigate(`${BASE}/installer`),
-    );
-    return;
+    const emptyBox = node("div");
+    add(root, emptyBox);
+    ctx.states.renderEmpty(emptyBox, "还没有安装任何插件", "在上方选择 .schedpkg 安装包；安装后在列表里启用并重启客户端。");
   }
 
   async function run(action: () => Promise<void>, success: string): Promise<void> {
@@ -1588,7 +1560,7 @@ async function renderPluginManager(
               group.pluginId === "onboarding-admin",
             title:
               group.pluginId === "onboarding-admin"
-                ? "「引导与管理」提供插件管理入口，停用后本机无法再恢复"
+                ? "插件管理是唯一入口；停用后本机可能无法再恢复"
                 : v.isEnabled
                   ? ""
                   : "只有当前启用版本可停用",
@@ -1718,11 +1690,8 @@ function pageHead(title: string, subtitle?: string): HTMLElement {
   const left = node("div");
   add(left, node("h1", "", title));
   if (subtitle) add(left, node("p", "muted", subtitle));
-  const back = document.createElement("a");
-  back.href = `#${BASE}`;
-  back.className = "muted";
-  back.textContent = "返回引导与管理";
-  add(head, left, back);
+  // redesign：不再提供返回卡片总站的链接；入口统一由左侧目录承担。
+  add(head, left);
   return head;
 }
 

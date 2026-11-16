@@ -1030,9 +1030,10 @@ function renderDays(state: UiState, days: CompareDayView[], resultHost: HTMLElem
 registerPlugin({
   pluginId: PLUGIN_ID,
   register(ctx: PluginContext): void {
-    ctx.registerNav({ label: "比对", path: ROOT_ROUTE });
-    ctx.registerRoute(ROOT_ROUTE, (hostEl) => {
-      mount(ctx, hostEl);
+    // redesign：独立比对页与导航项退役；多人并排呈现由课表视图直接读取已发布课表。
+    // compare:v1 算法注册保留（见上方 registerCompareAlgorithms），供其他调用方使用。
+    ctx.registerRoute(ROOT_ROUTE, () => {
+      ctx.navigate("/plugins/schedule-view");
     });
   },
 });

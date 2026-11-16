@@ -195,8 +195,7 @@ export const host = {
 
   async sessionLogin(username: string, password: string): Promise<unknown> {
     if (!inTauri()) {
-      // 浏览器开发模式：给一个带 id 的假会话，页面按正常登录态渲染。
-      devUser = { id: `dev-${username}`, username, display_name: username, role: "admin" };
+      devUser = { username, display_name: username, role: "admin" };
       return devUser;
     }
     return invoke("session_login", { username, password });
