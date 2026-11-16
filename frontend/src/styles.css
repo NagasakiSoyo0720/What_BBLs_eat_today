@@ -147,6 +147,14 @@ body {
 .shell[data-field="home"] .nav-item[aria-current="page"]:focus-visible {
   background: var(--blue-current);
   color: var(--on-blue);
+  box-shadow: none;
+}
+/* 悬停时子元素必须一并转白：上面那条 .nav-desc/.nav-index 的墨色选择器权重更高 */
+.shell[data-field="home"] .nav-item[aria-current="page"]:hover .nav-index,
+.shell[data-field="home"] .nav-item[aria-current="page"]:hover .nav-desc,
+.shell[data-field="home"] .nav-item[aria-current="page"]:focus-visible .nav-index,
+.shell[data-field="home"] .nav-item[aria-current="page"]:focus-visible .nav-desc {
+  color: var(--on-blue-muted);
 }
 
 /* 页面标题区 */
