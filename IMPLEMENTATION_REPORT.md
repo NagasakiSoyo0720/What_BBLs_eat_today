@@ -1340,3 +1340,17 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 **发布**：`node scripts/build-installer.mjs` 重打安装包（新前端内嵌），产物 `WBET_3.2.0_x64-setup.exe` → `release/artifacts/setup-3.2.0-x64.exe`，**315,787,134 B**，SHA-256 `f835149402d8a3ed3c04cf243afffb6ac57be70932d52a906f22b89af39df93c`。`scripts/make-release-3.2.0.mjs` 重新归集 13 个文件并重算 `SHA256SUMS.txt`，`--verify` 全部一致；服务器包未变（`fb1f053c…7253`）。服务器不动。
 
 **本机升级验证**：备份旧数据到 `.work/backup-sched-client-20261116/`（233.7 MB）→ 静默卸载旧 `%LOCALAPPDATA%\sched-client` → 静默安装新包（`%LOCALAPPDATA%\WBET`，`sched-client.exe` FileVersion 3.2.0）→ 把旧 `data/` 迁到新安装目录。首启 WebView2 CDP 回读：窗口标题 `WBET · What_BBLs_eat_today`、导航三层、能力块 #1 课表…#5 引导与管理、同步状态 `Connected`（游标 449）、`config.toml` 仍为生产地址与指纹 `YOUR_CERT_SHA256_ELLIPSIS`；课表页周表七列、时间轴与课程卡正常，无运行时异常。
+
+### 第二轮校订（按用户五条规则，2026-11-16）
+
+**规则与落实**
+
+1. **全称/缩写只在一处同现**：左侧导航只显示 `WBET`；`What_BBLs_eat_today` 只出现在首页首屏的 eyebrow（`WBET · What_BBLs_eat_today`）；窗口标题与 `<title>` 都是 `WBET`。登录/设置页删掉重复的 eyebrow，标题回落为「登录」「设置」。
+2. **每页 ≤3 档字号**：实测 8 个页面（遍历 document + Shadow Root 的 computed font-size）——首页 12/14/44，登录与设置 12/14/28，课表/导入/比对/引导 12/14/20，感想留言仅 14。做法：品牌字 20→14、副标题 16→14、`h2` 16→14、四态标题 16→14，并清掉 compare/onboarding/discussion 里 16px 的特例。字体族与字重未改。
+3. **同页不出现同功能按钮**：首页去掉能力块里的「打开 →」（入口由首屏两个动作 + 左侧导航承担）；导航去掉「首页」（品牌块承担）；课表子页去掉「课表」自身页签；导入页删掉「用系统浏览器打开」（与内置浏览器同一功能）并清理诊断区重复的「转手工录入 / 粘贴校对结果」。
+4. **分层按语义而非截断**：课表工具栏改为两行四组、组名可见——「周次」「视图」为主操作行，「时间轴」「数据」为次级行，`⋯` 菜单已移除；导入页的「其他取数方式」从折叠菜单改为并列说明块。
+5. **装饰**：首页首屏加一枚原创 SVG（多立克柱式 + 像素块），配色只取 `--color-accent` / `--color-highlight`；不引用 Hermes 站点的图形资源。参考项目（Radix/Headless UI、daisyUI、Ant/Carbon/Cloudscape 等）只取规则，不引依赖，清单记在 `.work/design-ref/hermes-notes.md`。
+
+**审计方法**：`.work/page-audit.mjs` 连接 WebView2 CDP，遍历 document 与开放 Shadow Root，输出每页字号分布、按钮文案、品牌出现次数；改前改后各跑一遍。
+
+**门禁与发布（第二轮）**：typecheck 通过、676 passed、build 通过、run-all 7/7；安装包重打为 **315,791,617 B**，SHA-256 `70c63c49a28486fafc483cf11a3c469e2dc215451c43bdc59d2db107fc0b059c`，`make-release --verify` 一致；本机覆盖安装后 8 个页面实测字号均 ≤3 档、长名只在首页出现。
