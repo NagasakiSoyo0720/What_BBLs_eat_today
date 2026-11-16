@@ -1375,7 +1375,9 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 | 5 | `2b14e29` | 感想留言全局索引（core/index-view.ts）与同页详情；DETACHED 保留四项坐标 |
 | 6 | `e15bc8b` | 设置页合并账号、作息、连接、登录记录与管理员账号管理；旧 admin/logins 路由重定向 |
 | 7 | `3ec0e43` | 插件管理合并安装包校验；治理页改名 History of Democracy；退役卡片总站、独立比对页与旧发布入口 |
-| 8 | 本次提交 | 全量门禁、三档视口截图、键盘走查、文案扫描与证据归档 |
+| 8 | `46f10d1` | 全量门禁、三档视口截图、键盘走查、文案扫描与证据归档 |
+
+**最终提交**：`46f10d1`（`test(ui): verify redesign acceptance and record evidence`），分支 `redesign/ui-v4`。
 
 **门禁实测（最终）**
 
