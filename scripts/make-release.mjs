@@ -1,8 +1,12 @@
-// U8.1：生成 release/3.2.0 制品目录（不部署）。
+// U8.1：生成 release/<版本> 制品目录（不部署）。
 // 只封装当前工作树确实存在的产物：前端 dist、六个 .schedpkg、两份规范与 README。
 // Windows 安装包与 Linux 服务器二进制需要对应构建环境，缺失时在 BUILD_INFO.json 中如实登记，不伪造。
 //
-// 用法：node scripts/make-release-3.2.0.mjs [--verify]
+// 版本不再写死在文件名与脚本里：产品版本读 client/tauri.conf.json，并与 Cargo.toml
+// （workspace 版本，安装包文件名从这里派生）和 frontend/package.json 交叉核对，
+// 三处不一致直接退出。内核版本是另一个量，读 core/src/version.rs 的 KERNEL_VERSION。
+//
+// 用法：node scripts/make-release.mjs [--verify]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -10,8 +14,44 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const OUT = path.join(ROOT, "release", "3.2.0");
-const VERSION = "3.2.0";
+
+function readJson(rel) {
+  return JSON.parse(readFileSync(path.join(ROOT, rel), "utf8"));
+}
+
+function cargoWorkspaceVersion() {
+  const text = readFileSync(path.join(ROOT, "Cargo.toml"), "utf8");
+  const m = /\[workspace\.package\][\s\S]*?version\s*=\s*"([^"]+)"/.exec(text);
+  if (!m) throw new Error("无法从 Cargo.toml 读取 workspace 版本");
+  return m[1];
+}
+
+function kernelVersion() {
+  const text = readFileSync(path.join(ROOT, "core/src/version.rs"), "utf8");
+  const m = /KERNEL_VERSION:\s*&str\s*=\s*"([^"]+)"/.exec(text);
+  if (!m) throw new Error("无法从 core/src/version.rs 读取 KERNEL_VERSION");
+  return m[1];
+}
+
+function productVersion() {
+  const tauri = readJson("client/tauri.conf.json").version;
+  const cargo = cargoWorkspaceVersion();
+  const npm = readJson("frontend/package.json").version;
+  const disagree = [
+    ["client/tauri.conf.json", tauri],
+    ["Cargo.toml", cargo],
+    ["frontend/package.json", npm],
+  ].filter(([, v]) => v !== tauri);
+  if (disagree.length > 0) {
+    console.error(`[release] 版本不一致：tauri.conf.json=${tauri}`);
+    for (const [file, value] of disagree) console.error(`  - ${file}=${value}`);
+    process.exit(1);
+  }
+  return tauri;
+}
+
+const VERSION = productVersion();
+const OUT = path.join(ROOT, "release", VERSION);
 
 function sha256(file) {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -47,7 +87,7 @@ function gitCommit() {
 function verify() {
   const sums = path.join(OUT, "SHA256SUMS.txt");
   if (!existsSync(sums)) {
-    console.error("[release] 缺少 SHA256SUMS.txt");
+    console.error(`[release] 缺少 ${path.join("release", VERSION, "SHA256SUMS.txt")}`);
     process.exit(1);
   }
   let bad = 0;
@@ -117,10 +157,12 @@ missing.push({
 });
 
 const buildInfo = {
+  productVersion: VERSION,
   specVersion: "SPEC-3.2",
   devGuideVersion: "DEV-GUIDE-3.2",
   pluginGuideVersion: "PLUGIN-GUIDE-3.2",
-  kernelVersion: VERSION,
+  // 内核版本与产品版本是两件事：本轮只改客户端 UI，内核仍是 3.2.0，schema 未变。
+  kernelVersion: kernelVersion(),
   schemaVersion: 1,
   gitCommit: gitCommit(),
   builtAt: new Date().toISOString(),
@@ -134,5 +176,5 @@ const files = walk(OUT).filter((rel) => rel !== "SHA256SUMS.txt");
 const lines = files.map((rel) => `${sha256(path.join(OUT, rel))}  ${rel}`);
 writeFileSync(path.join(OUT, "SHA256SUMS.txt"), `${lines.join("\n")}\n`, "utf8");
 
-console.log(`[release] ${path.relative(ROOT, OUT)} 已生成：${files.length} 个文件`);
+console.log(`[release] ${path.relative(ROOT, OUT)} 已生成：${files.length} 个文件（产品版本 ${VERSION}，内核 ${buildInfo.kernelVersion}）`);
 console.log("[release] 缺失制品已在 BUILD_INFO.json 的 missing 中登记（未伪造）");
