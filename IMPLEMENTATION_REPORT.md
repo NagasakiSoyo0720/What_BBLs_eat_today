@@ -1414,3 +1414,43 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 - 一人缺作息整页节次轴：`presentation/geometry.ts` 轴判定 + 测试
 - 未发布不可选：`presentation/select.ts` 过滤 + 面板置灰原因 + 测试
 - 上传前核对等于 impact：`doUpload` 在上传前重新调用 `schedule-view:impact:v1`，不沿用预览结果
+
+---
+
+## 发布记录 · 3.3.0（2026-11-17）
+
+**范围**：客户端 UI 改版。服务端、数据库 schema、同步协议、插件 ID、路由命名空间、Tauri identifier 均未改；内核仍为 3.2.0，schema_version 仍为 1。
+
+**提交链**（相对发布准备起点 `1bea078`）：
+
+| 提交 | 内容 |
+|---|---|
+| `d9c98e6` | 退役插件页清理、失效门禁条目修复、文档同步 |
+| `adcc70d` | 客户端版本 3.2.0 → 3.3.0，发布脚本参数化 |
+| `ddb8a8c` | 真机发现的选人面板焦点缺陷修复 |
+| `46c4dd2` | 发布归集目录清理旧插件包 |
+| `f9a601f` | 蓝色改哑光墨蓝、灰阶加深、悬停蓝底白字、标题斜体加大、左栏固定 |
+| `171d16e` | 当前项悬停时序号与说明一并转白 |
+| `008044b` | 目录去掉「回到首页」，保留八项功能页 |
+| `d8473bf` | 左上 logo 可点击回首页 |
+
+**门禁实测（定版）**
+
+| 项 | 结果 |
+|---|---|
+| `npm --prefix frontend run typecheck` | 通过 |
+| `npm --prefix frontend run test` | 694 passed / 67 文件 |
+| `npm --prefix frontend run build` | 通过 |
+| `node scripts/checks/run-all.mjs` | 7/7 |
+| `cargo test -p sched-client --lib --offline` | 17 passed |
+| `cargo test -p sched-client --test kernel_test --offline` | 18 passed |
+
+**产物**：`release/3.3.0/setup-3.3.0-x64.exe`，318,072,980 B，SHA-256 `a5fac07ace1b4f7c4e1a38c6bf999bde7dc1c17e74826a0c7a6489f104a6469e`；`release/3.3.0/` 共 13 个文件，`make-release.mjs --verify` 全部一致。
+
+**真机验收**：证据在 `.work/evidence-release-3.3.0/` 与 `.work/evidence-ui-tune/`。已验证八项目录与 1–8 连续序号、logo 回首页、哑光墨蓝 / 加深灰阶、蓝底白字、左栏滚动时固定、登录态与镜像库覆盖安装后保留。只读链路（壳层、课表、导入、感想索引、设置、插件管理、治理、键盘）通过。
+
+**未验证项**：只有生产服务器（6 账号名额），无测试环境；所有写路径（上传课表、建号、停用、重置密码、吊销会话、治理投票）未在本轮验收。多份已发布课表相关的 6 人并排 / 序号前移 / 窄人带浮层未验证。未做全新安装演练。详见 `.work/evidence-release-3.3.0/RELEASE_NOTES.md`。
+
+**偏差与残留**：`visual-gate` 本轮只走普通提交（`--visual --base=1bea078` 如预期报越界）；`compare` 插件只保留 `compare:v1` 算法与重定向；`onboarding-admin` 的 `renderAdmin` / `renderLogins` 已删除。
+
+**回退包**：`release/3.2.0/setup-3.2.0-x64.exe`，315,791,617 B，SHA-256 `70c63c49a28486fafc483cf11a3c469e2dc215451c43bdc59d2db107fc0b059c`；schema 未变，数据目录不需回滚。
