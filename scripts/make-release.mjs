@@ -9,7 +9,7 @@
 // 用法：node scripts/make-release.mjs [--verify]
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -125,6 +125,15 @@ const pkgDir = path.join(ROOT, "release/packages");
 const packages = existsSync(pkgDir)
   ? readdirSync(pkgDir).filter((n) => n.endsWith(".schedpkg")).sort()
   : [];
+// 归集目录是覆盖式的：源端已删掉/改名的包如果不清掉，旧包会一直留在本次发布里，
+// 导致 3.3.0 的清单里混进 3.2.0 的 compare-1.0.0 与 kernel-3.2.0。这里按当前源端集合对齐。
+const outPkgDir = path.join(OUT, "packages");
+if (existsSync(outPkgDir)) {
+  for (const name of readdirSync(outPkgDir)) {
+    if (!name.endsWith(".schedpkg") || packages.includes(name)) continue;
+    rmSync(path.join(outPkgDir, name), { force: true });
+  }
+}
 for (const name of packages) {
   if (copyInto(`release/packages/${name}`, `packages/${name}`)) copied.push(`packages/${name}`);
 }
