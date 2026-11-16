@@ -121,7 +121,7 @@ function connectionSection(cfg: { serverUrl: string; certFingerprint: string; da
     kind: "danger",
     onClick: () => {
       const agreed = window.confirm(
-        "将清空本机镜像并按游标 0 从服务器全量重拉。未上传的本地校对结果会被服务器现状覆盖，确定继续？",
+        "将清空本机镜像并按游标 0 从服务器全量重拉，未上传的本地校对结果会被服务器现状覆盖，确定继续？",
       );
       if (!agreed) return;
       const box = el("div", "k-state-slot");

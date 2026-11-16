@@ -1354,3 +1354,61 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 **审计方法**：`.work/page-audit.mjs` 连接 WebView2 CDP，遍历 document 与开放 Shadow Root，输出每页字号分布、按钮文案、品牌出现次数；改前改后各跑一遍。
 
 **门禁与发布（第二轮）**：typecheck 通过、676 passed、build 通过、run-all 7/7；安装包重打为 **315,791,617 B**，SHA-256 `70c63c49a28486fafc483cf11a3c469e2dc215451c43bdc59d2db107fc0b059c`，`make-release --verify` 一致；本机覆盖安装后 8 个页面实测字号均 ≤3 档、长名只在首页出现。
+
+---
+
+## WBET UI Redesign（2026-11-17）
+
+**性质**：UI、effect shell、静态内容与界面契约改造。服务器、Rust core、数据库 schema、同步协议、插件 ID 与路由命名空间均未改动。
+
+**基线**：分支 `redesign/ui-v4`，冻结提交 `0c323e6`（`chore(ui): freeze pre-redesign baseline`），上游 HEAD `2e7e12e`。基线证据 `.work/evidence-redesign-2026-11-17/baseline.md`。
+
+**实施顺序**（每阶段独立提交，门禁全绿后才进入下一阶段）
+
+| 阶段 | 提交 | 内容 |
+|---|---|---|
+| 0 | `0c323e6` | 冻结第三轮未提交改动，跑通类型、测试、构建与机械检查 |
+| 1 | `06a68e2` | token v4（纸灰/蓝/墨、直角、1px 线、无内容阴影）、kit 组件与图标集、九项目录 descriptor、状态带、壳层色场换手 |
+| 2 | `de0e31c` | 首页改为 wordmark + 副名 + 版画（零 CTA），新增使用说明（条件→对策+决策树）与深入了解 WBET（定位 FAQ） |
+| 3 | `e8d4726` | 课表视图两态、7 天 × N 带、双刻度、48px 密度、选人面板、状态恢复；删除四形态/缩放/发布页与旧渲染栈；UI 契约 v2 |
+| 4 | `6ba456e` | 导入页目标学期前置、三条路分级、上传前每次重算影响、学期记录、回执去版本号 |
+| 5 | `2b14e29` | 感想留言全局索引（core/index-view.ts）与同页详情；DETACHED 保留四项坐标 |
+| 6 | `e15bc8b` | 设置页合并账号、作息、连接、登录记录与管理员账号管理；旧 admin/logins 路由重定向 |
+| 7 | `3ec0e43` | 插件管理合并安装包校验；治理页改名 History of Democracy；退役卡片总站、独立比对页与旧发布入口 |
+| 8 | 本次提交 | 全量门禁、三档视口截图、键盘走查、文案扫描与证据归档 |
+
+**门禁实测（最终）**
+
+| 项 | 结果 |
+|---|---|
+| `npm --prefix frontend run typecheck` | 通过 |
+| `npm --prefix frontend run test` | 694 passed / 0 failed（66 文件） |
+| `npm --prefix frontend run build` | 通过 |
+| `node scripts/checks/run-all.mjs` | 7/7 通过（未使用 `--visual` 快速通道） |
+| `node scripts/checks/browser-smoke.mjs` | passed（title `WBET`，h1 非空，9 个目录项，无未捕获异常） |
+| `cargo test -p sched-client --lib --offline` | 17 passed |
+| `cargo test -p sched-client --test kernel_test --offline` | 18 passed |
+
+**键盘与交互证据**（`.work/keyboard-check.mjs`，真实课表页 + 假 Host）
+
+- 打开选人面板后焦点进入面板首个参与者按钮
+- Esc 关闭面板，`aria-expanded` 回到 `false`，焦点回到「选择参与者」
+- 单人课程块带 `role=button` 与 `data-sv-action=open-discussion`；多人时不带动作、无手型光标
+
+**截图证据**：`.work/evidence-redesign-2026-11-17/{1440x900,1024x768,767x900}/`，每个视口 12 张：首页、使用说明、深入了解 WBET、课表 1 人、课表 6 人、选人面板、导入首屏、感想留言索引、感想留言详情、设置、插件管理、治理记录。离线预览器在 `.work/preview/`（`schedule-live.ts` 用真页面 + 假 Host；`import-preview.ts`、`discussion-preview.ts`、`discussion-detail.ts` 为静态页面夹具）。
+
+**偏差与已知残留**
+
+1. **删除旧渲染栈**：`schedule-view/src/ui/{viewmodel,render-model,page-state(部分),components/**,publish-page}.ts` 与对应测试被删除或改写；旧形态测试改写成新规则测试（`presentation/presentation.test.ts` 覆盖 7 天 × N 带、1～6 人、重排、双刻度、48px、多人不可点、历史学期单人、无共同空闲、无发布修改控件）。
+2. **机械检查适配**：`scripts/checks/deps.mjs` 的检查对象从旧 components/viewmodel 改到 `ui/presentation`（规则本身未放宽：呈现层仍禁止 Host/registry/导航/组件依赖）。`visual-gate.mjs` 的 denylist 未改，本轮走普通提交，未使用 `--visual`。
+3. **开发模式会话**：`frontend/src/host.ts` 的浏览器回退会话补了 `id` 字段，使设置页在无 Tauri 的 dev 模式下也能进入已登录视图；不涉及生产路径。
+4. **onboarding-admin 旧渲染函数**：`renderAdmin` / `renderLogins` 已无路由可达（旧路径重定向到 `/settings`），实现暂时保留在文件内，避免一次性大段删除带来无关风险；后续可随插件清理删除。
+5. **未做的事**：未重打安装包、未改服务器、未做深色模式；未新增 Host API；未改插件 ID、路由命名空间与权限矩阵。
+
+**业务核对**（复用既有 core 与服务器语义，未改规则）
+
+- `08:45` 结束与 `08:45` 开始不算冲突：沿用 `core/time.ts` 区间比较，既有测试通过
+- 无数据不等于空闲：呈现层只画课程块，不生成空闲带或共同空闲清单
+- 一人缺作息整页节次轴：`presentation/geometry.ts` 轴判定 + 测试
+- 未发布不可选：`presentation/select.ts` 过滤 + 面板置灰原因 + 测试
+- 上传前核对等于 impact：`doUpload` 在上传前重新调用 `schedule-view:impact:v1`，不沿用预览结果
