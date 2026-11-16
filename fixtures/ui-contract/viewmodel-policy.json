@@ -1,22 +1,21 @@
 {
   "name": "viewmodel-policy",
-  "specRef": "SPEC-3.2 ADR-17 17.3/17.6；RenderPolicy 形态选择的单一来源用例",
-  "rule": "preferredForm !== auto 时 form = preferredForm（list 只能显式进入）；auto 时 logicalWidthPx < 768 → mobile；否则有作息 → week、无作息 → slot。边界：767=mobile，768/769=桌面。",
+  "version": "2",
+  "specRef": "UI_Redesign_Spec_2026-11-17 §3.4 / §3.3；响应式策略单一来源",
+  "rule": "课表始终是 7 天周表，不再有 mobile / list 形态。宽度只影响导航排布、人带宽与密度，不改变业务刻度。轴由数据决定：所有人有作息 → minutes；任一人缺作息 → slots。密度由人带宽决定：≥48px 显示课程名，<48px 只留色块与浮层。",
   "cases": [
-    { "case": "width-767-auto-with-config", "logicalWidthPx": 767, "preferredForm": "auto", "hasTimeConfig": true, "expectedForm": "mobile" },
-    { "case": "width-768-auto-with-config", "logicalWidthPx": 768, "preferredForm": "auto", "hasTimeConfig": true, "expectedForm": "week" },
-    { "case": "width-769-auto-with-config", "logicalWidthPx": 769, "preferredForm": "auto", "hasTimeConfig": true, "expectedForm": "week" },
-    { "case": "width-1200-auto-without-config", "logicalWidthPx": 1200, "preferredForm": "auto", "hasTimeConfig": false, "expectedForm": "slot" },
-    { "case": "width-767-auto-without-config", "logicalWidthPx": 767, "preferredForm": "auto", "hasTimeConfig": false, "expectedForm": "mobile" },
-    { "case": "width-1200-explicit-list", "logicalWidthPx": 1200, "preferredForm": "list", "hasTimeConfig": true, "expectedForm": "list" },
-    { "case": "width-767-explicit-list", "logicalWidthPx": 767, "preferredForm": "list", "hasTimeConfig": true, "expectedForm": "list" },
-    { "case": "width-767-explicit-slot", "logicalWidthPx": 767, "preferredForm": "slot", "hasTimeConfig": true, "expectedForm": "slot" },
-    { "case": "width-1200-explicit-mobile", "logicalWidthPx": 1200, "preferredForm": "mobile", "hasTimeConfig": true, "expectedForm": "mobile" },
-    { "case": "width-1-auto-with-config", "logicalWidthPx": 1, "preferredForm": "auto", "hasTimeConfig": true, "expectedForm": "mobile" }
+    { "case": "width-767-one-participant", "logicalWidthPx": 767, "participantCount": 1, "expectedForm": "week", "expectedAxis": "minutes", "expectedDensity": "full" },
+    { "case": "width-768-one-participant", "logicalWidthPx": 768, "participantCount": 1, "expectedForm": "week", "expectedAxis": "minutes", "expectedDensity": "full" },
+    { "case": "width-769-one-participant", "logicalWidthPx": 769, "participantCount": 1, "expectedForm": "week", "expectedAxis": "minutes", "expectedDensity": "full" },
+    { "case": "width-767-six-participants", "logicalWidthPx": 767, "participantCount": 6, "expectedForm": "week", "expectedAxis": "minutes", "expectedDensity": "compact" },
+    { "case": "width-1440-six-participants", "logicalWidthPx": 1440, "participantCount": 6, "expectedForm": "week", "expectedAxis": "minutes", "expectedDensity": "compact" },
+    { "case": "width-1440-three-participants", "logicalWidthPx": 1440, "participantCount": 3, "expectedForm": "week", "expectedAxis": "minutes", "expectedDensity": "full" },
+    { "case": "width-1200-without-config", "logicalWidthPx": 1200, "participantCount": 2, "expectedForm": "week", "expectedAxis": "slots", "expectedDensity": "full" }
   ],
   "invariants": {
-    "autoNeverProducesList": true,
-    "boundaryIsInclusiveBelow": "mobile ⟺ logicalWidthPx < 768",
-    "onlySelectedFormBuilt": true
+    "formIsAlwaysWeek": true,
+    "noMobileOrListForm": true,
+    "axisIndependentOfWidth": true,
+    "densityThresholdPx": 48
   }
 }

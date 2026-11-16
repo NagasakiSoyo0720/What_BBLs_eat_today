@@ -11,25 +11,31 @@ const COMPONENT_FORBIDDEN = [
   [/host\./, "组件不得直调 Host"],
 ];
 
-const VM_FORBIDDEN = [[/from\s+["'][^"']*\/components\//, "ViewModel 不得 import Component"]];
+const PRESENTATION_FORBIDDEN = [
+  [/from\s+["'][^"']*\/(host|registry)["']/, "呈现层不得 import Host/registry"],
+  [/ctx\.navigate/, "呈现层不得自行导航"],
+  [/host\./, "呈现层不得直调 Host"],
+  [/from\s+["'][^"']*\/components\//, "呈现层不得 import 组件"],
+];
 
 const PLUGIN_IDS = ["compare", "course-import", "discussion", "onboarding-admin", "schedule-view"];
 
 export function run() {
   const issues = [];
 
-  const componentsDir = join(ROOT, "plugins/builtin/schedule-view/src/ui/components");
-  for (const file of walk(componentsDir, (p) => p.endsWith(".ts") && !p.endsWith(".test.ts"))) {
+  // redesign 后课表视图的纯呈现层在 ui/presentation；渲染器只吃呈现模型，不读实体。
+  const presentationDir = join(ROOT, "plugins/builtin/schedule-view/src/ui/presentation");
+  for (const file of walk(presentationDir, (p) => p.endsWith(".ts") && !p.endsWith(".test.ts"))) {
     const text = read(file);
-    for (const [re, msg] of COMPONENT_FORBIDDEN) {
+    for (const [re, msg] of PRESENTATION_FORBIDDEN) {
       if (re.test(text)) issues.push(`${rel(file)}: ${msg}`);
     }
   }
 
-  const vmFile = join(ROOT, "plugins/builtin/schedule-view/src/ui/viewmodel.ts");
-  const vmText = read(vmFile);
-  for (const [re, msg] of VM_FORBIDDEN) {
-    if (re.test(vmText)) issues.push(`${rel(vmFile)}: ${msg}`);
+  // 纯渲染器不得直接读 Decoder 的领域数据。
+  const renderer = join(presentationDir, "view.ts");
+  if (COMPONENT_FORBIDDEN[0][0].test(read(renderer))) {
+    issues.push(`${rel(renderer)}: 组件不得 import Decoder`);
   }
 
   for (const id of PLUGIN_IDS) {

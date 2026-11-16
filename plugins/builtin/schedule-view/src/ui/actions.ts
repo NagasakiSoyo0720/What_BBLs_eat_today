@@ -1,9 +1,8 @@
-// Action dispatch 契约（ADR-17 17.4 / U3.4）。
-//
-// 组件只上送 `{actionId, payload}`；本模块把它翻译成「路由 / 刷新 / 页面 reducer」，
-// 是跨插件跳转的唯一出口——schedule-view 不再 import discussion 的内部模块。
+// Action dispatch 契约（redesign v4）：
+// 组件只上送 `{actionId, payload}`；本模块只翻译跨插件跳转，
+// 其余动作由课表页自身处理（学期、周次、参与者、面板）。
 
-import type { ScheduleActionId, UiAction } from "./viewmodel";
+import type { ScheduleActionId } from "./presentation/view";
 
 export type DispatchPlan =
   | { kind: "route"; path: string }
@@ -12,7 +11,7 @@ export type DispatchPlan =
 
 const STATIC_ROUTES: Partial<Record<ScheduleActionId, string>> = {
   "nav.time-config": "/plugins/schedule-view/time-config",
-  "nav.publish": "/plugins/schedule-view/publish",
+  "nav.import": "/plugins/course-import",
   "nav.login": "/login",
 };
 
@@ -23,7 +22,7 @@ function enc(value: string): string {
 /**
  * discussion 的公开路由约定（§6.6）：
  * `/plugins/discussion/s/{scheduleId}/e/{logicalEntryId}/d/{yyyy-MM-dd}`
- * 解析侧见 discussion 插件自身的 `parseDiscussionRoute`；本函数只按约定生成。
+ * 只按约定生成，不 import 其他插件的内部模块。
  */
 export function discussionDeepLink(instance: {
   scheduleId: string;
@@ -31,6 +30,11 @@ export function discussionDeepLink(instance: {
   entryDate: string;
 }): string {
   return `/plugins/discussion/s/${enc(instance.scheduleId)}/e/${enc(instance.logicalEntryId)}/d/${enc(instance.entryDate)}`;
+}
+
+export interface UiAction {
+  actionId: ScheduleActionId;
+  payload: Record<string, string | number | null>;
 }
 
 export interface DispatchContext {
@@ -41,20 +45,20 @@ export interface DispatchContext {
 export function planAction(action: UiAction, context: DispatchContext = {}): DispatchPlan {
   if (action.actionId === "refresh") return { kind: "refresh" };
 
-  if (action.actionId === "open-discussion") {
-    const scheduleId = context.scheduleId;
-    const logicalEntryId = action.payload.logicalEntryId;
-    const date = action.payload.date;
-    if (!scheduleId || typeof logicalEntryId !== "string" || typeof date !== "string") {
-      // 缺参数时不猜：交给页面 reducer 显示错误提示。
-      return { kind: "reducer" };
-    }
-    return {
-      kind: "route",
-      path: discussionDeepLink({ scheduleId, logicalEntryId, entryDate: date }),
-    };
-  }
-
   const path = STATIC_ROUTES[action.actionId];
-  return path ? { kind: "route", path } : { kind: "reducer" };
+  if (path) return { kind: "route", path };
+
+  if (action.actionId !== "open-discussion") return { kind: "reducer" };
+
+  const scheduleId = context.scheduleId;
+  const logicalEntryId = action.payload.logicalEntryId;
+  const date = action.payload.date;
+  if (!scheduleId || typeof logicalEntryId !== "string" || typeof date !== "string") {
+    // 缺参数时不猜：交回页面显示提示。
+    return { kind: "reducer" };
+  }
+  return {
+    kind: "route",
+    path: discussionDeepLink({ scheduleId, logicalEntryId, entryDate: date }),
+  };
 }

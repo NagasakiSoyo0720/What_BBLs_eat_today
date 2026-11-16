@@ -1,5 +1,4 @@
-// U0.3 契约表自洽性（应绿）：这些断言只读夹具与源码文本，
-// 不依赖 U3 实现，故在 U0 门禁里必须是绿的。
+// UI 契约表自洽性（redesign v4）：只读夹具与源码文本，不依赖 DOM。
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -20,34 +19,39 @@ const policy = load(contractDir, "viewmodel-policy.json");
 
 const actionIds = (actions.actions as Json[]).map((a) => a.actionId as string);
 
-describe("UI 契约表自洽（U0.3）", () => {
-  it("actions.json：actionId 唯一且与 D7 摘要清单一致", () => {
+describe("UI 契约表自洽（redesign v4）", () => {
+  it("actions.json：actionId 唯一，且与规格的动作全集一致", () => {
     expect(new Set(actionIds).size).toBe(actionIds.length);
     const required = [
       "refresh",
-      "filter.owner",
-      "filter.term",
-      "filter.version",
-      "filter.week",
-      "filter.weekday",
-      "filter.dateRange",
-      "filter.keyword",
-      "filter.clear",
-      "zoom.in",
-      "zoom.out",
-      "zoom.reset",
+      "schedule.term.change",
       "schedule.week.prev",
       "schedule.week.next",
       "schedule.week.today",
-      "schedule.view.form",
-      "schedule.pick.instance",
-      "mobile.day",
+      "participants.open",
+      "participants.close",
+      "participants.toggle",
       "open-discussion",
       "nav.time-config",
-      "nav.publish",
+      "nav.import",
       "nav.login",
     ];
     expect([...actionIds].sort()).toEqual([...required].sort());
+  });
+
+  it("已删除的旧动作不再出现在契约里", () => {
+    for (const gone of [
+      "filter.version",
+      "zoom.in",
+      "zoom.out",
+      "zoom.reset",
+      "schedule.view.form",
+      "mobile.day",
+      "schedule.pick.instance",
+      "nav.publish",
+    ]) {
+      expect(actionIds).not.toContain(gone);
+    }
   });
 
   it("actions.json 每项在 aria.json 有 action.<id>.label 文案", () => {
@@ -62,11 +66,29 @@ describe("UI 契约表自洽（U0.3）", () => {
     expect(values).toEqual(actionIds);
   });
 
-  it("data-sv 属性名全部使用 data-sv- 前缀，且四态槽为 status/notice/body", () => {
+  it("data-sv 属性名全部使用 data-sv- 前缀，四态槽为 status/notice/body", () => {
     for (const name of Object.keys(dataSv.attributes)) {
       expect(name.startsWith("data-sv-")).toBe(true);
     }
     expect(dataSv.attributes["data-sv-slot"].values).toEqual(["status", "notice", "body"]);
+    expect(dataSv.attributes["data-sv-region"].values).toEqual(["panel"]);
+  });
+
+  it("data-sv-component 只含 redesign 的十个组件", () => {
+    expect(dataSv.attributes["data-sv-component"].values).toEqual([
+      "schedule-toolbar",
+      "participant-key",
+      "week-grid",
+      "day-column",
+      "participant-band",
+      "entry-card",
+      "participant-panel",
+      "course-tooltip",
+      "notice-stack",
+      "state-slot",
+    ]);
+    expect(dataSv.attributes["data-sv-axis"].values).toEqual(["minutes", "slots"]);
+    expect(dataSv.attributes["data-sv-density"].values).toEqual(["full", "compact"]);
   });
 
   it("decode-whitelist：每个实体有主键定义，且 time_config_id 允许显式 null", () => {
@@ -97,15 +119,19 @@ describe("UI 契约表自洽（U0.3）", () => {
     expect(whitelist.unknownFields).toBe("ignore");
   });
 
-  it("viewmodel-policy：覆盖 767/768/769 边界且 auto 不产出 list", () => {
+  it("viewmodel-policy：覆盖 767/768/769，形态恒为 week，密度阈值 48", () => {
     const cases = policy.cases as Json[];
     const widths = new Set(cases.map((c) => c.logicalWidthPx));
     expect(widths.has(767)).toBe(true);
     expect(widths.has(768)).toBe(true);
     expect(widths.has(769)).toBe(true);
     for (const c of cases) {
-      if (c.preferredForm === "auto") expect(c.expectedForm).not.toBe("list");
+      expect(c.expectedForm).toBe("week");
+      expect(["minutes", "slots"]).toContain(c.expectedAxis);
+      expect(["full", "compact"]).toContain(c.expectedDensity);
     }
+    expect(policy.invariants.densityThresholdPx).toBe(48);
+    expect(policy.invariants.noMobileOrListForm).toBe(true);
   });
 
   it("decode-failures：五个失败码与未知实体分支各有夹具", () => {
@@ -123,12 +149,21 @@ describe("UI 契约表自洽（U0.3）", () => {
     expect(unknown.expected.throws).toBe(true);
   });
 
-  it("decoder/viewmodel/render-model 源码不含禁用 API", () => {
+  it("decoder / presentation 源码不含禁用 API", () => {
     const forbidden = [/\bDate\.now\s*\(/, /\bMath\.random\s*\(/, /\bdocument\./, /\bwindow\./, /\bfetch\s*\(/, /\blocalStorage\b/];
-    for (const file of ["decoder.ts", "viewmodel.ts", "render-model.ts"]) {
+    for (const file of ["decoder.ts", "presentation/state.ts", "presentation/select.ts", "presentation/geometry.ts", "presentation/view.ts"]) {
       const source = readFileSync(new URL(file, import.meta.url), "utf8");
       for (const pattern of forbidden) {
         expect(pattern.test(source), `${file} matches ${pattern}`).toBe(false);
+      }
+    }
+  });
+
+  it("页面源码不再保留四形态、缩放与版本发布路径", () => {
+    for (const file of ["schedule-page.ts", "shell.ts", "actions.ts"]) {
+      const source = readFileSync(new URL(file, import.meta.url), "utf8");
+      for (const word of ["preferredForm", "zoom", "mobile.day", "schedule.view.form", "nav.publish"]) {
+        expect(source.includes(word), `${file} still mentions ${word}`).toBe(false);
       }
     }
   });

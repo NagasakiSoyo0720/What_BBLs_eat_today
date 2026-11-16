@@ -1,4 +1,4 @@
-// U5.7：生命周期静态与桥接证据（Node 层）。
+// U5.7（redesign v4）：生命周期静态与桥接证据（Node 层）。
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -38,15 +38,20 @@ describe("路由 Promise 与 dispose 纪律（源码断言）", () => {
 
   it("路由回调把页面 Promise 交还，不再 void render*", () => {
     expect(indexSource).not.toMatch(/void\s+render/);
-    expect(indexSource).toContain("renderSchedulePage(ctx, root)");
+    expect(indexSource).toContain("renderSchedulePage(ctx, root, params.rest");
     expect(indexSource).toContain("disposeSchedulePage()");
   });
 
-  it("页面持有 signal/revision/dispose，写 DOM 前双检", () => {
-    expect(pageSource).toContain("AbortController");
-    expect(pageSource).toContain("shouldWriteDom(");
-    expect(pageSource).toContain("runtime.dispose");
-    expect(pageSource).toContain("runtime.unsubscribe?.()");
+  it("页面持有 disposed 守卫、cleanups 与退订", () => {
+    expect(pageSource).toContain("let disposed = false");
+    expect(pageSource).toContain("if (disposed) return");
+    expect(pageSource).toContain("const cleanups");
+    expect(pageSource).toContain("unsubscribe?.()");
+  });
+
+  it("历史学期路由从 params.rest 解析，仅恢复学期", () => {
+    expect(pageSource).toContain("termFromRest");
+    expect(pageSource).toContain("routeTerm");
   });
 
   it("host.onSync 契约为 Promise<Unsubscribe> 且实际桥接 listen", () => {

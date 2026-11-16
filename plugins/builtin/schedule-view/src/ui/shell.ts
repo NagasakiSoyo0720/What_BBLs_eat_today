@@ -1,21 +1,15 @@
-// 插件页面壳（§8.1：只做挂载、四态与导航；无业务规则）。
+// 插件页面壳（§8.1：只做挂载、四态与页面标题；无业务规则）。
+// redesign：取消“节次时间 / 版本与发布”子页签；作息编辑器归设置，发布归导入页。
 import type { PluginContext } from "../../../../../frontend/src/registry";
-import { el, notice } from "./dom";
 import { PLUGIN_CSS } from "./styles";
-
-/** 壳只关心「是否登录」与「本地是否有课表」，不依赖 data.ts 的完整归一化结果。 */
-export interface LoginProbe {
-  currentUser: { id: string } | null;
-  schedules: readonly unknown[];
-}
 
 export type Tab = "view" | "config" | "publish";
 
-// 子页面入口：不再放「课表」自身，避免与左侧导航的「课表」重复同一目标。
-const TABS: Array<{ id: Tab; label: string; path: string }> = [
-  { id: "config", label: "节次时间", path: "/plugins/schedule-view/time-config" },
-  { id: "publish", label: "版本与发布", path: "/plugins/schedule-view/publish" },
-];
+const TITLES: Record<Tab, string> = {
+  view: "课表视图",
+  config: "我的作息",
+  publish: "导入课表",
+};
 
 export interface PageFrame {
   surface: ShadowRoot;
@@ -29,28 +23,29 @@ export function mountPage(ctx: PluginContext, root: HTMLElement, active: Tab): P
   style.textContent = PLUGIN_CSS;
   surface.shadow.appendChild(style);
 
-  const header = el("header", "sv-header");
-  header.appendChild(el("h1", "", "课表"));
-  const tabs = el("nav", "sv-tabs");
-  tabs.setAttribute("aria-label", "课表子页面");
-  for (const tab of TABS) {
-    const a = el("a", "sv-tab", tab.label);
-    a.href = `#${tab.path}`;
-    if (tab.id === active) a.setAttribute("aria-current", "page");
-    tabs.appendChild(a);
-  }
-  header.appendChild(tabs);
+  const header = document.createElement("header");
+  header.className = "sv-header";
+  const title = document.createElement("h1");
+  title.textContent = TITLES[active];
+  header.appendChild(title);
   surface.root.appendChild(header);
 
-  const content = el("div", "sv-content");
+  const content = document.createElement("div");
+  content.className = "sv-content";
   surface.root.appendChild(content);
   return { surface: surface.shadow, content };
+}
+
+/** 壳只关心「是否登录」与「本地是否有课表」，不依赖完整归一化结果。 */
+export interface LoginProbe {
+  currentUser: { id: string } | null;
+  schedules: readonly unknown[];
 }
 
 /**
  * C-4：未登录时的处理。
  * 有本机缓存就降级为「离线只读」——断网时用户仍然要能看自己的课表，
- * 一律退回"尚未登录"会把已同步的数据凭空藏起来。
+ * 一律退回“尚未登录”会把已同步的数据凭空藏起来。
  */
 export async function requireLogin(
   ctx: PluginContext,
@@ -67,20 +62,14 @@ export async function requireLogin(
     } catch {
       cutoff = "数据截至上次同步";
     }
-    content.appendChild(
-      notice(
-        "warn",
-        `离线只读：尚未登录，以下内容来自本机缓存（${cutoff}）。需要发布或编辑请先登录。`,
-      ),
-    );
+    const note = document.createElement("p");
+    note.className = "sv-notice";
+    note.textContent = `离线只读：尚未登录，以下内容来自本机缓存（${cutoff}）`;
+    content.appendChild(note);
     return true;
   }
-  ctx.states.renderEmpty(
-    content,
-    "尚未登录",
-    "登录后即可查看课表、编辑节次时间并发布版本。",
-    "去登录",
-    () => ctx.navigate("/login"),
+  ctx.states.renderEmpty(content, "尚未登录", "登录后可以编辑自己的作息", "去登录", () =>
+    ctx.navigate("/login"),
   );
   return false;
 }

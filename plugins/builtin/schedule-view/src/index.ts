@@ -3,7 +3,6 @@ import * as pluginRegistry from "../../../../frontend/src/registry";
 import { registerPlugin } from "../../../../frontend/src/registry";
 import { ALGORITHM_IMPACT, ALGORITHM_PUBLISH, type AlgorithmRegistrar } from "./core/algorithms";
 import { registerScheduleAlgorithms } from "./ui/algorithm-provider";
-import { renderPublishPage } from "./ui/publish-page";
 import { disposeSchedulePage, renderSchedulePage } from "./ui/schedule-page";
 import { renderTimeConfigPage } from "./ui/time-config-page";
 
@@ -28,16 +27,19 @@ registerPlugin({
     const registrar = algorithmRegistrar();
     if (registrar) registerScheduleAlgorithms(registrar, ctx.host);
 
-    ctx.registerNav({ label: "课表", path: "/plugins/schedule-view" });
+    ctx.registerNav({ label: "课表视图", path: "/plugins/schedule-view" });
     // §17.7：路由回调必须把页面 Promise 交还路由器（禁止 void 丢弃）。
     ctx.registerRoute("/plugins/schedule-view/time-config", (root) => {
       disposeSchedulePage();
       return renderTimeConfigPage(ctx, root);
     });
-    ctx.registerRoute("/plugins/schedule-view/publish", (root) => {
+    // 发布入口退役：统一由「课表的导入、修改和记录」承接（D-79 / D-86）。
+    ctx.registerRoute("/plugins/schedule-view/publish", () => {
       disposeSchedulePage();
-      return renderPublishPage(ctx, root);
+      ctx.navigate("/plugins/course-import");
     });
-    ctx.registerRoute("/plugins/schedule-view", (root) => renderSchedulePage(ctx, root));
+    ctx.registerRoute("/plugins/schedule-view", (root, params) =>
+      renderSchedulePage(ctx, root, params.rest ?? "/"),
+    );
   },
 });

@@ -1,6 +1,6 @@
 {
-  "version": "1",
-  "specRef": "SPEC-3.2 ADR-17 17.4；本表完整清单为 D7 机械检查的唯一规范枚举，其余文档处均为摘要",
+  "version": "2",
+  "specRef": "UI_Redesign_Spec_2026-11-17 §3.4；课表视图动作全集（redesign v4）",
   "payloadTypes": {
     "string": "非空字符串",
     "number": "有限数字",
@@ -10,48 +10,20 @@
   },
   "actions": [
     { "actionId": "refresh", "payload": {}, "handledBy": "shell", "ariaKey": "action.refresh.label" },
-    { "actionId": "filter.owner", "payload": { "ownerId": "string" }, "handledBy": "reducer", "ariaKey": "action.filter.owner.label" },
-    { "actionId": "filter.term", "payload": { "termName": "string" }, "handledBy": "reducer", "ariaKey": "action.filter.term.label" },
-    { "actionId": "filter.version", "payload": { "version": "nullableNumber" }, "handledBy": "reducer", "ariaKey": "action.filter.version.label" },
-    { "actionId": "filter.week", "payload": { "weekNo": "nullableNumber" }, "handledBy": "reducer", "ariaKey": "action.filter.week.label" },
-    { "actionId": "filter.weekday", "payload": { "weekday": "nullableNumber" }, "handledBy": "reducer", "ariaKey": "action.filter.weekday.label" },
-    { "actionId": "filter.dateRange", "payload": { "from": "nullableString", "to": "nullableString" }, "handledBy": "reducer", "ariaKey": "action.filter.dateRange.label" },
-    { "actionId": "filter.keyword", "payload": { "keyword": "string" }, "handledBy": "reducer", "ariaKey": "action.filter.keyword.label" },
-    { "actionId": "filter.clear", "payload": {}, "handledBy": "reducer", "ariaKey": "action.filter.clear.label" },
-    { "actionId": "zoom.in", "payload": {}, "handledBy": "reducer", "ariaKey": "action.zoom.in.label" },
-    { "actionId": "zoom.out", "payload": {}, "handledBy": "reducer", "ariaKey": "action.zoom.out.label" },
-    { "actionId": "zoom.reset", "payload": {}, "handledBy": "reducer", "ariaKey": "action.zoom.reset.label" },
+    { "actionId": "schedule.term.change", "payload": { "termName": "string" }, "handledBy": "reducer", "ariaKey": "action.schedule.term.change.label" },
     { "actionId": "schedule.week.prev", "payload": {}, "handledBy": "reducer", "ariaKey": "action.schedule.week.prev.label" },
     { "actionId": "schedule.week.next", "payload": {}, "handledBy": "reducer", "ariaKey": "action.schedule.week.next.label" },
     { "actionId": "schedule.week.today", "payload": {}, "handledBy": "reducer", "ariaKey": "action.schedule.week.today.label" },
-    {
-      "actionId": "schedule.view.form",
-      "payload": { "form": "enum" },
-      "enumValues": { "form": ["week", "slot", "mobile", "list"] },
-      "handledBy": "reducer",
-      "ariaKey": "action.schedule.view.form.label"
-    },
-    {
-      "actionId": "schedule.pick.instance",
-      "payload": { "logicalEntryId": "string", "weekNo": "number" },
-      "handledBy": "reducer",
-      "ariaKey": "action.schedule.pick.instance.label"
-    },
-    { "actionId": "mobile.day", "payload": { "weekday": "number" }, "handledBy": "reducer", "ariaKey": "action.mobile.day.label" },
-    {
-      "actionId": "open-discussion",
-      "payload": { "logicalEntryId": "string", "date": "string" },
-      "handledBy": "shell",
-      "ariaKey": "action.open-discussion.label",
-      "routeTemplate": "#/plugins/discussion/entry?entry={logicalEntryId}&date={date}"
-    },
+    { "actionId": "participants.open", "payload": {}, "handledBy": "reducer", "ariaKey": "action.participants.open.label" },
+    { "actionId": "participants.close", "payload": {}, "handledBy": "reducer", "ariaKey": "action.participants.close.label" },
+    { "actionId": "participants.toggle", "payload": { "userId": "string" }, "handledBy": "reducer", "ariaKey": "action.participants.toggle.label" },
+    { "actionId": "open-discussion", "payload": { "logicalEntryId": "string", "date": "string" }, "handledBy": "shell", "ariaKey": "action.open-discussion.label", "routeTemplate": "#/plugins/discussion/s/{scheduleId}/e/{logicalEntryId}/d/{date}" },
     { "actionId": "nav.time-config", "payload": {}, "handledBy": "shell", "ariaKey": "action.nav.time-config.label", "routeTemplate": "#/plugins/schedule-view/time-config" },
-    { "actionId": "nav.publish", "payload": {}, "handledBy": "shell", "ariaKey": "action.nav.publish.label", "routeTemplate": "#/plugins/schedule-view/publish" },
+    { "actionId": "nav.import", "payload": {}, "handledBy": "shell", "ariaKey": "action.nav.import.label", "routeTemplate": "#/plugins/course-import" },
     { "actionId": "nav.login", "payload": {}, "handledBy": "shell", "ariaKey": "action.nav.login.label", "routeTemplate": "#/login" }
   ],
   "dispatch": {
-    "nav.*": "ctx.navigate(actions.json.routeTemplate)",
-    "open-discussion": "shell 按 discussion 公开路由约定生成深链；禁止 import discussion 内部模块",
-    "其余": "页面 reducer 更新 ScheduleViewState"
+    "nav.* / open-discussion": "ctx.navigate(actions.json.routeTemplate)；禁止 import 其他插件的内部模块",
+    "其余": "页面 reducer 更新课表呈现状态（学期、周次、有序参与者、面板开合）"
   }
 }

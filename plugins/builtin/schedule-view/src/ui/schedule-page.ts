@@ -1,55 +1,46 @@
-// 课表页 effect shell（ADR-17 17.1/17.7 / U3.6+U5）：
-// Host raw → Decoder → DomainData → ViewModel → RenderModel → 组件字符串渲染。
-// 壳只做取数、订阅、dispatch、生命周期与焦点/滚动恢复，不含业务规则。
+// 课表页 effect shell（redesign）：取数、状态恢复、dispatch、生命周期。
+// 呈现全部由 ui/presentation 的纯函数产出；壳不计算几何、不改业务数据。
 
 import type { PluginContext } from "../../../../../frontend/src/registry";
 import type { Schedule } from "../core/types";
 import { resolveEntryDate } from "../core/dates";
-import { discussionDeepLink, planAction } from "./actions";
-import { renderSurface, renderInstancePicker } from "./components";
-import {
-  decodeRows,
-  decodeUser,
-  type DecodeFailure,
-  type DiscussionRow,
-  type DomainData,
-  type ScheduleEntryRow,
-  type TimeSlotRow,
-  type UserRow,
-  type WeekRow,
-} from "./decoder";
-import { focusSelectorFor, reduceUiAction, restoreViewState, shouldWriteDom } from "./page-state";
-import { toRenderModel } from "./render-model";
+import { discussionDeepLink } from "./actions";
+import { decodeRows, decodeUser, type DecodeFailure, type DiscussionRow, type DomainData, type ScheduleEntryRow, type TimeSlotRow, type UserRow, type WeekRow } from "./decoder";
 import { mountPage } from "./shell";
 import {
-  buildSchedulePageViewModel,
+  buildAxis,
+  bandWidthPx,
+  densityFor,
+  layoutWeek,
+} from "./presentation/geometry";
+import {
+  buildColumns,
+  currentTermOf,
+  participantOptions,
+  scheduleOf,
+  termOptions,
+} from "./presentation/select";
+import {
+  VIEW_STATE_KEY,
+  clampWeek,
+  decodePreference,
   deriveCurrentWeek,
+  emptyPreference,
+  encodePreference,
   formatLocalIso,
-  type ScheduleActionId,
-  type ScheduleViewState,
-  type UiAction,
-} from "./viewmodel";
+  singleParticipant,
+  toggleParticipant,
+  type SchedulePreference,
+} from "./presentation/state";
+import { renderScheduleView, type ScheduleActionId, type ScheduleViewModel } from "./presentation/view";
 
 const PLUGIN_ID = "schedule-view";
-const VIEW_STATE_KEY = "view-state:v1";
 
-/** 页面代次：每次进入页面递增；异步续段写 DOM 前必须核对（17.7）。 */
-let revisionCounter = 0;
-/** 上一次页面的 dispose；路由离开时路由器不会回调，靠下一次进入时收尾。 */
 let activeDispose: (() => void) | null = null;
 
-/** 供 index.ts 在其他课表子页面前调用：确保旧页面资源被释放。 */
 export function disposeSchedulePage(): void {
   activeDispose?.();
   activeDispose = null;
-}
-
-interface PageRuntime {
-  revision: number;
-  controller: AbortController;
-  unsubscribe: (() => void) | null;
-  dispose: () => void;
-  disposed: boolean;
 }
 
 async function loadDomain(ctx: PluginContext): Promise<DomainData> {
@@ -100,309 +91,360 @@ async function loadDomain(ctx: PluginContext): Promise<DomainData> {
   };
 }
 
-function pickSchedule(domain: DomainData, ownerId: string, termName: string): Schedule | undefined {
-  const mine = domain.schedules.filter(
-    (s) => s.owner_id === ownerId && (termName === "" || s.term_name === termName),
-  );
-  return (
-    mine.find((s) => s.status === "published" && s.is_current) ??
-    mine.find((s) => s.status === "published") ??
-    mine[0]
-  );
-}
-
 function todayWeekday(): number {
   const day = new Date().getDay();
   return day === 0 ? 7 : day;
 }
 
-/** 本机时区的 ISO 时间：本周/今天按用户当地时间判定，用 UTC 会在地日界处错一周。 */
-function nowIso(): string {
-  return formatLocalIso(new Date());
+/** 路由：/t/{encodeURIComponent(term)} → 学期名；只恢复学期，不触碰其他偏好。 */
+export function termFromRest(rest: string): string | null {
+  const m = /^\/t\/([^/]+)\/?$/.exec(rest);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
 }
 
-export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement): Promise<void> {
+export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, rest = "/"): Promise<void> {
   disposeSchedulePage();
 
-  const revision = ++revisionCounter;
-  const controller = new AbortController();
   let disposed = false;
-  const runtime: PageRuntime = {
-    revision,
-    controller,
-    unsubscribe: null,
-    disposed: false,
-    dispose: () => {
-      if (runtime.disposed) return;
-      runtime.disposed = true;
-      controller.abort();
-      try {
-        runtime.unsubscribe?.();
-      } catch {
-        // 退订失败不应阻塞离开页面。
-      }
-      runtime.unsubscribe = null;
-      if (activeDispose === runtime.dispose) activeDispose = null;
-    },
+  let unsubscribe: (() => void) | null = null;
+  const cleanups: Array<() => void> = [];
+  const dispose = (): void => {
+    if (disposed) return;
+    disposed = true;
+    unsubscribe?.();
+    unsubscribe = null;
+    for (const fn of cleanups.splice(0)) fn();
+    if (activeDispose === dispose) activeDispose = null;
   };
-  activeDispose = runtime.dispose;
+  activeDispose = dispose;
 
   const { content } = mountPage(ctx, root, "view");
-  const slots = {
-    status: document.createElement("div"),
-    notice: document.createElement("div"),
-    body: document.createElement("div"),
-    picker: document.createElement("div"),
-  };
-  slots.status.dataset.svSlot = "status";
-  slots.notice.dataset.svSlot = "notice";
-  slots.body.dataset.svSlot = "body";
-  content.append(slots.status, slots.notice, slots.body, slots.picker);
-  slots.status.innerHTML = '<p role="status" class="sv-meta">正在加载课表…</p>';
+  const statusSlot = document.createElement("div");
+  statusSlot.dataset.svSlot = "status";
+  const noticeSlot = document.createElement("div");
+  noticeSlot.dataset.svSlot = "notice";
+  const bodySlot = document.createElement("div");
+  bodySlot.dataset.svSlot = "body";
+  const panelSlot = document.createElement("div");
+  panelSlot.dataset.svRegion = "panel";
+  content.append(statusSlot, noticeSlot, bodySlot, panelSlot);
+  statusSlot.innerHTML = '<p class="sv-meta" role="status">正在加载课表…</p>';
 
   let domain: DomainData;
   try {
     domain = await loadDomain(ctx);
   } catch (error) {
-    if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
-    slots.status.replaceChildren();
-    ctx.states.renderError(slots.status, {
+    if (disposed) return;
+    statusSlot.replaceChildren();
+    ctx.states.renderError(statusSlot, {
       what: "课表数据加载失败",
       why: error instanceof Error ? error.message : String(error),
       action: "重试",
-      onAction: () => void renderSchedulePage(ctx, root),
+      onAction: () => void renderSchedulePage(ctx, root, rest),
     });
     return;
   }
-  if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
+  if (disposed) return;
 
-  // 未登录：有本机缓存则离线只读，否则给登录入口。
-  if (!domain.currentUser && domain.schedules.length === 0) {
-    slots.status.replaceChildren();
-    ctx.states.renderEmpty(
-      slots.status,
-      "尚未登录",
-      "登录后即可查看课表、编辑节次时间并发布版本。",
-      "去登录",
-      () => ctx.navigate("/login"),
-    );
-    return;
-  }
+  const current = domain.currentUser;
+  const currentUserId = current?.id ?? "";
+  // 未登录但本机有已同步课表时，按缓存的主人只读呈现，不把已有数据凭空藏起来。
+  const ownerId = currentUserId || domain.schedules.find((s) => s.status === "published")?.owner_id || "";
+  const currentTerm = ownerId ? currentTermOf(domain, ownerId) : "";
+  const terms = ownerId ? termOptions(domain, ownerId) : [];
+  const routeTerm = termFromRest(rest);
 
-  const ownerId = domain.currentUser?.id ?? domain.schedules[0]?.owner_id ?? "";
-  let schedule = pickSchedule(domain, ownerId, "");
+  let pref: SchedulePreference = emptyPreference(ownerId);
   const saved = await ctx.host.dataStoreGet(PLUGIN_ID, VIEW_STATE_KEY).catch(() => null);
-  const now = nowIso();
-  const innerWidth = window.innerWidth;
-  const totalWeeks = Math.max(1, schedule?.total_weeks ?? 1);
-  const currentWeek = schedule ? (deriveCurrentWeek(now, schedule.term_start_date ?? "") ?? 1) : 1;
-  let dataAsOfLabel = "";
-  try {
-    const status = await ctx.host.syncStatus();
-    dataAsOfLabel = status.lastSyncAt ? status.lastSyncAt.replace("T", " ").replace(/\.\d+Z$/, "") : "";
-  } catch {
-    dataAsOfLabel = "";
-  }
+  const restored = decodePreference(saved);
+  if (restored) pref = restored;
 
-  const base: ScheduleViewState = {
-    ownerId,
-    termName: schedule?.term_name ?? "",
-    scheduleVersion: schedule?.version ?? null,
-    weekNo: currentWeek,
-    weekday: todayWeekday(),
-    keyword: "",
-    zoom: 1,
-    preferredForm: "auto",
-    logicalWidthPx: innerWidth,
-    dataAsOfLabel: dataAsOfLabel || null,
-    mobileDay: null,
-    revision,
+  let termName = routeTerm && terms.some((t) => t.termName === routeTerm) ? routeTerm : pref.termName;
+  if (!terms.some((t) => t.termName === termName)) termName = currentTerm;
+
+  let participantIds = pref.participantIds.filter((id) => domain.users.some((u) => u.id === id));
+  if (participantIds.length === 0 && ownerId) participantIds = [ownerId];
+
+  const now = formatLocalIso(new Date());
+  let panelOpen = false;
+
+  const scheduleFor = (): Schedule | null =>
+    ownerId && termName ? scheduleOf(domain, ownerId, termName) : null;
+
+  const baselineWeek = (): number => {
+    const schedule = scheduleFor();
+    if (!schedule) return 1;
+    const derived = deriveCurrentWeek(now, schedule.term_start_date ?? "");
+    return derived && derived > 0 ? derived : 1;
   };
-  let view = restoreViewState(saved, base);
-  if (view.ownerId === "") view = { ...view, ownerId };
-  if (view.termName === "" && schedule) view = { ...view, termName: schedule.term_name };
 
-  const persist = (next: ScheduleViewState): void => {
+  let weekNo = clampWeek(pref.weekNo || baselineWeek(), scheduleFor()?.total_weeks ?? 1);
+
+  const persist = (): void => {
     void ctx.host
-      .dataStoreSet(PLUGIN_ID, VIEW_STATE_KEY, {
-        ownerId: next.ownerId,
-        termName: next.termName,
-        weekNo: next.weekNo,
-        weekday: next.weekday,
-        keyword: next.keyword,
-        zoom: next.zoom,
-        preferredForm: next.preferredForm,
-        mobileDay: next.mobileDay,
-      })
+      .dataStoreSet(
+        PLUGIN_ID,
+        VIEW_STATE_KEY,
+        encodePreference({ termName, weekNo, participantIds }),
+      )
       .catch(() => {
-        // 偏好写不进去只影响下次恢复，不影响当前页面。
+        // 偏好写不进去只影响下次恢复，不影响当前画面。
       });
   };
 
-  const draw = (): void => {
-    if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
-    schedule = pickSchedule(domain, view.ownerId, view.termName) ?? schedule;
-    const nextView: ScheduleViewState = {
-      ...view,
-      logicalWidthPx: window.innerWidth,
-      dataAsOfLabel: view.dataAsOfLabel,
-      revision: runtime.revision,
+  const buildModel = (): ScheduleViewModel => {
+    const schedule = scheduleFor();
+    const historyMode = termName !== "" && termName !== currentTerm;
+    const columns = ownerId ? buildColumns(domain, termName, participantIds, currentTerm) : [];
+    const axis = buildAxis(domain, columns);
+    const totalWeeks = Math.max(1, schedule?.total_weeks ?? 1);
+    const availableWidth = content.clientWidth || Math.max(640, window.innerWidth - 280);
+    const dayArea = Math.max(320, availableWidth - 56);
+    const density = densityFor(bandWidthPx(dayArea, Math.max(1, columns.length)));
+    const days = schedule
+      ? layoutWeek(domain, columns, weekNo, axis)
+      : [];
+    const notices: string[] = [];
+    if (!currentUserId && domain.schedules.length > 0) {
+      notices.push("离线只读：尚未登录，以下内容来自本机缓存");
+    }
+    if (domain.decodeFailures.length > 0) {
+      notices.push(`有 ${domain.decodeFailures.length} 条数据未能载入，已跳过`);
+    }
+    const hasAny = Boolean(schedule) && columns.some((c) => c.available);
+    const phase: ScheduleViewModel["phase"] = !ownerId
+      ? "not-logged-in"
+      : terms.length === 0
+        ? "no-term"
+        : !schedule
+          ? "no-term"
+          : hasAny
+            ? "ready"
+            : "empty";
+    return {
+      phase,
+      termName,
+      termOptions: terms,
+      totalWeeks,
+      weekNo,
+      currentWeek: baselineWeek(),
+      todayWeekday: todayWeekday(),
+      termStartDate: schedule?.term_start_date ?? "",
+      columns,
+      options: ownerId ? participantOptions(domain, termName) : [],
+      panelOpen,
+      axis,
+      density,
+      days: phase === "ready" ? days : [],
+      notices,
+      decodeFailureCount: domain.decodeFailures.length,
+      historyMode,
+      canRefresh: true,
     };
-    const focused =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement.getAttribute("data-sv-focus-key")
-        : null;
-    const previousWrap = slots.body.querySelector<HTMLElement>(".sv-week-wrap");
-    const scrollTop = previousWrap ? previousWrap.scrollTop : 0;
-
-    const vm = buildSchedulePageViewModel(domain, now, nextView, null);
-    const rm = toRenderModel(vm);
-    const html = renderSurface(rm);
-    slots.status.innerHTML = html.status;
-    slots.notice.innerHTML = html.notice;
-    slots.body.innerHTML = html.body;
-    slots.picker.innerHTML = html.picker;
-    persist(nextView);
-
-    if (focused) {
-      const selector = focusSelectorFor(focused);
-      const target = selector ? slots.body.querySelector<HTMLElement>(selector) : null;
-      if (target) {
-        target.focus();
-      } else {
-        const fallback = slots.body.querySelector<HTMLElement>("[data-sv-component='schedule-meta-bar']");
-        fallback?.setAttribute("tabindex", "-1");
-        fallback?.focus();
-      }
-    }
-    const nextWrap = slots.body.querySelector<HTMLElement>(".sv-week-wrap");
-    if (nextWrap) nextWrap.scrollTop = scrollTop;
   };
 
-  const readAction = (target: HTMLElement): UiAction | null => {
-    const actionId = target.getAttribute("data-sv-action");
-    if (!actionId) return null;
-    const payload: Record<string, string | number | null> = {};
-    const form = target.getAttribute("data-sv-form");
-    if (form) payload.form = form;
-    const weekday = target.getAttribute("data-sv-weekday");
-    if (weekday) payload.weekday = Number(weekday);
-    const entry = target.getAttribute("data-sv-entry");
-    if (entry) payload.logicalEntryId = entry;
-    const week = target.getAttribute("data-sv-week");
-    if (week) payload.weekNo = Number(week);
-    return { actionId: actionId as ScheduleActionId, payload };
+  const focusKeyOf = (el: Element | null): string | null => {
+    if (!(el instanceof HTMLElement)) return null;
+    const action = el.getAttribute("data-sv-action");
+    if (action) return `action:${action}:${el.getAttribute("data-sv-user") ?? ""}`;
+    const entry = el.getAttribute("data-sv-entry");
+    return entry ? `entry:${entry}` : null;
   };
 
-  const refreshData = async (): Promise<void> => {
-    try {
-      const next = await loadDomain(ctx);
-      if (!shouldWriteDom(runtime.revision, revisionCounter, controller.signal.aborted)) return;
-      domain = next;
-      draw();
-    } catch {
-      // 刷新失败保留当前画面；连接状态由壳层状态栏展示。
-    }
+  const restoreFocus = (key: string | null): void => {
+    if (!key) return;
+    const selector = `[data-sv-action="${key.split(":")[1]}"]`;
+    const target =
+      key.startsWith("entry:")
+        ? bodySlot.querySelector<HTMLElement>(`[data-sv-entry="${CSS.escape(key.slice(6))}"]`)
+        : bodySlot.querySelector<HTMLElement>(selector) ?? panelSlot.querySelector<HTMLElement>(selector);
+    target?.focus();
   };
 
-  const handle = (action: UiAction): void => {
-    if (action.actionId !== "schedule.pick.instance") slots.picker.innerHTML = "";
-    if (action.actionId === "refresh") {
-      void refreshData();
-      return;
-    }
-    if (action.actionId === "schedule.pick.instance") {
-      const logicalEntryId = String(action.payload.logicalEntryId ?? "");
-      const weekNo = Number(action.payload.weekNo ?? 0);
-      const entry = domain.entries.find((e) => e.logical_entry_id === logicalEntryId);
-      if (!schedule || !entry || weekNo < 1) return;
-      const date = resolveEntryDate(schedule.term_start_date ?? "", weekNo, entry.weekday);
-      if (!date) return;
-      slots.picker.innerHTML = "";
-      ctx.navigate(discussionDeepLink({ scheduleId: schedule.id, logicalEntryId, entryDate: date }));
-      return;
-    }
-    if (action.actionId === "open-discussion") {
-      const logicalEntryId = String(action.payload.logicalEntryId ?? "");
-      const entry = domain.entries.find((e) => e.logical_entry_id === logicalEntryId);
-      if (!schedule || !entry) return;
-      const weeks = domain.weeks
-        .filter((w) => w.entry_id === entry.id)
-        .map((w) => w.week_no)
-        .sort((a, b) => a - b);
-      // C7：「全部周」下多教学周课程必须先选发生实例，禁止静默取 weeks[0]。
-      if (view.weekNo === 0 && weeks.length > 1) {
-        slots.picker.innerHTML = renderInstancePicker({
-          title: `${entry.course_name}：选择上课周次`,
-          options: weeks.map((weekNo) => {
-            const date = resolveEntryDate(schedule!.term_start_date ?? "", weekNo, entry.weekday);
-            return {
-              logicalEntryId,
-              weekNo,
-              label: `第 ${weekNo} 周`,
-              dateLabel: date ? date.slice(5) : "",
-            };
-          }),
-        });
-        return;
-      }
-      const weekNo = view.weekNo === 0 ? (weeks[0] ?? 1) : view.weekNo;
-      const date = resolveEntryDate(schedule.term_start_date ?? "", weekNo, entry.weekday);
-      if (!date) {
-        slots.notice.innerHTML = `<div class="sv-notice sv-notice-warning" role="status">这门课没有可定位的日期（缺少学期起始日或周次），无法打开讨论页。</div>`;
-        return;
-      }
-      ctx.navigate(
-        discussionDeepLink({
-          scheduleId: schedule.id,
-          logicalEntryId,
-          entryDate: date,
-        }),
+  const draw = (): void => {
+    if (disposed) return;
+    const schedule = scheduleFor();
+    if (schedule) weekNo = clampWeek(weekNo, schedule.total_weeks);
+    if (termName !== currentTerm) participantIds = singleParticipant(participantIds, ownerId);
+    const focusKey = focusKeyOf(content.querySelector(":focus"));
+    const scrollTop = bodySlot.querySelector<HTMLElement>(".sv-grid-scroll")?.scrollTop ?? 0;
+    const vm = buildModel();
+    const surfaces = renderScheduleView(vm);
+    statusSlot.innerHTML = surfaces.status;
+    noticeSlot.innerHTML = surfaces.notice;
+    bodySlot.innerHTML = surfaces.body;
+    panelSlot.innerHTML = surfaces.panel;
+
+    const scroller = bodySlot.querySelector<HTMLElement>(".sv-grid-scroll");
+    if (scroller) scroller.scrollTop = scrollTop;
+    persist();
+    restoreFocus(focusKey);
+  };
+
+  const navigateRoute = (path: string): void => {
+    ctx.navigate(path);
+    dispose();
+  };
+
+  const openDiscussion = (logicalEntryId: string): void => {
+    const schedule = scheduleFor();
+    const entry = domain.entries.find((e) => e.logical_entry_id === logicalEntryId);
+    if (!schedule || !entry) return;
+    const weeks = domain.weeks
+      .filter((w) => w.entry_id === entry.id)
+      .map((w) => w.week_no)
+      .sort((a, b) => a - b);
+    const instanceWeek = weeks.includes(weekNo) ? weekNo : (weeks[0] ?? weekNo);
+    const date = resolveEntryDate(schedule.term_start_date ?? "", instanceWeek, entry.weekday);
+    if (!date) {
+      noticeSlot.insertAdjacentHTML(
+        "afterbegin",
+        '<p class="sv-notice" role="status">这门课没有可定位的日期，无法打开感想留言</p>',
       );
       return;
     }
+    navigateRoute(discussionDeepLink({ scheduleId: schedule.id, logicalEntryId, entryDate: date }));
+  };
 
-    const plan = planAction(action, { scheduleId: schedule?.id });
-    if (plan.kind === "route") {
-      ctx.navigate(plan.path);
-      return;
+  const dispatch = (actionId: ScheduleActionId, target: HTMLElement, value?: string): void => {
+    switch (actionId) {
+      case "refresh": {
+        void loadDomain(ctx)
+          .then((next) => {
+            if (disposed) return;
+            domain = next;
+            draw();
+          })
+          .catch(() => {
+            // 刷新失败保留当前画面；连接状态由壳层状态带展示。
+          });
+        return;
+      }
+      case "schedule.term.change": {
+        const next = value ?? "";
+        if (!next || next === termName) return;
+        termName = next;
+        weekNo = baselineWeek();
+        const schedule = scheduleFor();
+        if (schedule) weekNo = clampWeek(weekNo, schedule.total_weeks);
+        if (termName !== currentTerm) participantIds = singleParticipant(participantIds, ownerId);        draw();
+        return;
+      }
+      case "schedule.week.prev":
+        weekNo = clampWeek(weekNo - 1, scheduleFor()?.total_weeks ?? 1);
+        draw();
+        return;
+      case "schedule.week.next":
+        weekNo = clampWeek(weekNo + 1, scheduleFor()?.total_weeks ?? 1);
+        draw();
+        return;
+      case "schedule.week.today":
+        weekNo = clampWeek(baselineWeek(), scheduleFor()?.total_weeks ?? 1);
+        draw();
+        return;
+      case "participants.open":
+        panelOpen = true;
+        draw();
+        panelSlot.querySelector<HTMLElement>("[data-sv-action='participants.toggle']")?.focus();
+        return;
+      case "participants.close":
+        panelOpen = false;
+        draw();
+        bodySlot.querySelector<HTMLElement>("[data-sv-action='participants.open']")?.focus();
+        return;
+      case "participants.toggle": {
+        const userId = target.getAttribute("data-sv-user") ?? "";
+        if (!userId) return;
+        const option = participantOptions(domain, termName).find((o) => o.userId === userId);
+        const selected = participantIds.includes(userId);
+        if (!option?.available && !selected) return;
+        participantIds = toggleParticipant(participantIds, userId);
+        if (participantIds.length === 0 && ownerId) participantIds = [ownerId];
+        draw();
+        panelSlot.querySelector<HTMLElement>(`[data-sv-user="${CSS.escape(userId)}"]`)?.focus();
+        return;
+      }
+      case "open-discussion":
+        openDiscussion(target.getAttribute("data-sv-entry") ?? "");
+        return;
+      case "nav.time-config":
+        navigateRoute("/plugins/schedule-view/time-config");
+        return;
+      case "nav.import":
+        navigateRoute("/plugins/course-import");
+        return;
+      case "nav.login":
+        navigateRoute("/login");
+        return;
+      default:
+        return;
     }
-    view = reduceUiAction(view, action, {
-      currentWeek: schedule ? (deriveCurrentWeek(now, schedule.term_start_date ?? "") ?? 0) : 0,
-      totalWeeks,
-    });
-    draw();
   };
 
   const onClick = (event: Event): void => {
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-sv-action]");
     if (!target) return;
-    const action = readAction(target);
-    if (action) handle(action);
+    const actionId = target.getAttribute("data-sv-action") as ScheduleActionId | null;
+    if (!actionId || actionId === "schedule.term.change") return;
+    dispatch(actionId, target);
   };
+
+  const onChange = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    if (!target || target.getAttribute("data-sv-action") !== "schedule.term.change") return;
+    dispatch("schedule.term.change", target, (target as HTMLSelectElement).value);
+  };
+
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape" && panelOpen) {
+      event.preventDefault();
+      dispatch("participants.close", content);
+      return;
+    }
     if (event.key !== "Enter" && event.key !== " ") return;
     const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-sv-action]");
     if (!target) return;
+    if (target.tagName === "SELECT" || target.tagName === "OPTION") return;
     event.preventDefault();
-    const action = readAction(target);
-    if (action) handle(action);
+    const actionId = target.getAttribute("data-sv-action") as ScheduleActionId | null;
+    if (actionId) dispatch(actionId, target);
   };
-  content.addEventListener("click", onClick);
-  content.addEventListener("keydown", onKeyDown);
-  const originalDispose = runtime.dispose;
-  runtime.dispose = () => {
-    content.removeEventListener("click", onClick);
-    content.removeEventListener("keydown", onKeyDown);
-    originalDispose();
-  };
-  activeDispose = runtime.dispose;
 
-  // sync：只重取数据与重建 VM，不重置筛选/周次/缩放（U5.2）。
+  let resizeTimer = 0;
+  const onResize = (): void => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => draw(), 120);
+  };
+
+  content.addEventListener("click", onClick);
+  content.addEventListener("change", onChange);
+  content.addEventListener("keydown", onKeyDown);
+  window.addEventListener("resize", onResize);
+  cleanups.push(() => {
+    content.removeEventListener("click", onClick);
+    content.removeEventListener("change", onChange);
+    content.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("resize", onResize);
+    window.clearTimeout(resizeTimer);
+  });
+
   try {
-    runtime.unsubscribe = await ctx.host.onSync(() => void refreshData());
+    unsubscribe = await ctx.host.onSync(() => {
+      void loadDomain(ctx)
+        .then((next) => {
+          if (disposed) return;
+          domain = next;
+          draw();
+        })
+        .catch(() => {});
+    });
   } catch {
-    runtime.unsubscribe = null;
+    unsubscribe = null;
   }
 
   draw();
