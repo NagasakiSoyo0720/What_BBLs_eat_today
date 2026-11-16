@@ -1,25 +1,29 @@
-/* 设计 token v4（2026-11-17 WBET UI Redesign）。
+/* 设计 token v4.1（2026-11-17 WBET UI Redesign）。
    三层：primitive → semantic → component；插件只能消费，不得自造色板与字号阶梯（§8.4）。
    v4 基调：纸灰 + 单主蓝 + 墨字；圆角 0、描边 1px、内容层无阴影。
+   v4.1 校订：主蓝由纯亮蓝降为低饱和墨蓝（哑光），灰阶整体加深一档；
+   蓝底上的文字一律走 --on-blue / --on-blue-muted，不再继承墨色。
    旧变量名全部保留为兼容别名（值随 v4 变化），未迁移插件不会立即失效；新代码使用 v4 语义名。 */
 :root,
 :host {
   /* primitive：纸灰 / 墨 / 灰阶（除白与灰阶外，颜色原则满足 R=G=0，D-12 / D-64） */
-  --paper: #f2f2f2;
+  --paper: #ebebeb;
   --white: #ffffff;
-  --ink: #181818;
-  --ink-muted: #595959;
-  --line: #c7c7c7;
-  --line-weak: #dcdcdc;
-  /* primitive：蓝（身份、导航、课程块、焦点与链接） */
-  --blue: #0000f2;
-  --blue-current: #0000c2;
-  --blue-pressed: #00009a;
-  --on-blue-muted: #e6e6fe;
+  --ink: #141414;
+  --ink-muted: #4d4d4d;
+  --line: #bcbcbc;
+  --line-weak: #d6d6d6;
+  /* primitive：蓝（身份、导航、课程块、焦点与链接）
+     哑光墨蓝：降饱和、降明度，避免纯蓝的荧光感；白字对比 ≥ 10:1 */
+  --blue: #2f3e57;
+  --blue-current: #26334a;
+  --blue-pressed: #1e2938;
+  --on-blue: #ffffff;
+  --on-blue-muted: #ccd4e2;
   /* 兼容别名：旧 gray-* 族 */
   --gray-0: var(--white);
   --gray-5: var(--paper);
-  --gray-10: #ececec;
+  --gray-10: #e0e0e0;
   --gray-20: var(--line);
   --gray-25: var(--line-weak);
   --gray-60: var(--ink-muted);
@@ -51,7 +55,7 @@
   --color-accent: var(--blue);
   --color-accent-bg: var(--on-blue-muted);
   --color-accent-border: var(--blue);
-  --color-accent-contrast: var(--white);
+  --color-accent-contrast: var(--on-blue);
   --color-accent-hover: var(--blue-current);
   --color-accent-pressed: var(--blue-pressed);
   --color-highlight: var(--line);
@@ -83,12 +87,14 @@
 
   /* 蓝底 / 纸灰底两套色场（壳层按页面类型换手，D-21 / D-33 / D-82） */
   --field-nav-bg: var(--blue);
-  --field-nav-text: var(--white);
+  --field-nav-text: var(--on-blue);
   --field-nav-muted: var(--on-blue-muted);
-  --field-nav-line: rgba(255, 255, 255, 0.45);
+  --field-nav-line: rgba(255, 255, 255, 0.35);
+  --field-nav-focus: var(--on-blue);
   --field-main-bg: var(--paper);
   --field-main-text: var(--ink);
   --field-main-muted: var(--ink-muted);
+  --field-main-line: var(--line);
 
   /* 排版：13 / 15 / 17 / 22 / 72；同层不混用，不设全局档数门禁（A2-9） */
   --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
@@ -98,7 +104,7 @@
   --text-3: 17px;
   --text-4: 22px;
   --text-5: 31px;
-  --text-6: 72px;
+  --text-6: 84px;
   --weight-body: 400;
   --weight-emph: 500;
   --weight-title: 600;

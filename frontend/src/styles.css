@@ -28,9 +28,9 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+  /* 左侧目录永远固定：不参与滚动、不随右侧内容移动（用户要求） */
+  overflow: hidden;
   padding: var(--space-4) 0 var(--space-5);
-  scrollbar-gutter: stable;
 }
 .brand {
   display: block;
@@ -51,9 +51,18 @@ body {
   text-decoration: none;
   border-left: 1px solid transparent;
 }
-.nav-item:hover { background: var(--blue-current); }
-.nav-item:focus-visible { outline: 1px solid var(--white); outline-offset: -2px; }
-.nav-item[aria-current="page"] { background: var(--blue-current); }
+/* 只要变蓝底，文字一并转白：蓝底墨字是不可读的（真机截图里 8 号项就是这样） */
+.nav-item:hover,
+.nav-item:focus-visible {
+  background: var(--blue-current);
+  color: var(--on-blue);
+}
+.nav-item:hover .nav-index,
+.nav-item:hover .nav-desc,
+.nav-item:focus-visible .nav-index,
+.nav-item:focus-visible .nav-desc { color: var(--on-blue-muted); }
+.nav-item:focus-visible { outline: 1px solid var(--field-nav-focus); outline-offset: -2px; }
+.nav-item[aria-current="page"] { background: var(--blue-current); color: var(--on-blue); }
 .nav-item-head { display: flex; align-items: baseline; gap: var(--space-2); }
 .nav-index {
   font-family: var(--font-mono);
@@ -62,7 +71,7 @@ body {
   color: var(--field-nav-muted);
   font-variant-numeric: tabular-nums;
 }
-.nav-item[aria-current="page"] .nav-index { color: var(--field-nav-text); }
+.nav-item[aria-current="page"] .nav-index { color: var(--on-blue-muted); }
 .nav-label { font-size: var(--text-2); line-height: var(--line-height-grid); }
 .nav-desc {
   display: block;
@@ -71,7 +80,7 @@ body {
   line-height: var(--line-height-grid);
   color: var(--field-nav-muted);
 }
-.nav-item[aria-current="page"] .nav-desc { color: var(--field-nav-text); }
+.nav-item[aria-current="page"] .nav-desc { color: var(--on-blue-muted); }
 .nav-extra { margin-top: var(--space-3); }
 .nav-load-failure {
   margin: var(--space-3) var(--space-4) 0;
@@ -115,10 +124,29 @@ body {
   --field-nav-text: var(--ink);
   --field-nav-muted: var(--ink-muted);
   --field-nav-line: var(--line);
+  --field-nav-focus: var(--blue);
   --field-main-bg: var(--blue);
-  --field-main-text: var(--white);
+  --field-main-text: var(--on-blue);
   --field-main-muted: var(--on-blue-muted);
-  --field-main-line: rgba(255, 255, 255, 0.5);
+  --field-main-line: rgba(255, 255, 255, 0.35);
+}
+
+/* 首页（纸灰导航）的当前项不铺整块蓝：改左侧蓝规 + 墨字加粗，
+   避免"回到首页"常年顶着一块蓝，压不住纸灰底。变蓝只在悬停/聚焦时发生。 */
+.shell[data-field="home"] .nav-item[aria-current="page"] {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--blue);
+  font-weight: var(--weight-emph);
+}
+.shell[data-field="home"] .nav-item[aria-current="page"] .nav-index,
+.shell[data-field="home"] .nav-item[aria-current="page"] .nav-desc {
+  color: var(--ink-muted);
+}
+.shell[data-field="home"] .nav-item[aria-current="page"]:hover,
+.shell[data-field="home"] .nav-item[aria-current="page"]:focus-visible {
+  background: var(--blue-current);
+  color: var(--on-blue);
 }
 
 /* 页面标题区 */
@@ -173,12 +201,14 @@ th, td { border-bottom: 1px solid var(--line); padding: var(--space-2) var(--spa
 }
 .home-copy { flex: none; }
 .home-wordmark {
-  font-size: var(--text-6);
+  /* 84px 是上限；窄主区按 6.2vw 收缩，保证一行放得下，不新增字号档 */
+  font-size: min(var(--text-6), 6.2vw);
   font-weight: var(--weight-title);
+  font-style: italic;
   line-height: 1;
   letter-spacing: var(--tracking-tight);
   margin: 0;
-  color: var(--white);
+  color: var(--on-blue);
 }
 .home-sub {
   font-size: var(--text-2);
@@ -237,15 +267,25 @@ th, td { border-bottom: 1px solid var(--line); padding: var(--space-2) var(--spa
 .settings-details summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
 /* 视口：≥1200 左侧 280；768～1199 左侧 256；≤767 顶部两列；≤479 顶部单列 */
+@media (max-height: 560px) {
+  /* 极矮窗口是唯一例外：宁可让目录自身滚动，也不把第 9 项裁掉 */
+  .nav { overflow-y: auto; }
+}
 @media (max-width: 1199px) {
   .shell { grid-template-columns: 256px minmax(0, 1fr); }
   .main { padding: var(--space-5) var(--space-5) var(--space-6); }
+}
+@media (max-width: 900px) {
+  /* 768～900 这段主区最窄，标题再降一档，保证仍是一行 */
+  .home-wordmark { font-size: min(var(--text-6), 5.4vw); }
 }
 @media (max-width: 767px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .nav {
     flex-direction: column;
     max-height: 52vh;
+    /* 窄屏导航移到顶部，九项放不下时仍允许自身滚动（桌面端才是严格固定） */
+    overflow-y: auto;
     padding: var(--space-3) var(--space-3) var(--space-2);
   }
   .brand {
