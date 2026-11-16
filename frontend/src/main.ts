@@ -14,6 +14,9 @@ import { classifyError } from "./errors";
 import { DIRECTORY, activeItem, pageTitleFor, visibleDirectory, type DirectoryItem } from "./content/navigation";
 import { StatusBand } from "./ui/status-band";
 import { el } from "./ui/kit";
+import { renderHome } from "./pages/home";
+import { renderManualPage } from "./pages/manual";
+import { renderAboutPage } from "./pages/about";
 // 内置插件自注册（§6 同权同流程）；side-effect import
 import "../../plugins/builtin/onboarding-admin/src/index";
 import "../../plugins/builtin/schedule-view/src/index";
@@ -22,9 +25,8 @@ import "../../plugins/builtin/compare/src/index";
 import "../../plugins/builtin/discussion/src/index";
 import { registerCompareAlgorithms } from "../../plugins/builtin/compare/src/index";
 
-/** 产品名（用户可见层）：首页只用全称；其余页面只用 WBET。 */
+/** 产品名（用户可见层）：首页只用全称，其余页面只用 WBET。 */
 const BRAND_SHORT = "WBET";
-const BRAND_LONG = "What BBLs eat today";
 
 /** 已激活的内置插件，用于与目录 descriptor 对齐；停用项对应目录项不显示。 */
 const enabledPlugins = new Set<string>();
@@ -120,20 +122,7 @@ function renderNav(nav: HTMLElement): void {
   }
 }
 
-/** 首页：Stage 2 之前的旧结构；壳层已换新，文案与结构在 Stage 2 替换。 */
-function renderLegacyHome(root: HTMLElement, loggedIn: boolean): void {
-  const hero = el("header", "prose");
-  hero.append(
-    el("p", "", `${BRAND_SHORT} · ${BRAND_LONG}`),
-    el("h1", "", "今天吃什么，先看课表。"),
-    el("p", "", "课表、导入、比对与感想收在一处：先设置学期，再导入课表，最后和同学约一顿饭。"),
-  );
-  const primary = el("button", "", loggedIn ? "进入课表" : "登录 WBET");
-  primary.addEventListener("click", () => navigate(loggedIn ? "/plugins/schedule-view" : "/login"));
-  hero.appendChild(primary);
-  root.appendChild(hero);
-}
-
+/** 首页：主区只有 wordmark、副名、版画与状态带；本页不注册任何业务动作。 */
 function registerCoreRoutes(): void {
   registerRoute("/login", (root) => {
     root.replaceChildren();
@@ -176,13 +165,16 @@ function registerCoreRoutes(): void {
     });
   });
 
-  registerRoute("/home", async (root) => {
-    states.renderLoading(root);
-    const user = await host.sessionCurrent();
-    root.replaceChildren();
-    const field = el("div", "home-field");
-    root.appendChild(field);
-    renderLegacyHome(field, user !== null);
+  registerRoute("/home", (root) => {
+    root.replaceChildren(renderHome());
+  });
+
+  registerRoute("/manual", (root) => {
+    root.replaceChildren(renderManualPage());
+  });
+
+  registerRoute("/about", (root) => {
+    root.replaceChildren(renderAboutPage());
   });
 
   registerRoute("/settings", async (root) => {

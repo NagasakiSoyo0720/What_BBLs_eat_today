@@ -164,7 +164,14 @@ table { border-collapse: collapse; }
 th, td { border-bottom: 1px solid var(--line); padding: var(--space-2) var(--space-3); text-align: left; }
 
 /* 首页：wordmark + 副名 + 版画 + 状态带，主区零 CTA */
-.home-field { display: flex; flex-direction: column; min-height: 100%; }
+.shell[data-field="home"] .main { padding: var(--space-7) var(--space-7) 0; }
+.home-field {
+  display: flex;
+  flex-direction: column;
+  /* 主区高度 = 视口 − 状态带；减去主区上内边距，版画才能向下吃满 */
+  min-height: calc(100vh - var(--status-band-height) - var(--space-7));
+}
+.home-copy { flex: none; }
 .home-wordmark {
   font-size: var(--text-6);
   font-weight: var(--weight-title);
@@ -178,24 +185,44 @@ th, td { border-bottom: 1px solid var(--line); padding: var(--space-2) var(--spa
   color: var(--on-blue-muted);
   margin: var(--space-3) 0 0;
 }
+/* 版画：与 wordmark 共左轴，向下吃满主区；与文字之间留纯蓝净空带；只顶边渐隐 */
 .home-art {
   flex: 1 1 auto;
-  min-height: 240px;
-  margin-top: var(--space-7);
+  min-height: 0;
+  margin-top: var(--space-8);
   position: relative;
   overflow: hidden;
 }
 .home-art img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: left top;
+  object-position: center 38%;
   mix-blend-mode: screen;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 90px);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 90px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 96px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 96px);
   pointer-events: none;
 }
+
+/* 使用说明：章节索引 + 条件 → 对策 */
+.manual-index { margin: var(--space-5) 0; padding: var(--space-3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.manual-index-list { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; padding: 0; list-style: none; }
+.manual-section { padding: var(--space-5) 0; border-top: 1px solid var(--line); }
+.manual-section h2:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.manual-entry { padding: var(--space-3) 0; border-bottom: 1px solid var(--line-weak); }
+.manual-entry:last-child { border-bottom: none; }
+.manual-condition { font-weight: var(--weight-emph); margin: 0 0 var(--space-1); }
+.manual-response { margin: 0 0 var(--space-1); }
+.manual-tree { margin-top: var(--space-3); }
+
+/* 深入了解 WBET：FAQ，问题之间用 1px 线分隔 */
+.about-list { margin-top: var(--space-5); border-top: 1px solid var(--line); }
+.about-item { border-bottom: 1px solid var(--line); padding: var(--space-4) 0; }
+.about-question { font-size: var(--text-2); font-weight: var(--weight-emph); margin: 0; }
+.about-item p { margin: var(--space-2) 0 0; color: var(--ink); }
 
 /* 视口：≥1200 左侧 280；768～1199 左侧 256；≤767 顶部两列；≤479 顶部单列 */
 @media (max-width: 1199px) {
@@ -218,7 +245,8 @@ th, td { border-bottom: 1px solid var(--line); padding: var(--space-2) var(--spa
   .nav-desc { font-size: var(--text-1); }
   .main { padding: var(--space-4); }
   .home-wordmark { font-size: var(--text-5); }
-  .home-art { min-height: 160px; margin-top: var(--space-5); }
+  .home-field { min-height: 0; }
+  .home-art { min-height: 220px; margin-top: var(--space-5); }
   .page-head h1 { font-size: var(--text-3); }
 }
 @media (max-width: 479px) {
