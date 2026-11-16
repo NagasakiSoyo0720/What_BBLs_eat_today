@@ -32,17 +32,14 @@ body {
 }
 .brand-mark {
   display: flex; align-items: center; gap: var(--space-2);
-  font-size: var(--text-4); font-weight: var(--weight-title);
-  letter-spacing: var(--tracking-tight); line-height: var(--line-height-tight);
+  font-size: var(--text-2); font-weight: var(--weight-title);
+  letter-spacing: 0.04em; line-height: var(--line-height-tight);
 }
 .brand-mark::before {
   content: ""; width: 10px; height: 10px; flex: none;
   background: var(--color-highlight); border: 1px solid var(--color-text);
 }
-.brand-long {
-  font-family: var(--font-mono); font-size: var(--text-1);
-  color: var(--color-text-muted); word-break: break-all;
-}
+.brand:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .nav-title { display: none; }
 .nav-section {
   font-family: var(--font-mono); font-size: var(--text-1);
@@ -82,10 +79,11 @@ h1 {
   font-size: var(--text-5); line-height: var(--line-height-tight);
   letter-spacing: var(--tracking-tight); margin: 0 0 var(--space-3);
 }
-h2 { font-size: var(--text-3); margin: var(--space-5) 0 var(--space-2); }
-h3 { font-size: var(--text-3); margin: 0 0 var(--space-1); }
+h2 { font-size: var(--text-2); margin: var(--space-5) 0 var(--space-2); }
+h3 { font-size: var(--text-2); margin: 0 0 var(--space-1); }
 
-/* 按钮：一屏一个主按钮；次级用描边；文字动作用链接 */
+/* 按钮四档（Carbon/Cloudscape/Ant 的层级约定）：primary 实心、secondary 描边、danger 破坏性、link 文字。
+   状态只用底色/边框反馈，不做位移或缩放动画。 */
 button, .btn {
   font: inherit; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -95,15 +93,20 @@ button, .btn {
   padding: var(--space-2) var(--space-4);
   font-weight: var(--weight-emph); line-height: 1.2;
   text-decoration: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 button:hover, .btn:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
-button:active, .btn:active { background: var(--color-accent-pressed); }
+button:active, .btn:active { background: var(--color-accent-pressed); border-color: var(--color-accent-pressed); }
 button:focus-visible, .btn:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-button:disabled { opacity: 0.5; cursor: default; }
+button:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 button.secondary, .btn.secondary {
   background: transparent; color: var(--color-text); border: 1px solid var(--color-text);
 }
 button.secondary:hover, .btn.secondary:hover { background: var(--color-surface-inset); }
+button.danger, .btn.danger {
+  background: var(--color-danger-bg); color: var(--color-danger); border: 1px solid var(--color-danger-border);
+}
+button.danger:hover, .btn.danger:hover { border-color: var(--color-danger); }
 input, select, textarea {
   font: inherit; color: var(--color-text);
   border: var(--border-hairline); border-radius: var(--radius-1);
@@ -152,8 +155,11 @@ th {
   color: var(--color-text-muted); margin: 0;
 }
 .hero h1 { font-size: var(--text-6); max-width: 24ch; margin: 0; }
-.hero-sub { font-size: var(--text-3); color: var(--color-text-muted); margin: 0; max-width: 58ch; }
+.hero-sub { font-size: var(--text-2); color: var(--color-text-muted); margin: 0; max-width: 58ch; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.hero { position: relative; padding-right: 170px; }
+.hero-art { position: absolute; top: 0; right: 0; pointer-events: none; }
+.hero-art svg { display: block; }
 .section-label {
   font-family: var(--font-mono); font-size: var(--text-1);
   text-transform: uppercase; letter-spacing: var(--tracking-label);
@@ -161,7 +167,7 @@ th {
 }
 .capabilities { list-style: none; margin: 0; padding: 0; border-top: var(--border-hairline); }
 .capability {
-  display: grid; grid-template-columns: 64px minmax(0, 1fr) auto;
+  display: grid; grid-template-columns: 64px minmax(0, 1fr);
   gap: var(--space-4); align-items: start;
   padding: var(--space-4) var(--space-2);
   border-bottom: var(--border-hairline);
@@ -170,13 +176,8 @@ th {
   font-family: var(--font-mono); font-size: var(--text-1);
   color: var(--color-text-muted); padding-top: 2px;
 }
-.capability h3 { font-size: var(--text-3); margin: 0 0 2px; }
+.capability h3 { font-size: var(--text-2); margin: 0 0 2px; }
 .capability p { margin: 0; color: var(--color-text-muted); font-size: var(--text-2); max-width: 56ch; }
-.capability-link {
-  color: var(--color-accent); text-decoration: none; font-size: var(--text-2);
-  border-bottom: 1px solid var(--color-accent-border); white-space: nowrap; padding-bottom: 1px;
-}
-.capability-link:hover { border-bottom-color: var(--color-accent); }
 .faq { margin-top: var(--space-6); }
 .faq-item { border-bottom: var(--border-hairline); padding: var(--space-3) var(--space-2); }
 .faq-item summary { cursor: pointer; font-weight: var(--weight-emph); }
@@ -193,11 +194,11 @@ th {
     padding: var(--space-2) var(--space-3);
   }
   .brand { flex-direction: row; align-items: baseline; gap: var(--space-2); border-bottom: none; padding: 0 var(--space-2) 0 0; margin: 0 var(--space-2) 0 0; border-right: var(--border-hairline); }
-  .brand-long { display: none; }
   .nav-section { display: none; }
   .nav-more > div { position: absolute; z-index: 5; background: var(--color-surface); border: var(--border-hairline); border-radius: var(--radius-2); box-shadow: var(--shadow-overlay); padding: var(--space-1); left: var(--space-3); right: var(--space-3); }
   .main { padding: var(--space-4); }
+  .hero { padding-right: 0; }
+  .hero-art { display: none; }
   .hero h1 { font-size: var(--text-5); }
   .capability { grid-template-columns: 40px minmax(0, 1fr); }
-  .capability-link { grid-column: 2; }
 }

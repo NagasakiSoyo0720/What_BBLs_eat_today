@@ -9,7 +9,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "WBET · What_BBLs_eat_today",
+        "title": "WBET",
         "width": 1200,
         "height": 800,
         "resizable": true

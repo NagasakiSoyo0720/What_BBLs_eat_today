@@ -45,9 +45,34 @@ function brandBlock(): HTMLElement {
   const a = document.createElement("a");
   a.className = "brand";
   a.href = "#/home";
-  a.setAttribute("aria-label", `${BRAND_SHORT}（${BRAND_LONG}）返回首页`);
-  a.append(el("span", "brand-mark", BRAND_SHORT), el("span", "brand-long", BRAND_LONG));
+  a.setAttribute("aria-label", `${BRAND_SHORT} 返回首页`);
+  a.append(el("span", "brand-mark", BRAND_SHORT));
   return a;
+}
+
+/** 装饰纹样（原创 SVG，取 Hermes 的古典柱式与像素块意象；不引用其站点资源）。 */
+function ornament(): HTMLElement {
+  const box = el("div", "hero-art");
+  box.setAttribute("aria-hidden", "true");
+  box.innerHTML = `<svg viewBox="0 0 120 168" width="132" height="185" fill="none" focusable="false">
+<g stroke="var(--color-accent)" stroke-width="1.5">
+<rect x="38" y="18" width="44" height="8" fill="var(--color-highlight)"/>
+<rect x="30" y="26" width="60" height="6"/>
+<rect x="42" y="32" width="36" height="96"/>
+<path d="M51 32v96M60 32v96M69 32v96"/>
+<rect x="34" y="128" width="52" height="8"/>
+<rect x="26" y="136" width="68" height="10" fill="var(--color-highlight)"/>
+</g>
+<g fill="var(--color-accent)">
+<rect x="92" y="44" width="6" height="6"/><rect x="104" y="44" width="6" height="6"/>
+<rect x="98" y="50" width="6" height="6"/>
+<rect x="92" y="56" width="6" height="6"/><rect x="104" y="56" width="6" height="6"/>
+</g>
+<g fill="var(--color-highlight)" stroke="var(--color-accent)" stroke-width="1">
+<rect x="92" y="68" width="6" height="6"/><rect x="104" y="68" width="6" height="6"/>
+</g>
+</svg>`;
+  return box;
 }
 
 function pluginPath(pluginId: string): string {
@@ -62,7 +87,8 @@ const CAPABILITY_TITLE: Record<string, string> = {
   "onboarding-admin": "引导与管理",
 };
 
-/** 首页首屏（Hermes 结构）：主张式标题 + 一句话定位 + 仅两个动作。 */
+/** 首页首屏（Hermes 结构）：主张式标题 + 一句话定位 + 仅两个动作。
+ * 全称与简称只在这一处同时出现；其余页面只显示 WBET。 */
 function renderHero(loggedIn: boolean): HTMLElement {
   const hero = el("header", "hero");
   hero.append(
@@ -73,6 +99,7 @@ function renderHero(loggedIn: boolean): HTMLElement {
       "hero-sub",
       "课表、导入、比对与感想收在一处：先设置学期，再导入课表，最后和同学约一顿饭。",
     ),
+    ornament(),
   );
   const actions = el("div", "hero-actions");
   const primary = el("button", "", loggedIn ? "进入课表" : "登录 WBET");
@@ -89,7 +116,7 @@ function renderHero(loggedIn: boolean): HTMLElement {
 /** 能力块固定顺序：常用能力在前，治理类收尾；未登记的第三方插件排在最后。 */
 const CAPABILITY_ORDER = ["schedule-view", "course-import", "compare", "discussion", "onboarding-admin"];
 
-/** 能力块：编号 + 一句话 + 一个入口（Hermes 的 #1…#6 节奏）。 */
+/** 能力块：编号 + 一句话；入口统一由首屏两个动作与左侧导航承担，避免同页重复按钮。 */
 function renderCapabilities(enabled: ReadonlyArray<Record<string, unknown>>): HTMLElement {
   const orderIndex = (id: string): number => {
     const i = CAPABILITY_ORDER.indexOf(id);
@@ -107,9 +134,7 @@ function renderCapabilities(enabled: ReadonlyArray<Record<string, unknown>>): HT
       el("h3", "", CAPABILITY_TITLE[id] ?? String(plugin["name"] ?? id)),
       el("p", "", CAPABILITY_COPY[id] ?? `版本 ${String(plugin["version"] ?? "?")}，作者 ${String(plugin["author"] ?? "?")}。`),
     );
-    const link = el("a", "capability-link", "打开 →");
-    link.setAttribute("href", `#${pluginPath(id)}`);
-    li.append(el("span", "capability-no", `#${index + 1}`), body, link);
+    li.append(el("span", "capability-no", `#${index + 1}`), body);
     list.appendChild(li);
   });
   return list;
@@ -186,7 +211,6 @@ function navLink(item: NavItem): HTMLElement {
 function renderNav(nav: HTMLElement): void {
   nav.replaceChildren();
   nav.appendChild(brandBlock());
-  nav.appendChild(navLink({ label: "首页", path: "/home" }));
 
   const direct = pluginNav.filter((item) => NAV_DIRECT_PATHS.includes(item.path));
   const rest = pluginNav.filter((item) => !NAV_DIRECT_PATHS.includes(item.path));
@@ -210,8 +234,7 @@ function renderNav(nav: HTMLElement): void {
 function registerCoreRoutes(): void {
   registerRoute("/login", (root) => {
     root.replaceChildren();
-    root.appendChild(el("p", "hero-eyebrow", "WBET · 登录"));
-    root.appendChild(el("h1", "", "登录 WBET"));
+    root.appendChild(el("h1", "", "登录"));
     root.appendChild(
       el("p", "hero-sub", "登录后即可设置学期与课表、导入 PDF，并与同学比对共同空闲时间。"),
     );
@@ -310,7 +333,6 @@ function registerCoreRoutes(): void {
     states.renderLoading(root);
     const caps = await host.platformCapabilities();
     root.replaceChildren();
-    root.appendChild(el("p", "hero-eyebrow", `${BRAND_SHORT} · ${BRAND_LONG}`));
     root.appendChild(el("h1", "", "设置"));
     root.appendChild(el("p", "section-label", "平台能力"));
     const table = document.createElement("table");
@@ -345,7 +367,8 @@ function registerCoreRoutes(): void {
     const syncBox = el("div", "settings-sync");
     root.appendChild(el("h2", "", "同步"));
     const resync = document.createElement("button");
-    resync.className = "secondary";
+    // 破坏性动作（清空本机镜像）用 danger 档，与普通次级按钮区分。
+    resync.className = "secondary danger";
     resync.textContent = "重新同步（清空本地镜像）";
     resync.addEventListener("click", () => {
       if (!window.confirm("将清空本机镜像并按游标 0 从服务器全量重拉。未发布的本机草稿会被服务器现状覆盖，确定继续？")) {
