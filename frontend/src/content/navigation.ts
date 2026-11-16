@@ -1,5 +1,6 @@
 // 目录元数据单一来源（3.1 / 5.2）：导航、当前项判定、页面标题映射都读这一份。
-// 九项顺序固定；第三方插件只能排在九项之后（由壳层追加）。
+// 八项顺序固定；第三方插件只能排在八项之后（由壳层追加）。
+// 首页（/home）只作启动落地页，不进目录：它没有可执行功能，占一个序号反而稀释了导航。
 
 export interface DirectoryItem {
   id: string;
@@ -15,19 +16,11 @@ export interface DirectoryItem {
 
 export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
   {
-    id: "home",
-    label: "回到首页",
-    description: "",
-    path: "/home",
-    order: 1,
-    owner: "core",
-  },
-  {
     id: "manual",
     label: "使用说明",
     description: "按条件查找对策与完整流程",
     path: "/manual",
-    order: 2,
+    order: 1,
     owner: "core",
   },
   {
@@ -35,7 +28,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "课表视图",
     description: "按学期和周次查看一人或多人的课表",
     path: "/plugins/schedule-view",
-    order: 3,
+    order: 2,
     owner: "plugin",
     pluginId: "schedule-view",
     requiresAuth: true,
@@ -45,7 +38,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "课表的导入、修改和记录",
     description: "导入本学期课表、覆盖修改与查看以往学期",
     path: "/plugins/course-import",
-    order: 4,
+    order: 3,
     owner: "plugin",
     pluginId: "course-import",
     requiresAuth: true,
@@ -55,7 +48,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "感想留言",
     description: "查看和回复围绕一次课程发生的文字",
     path: "/plugins/discussion",
-    order: 5,
+    order: 4,
     owner: "plugin",
     pluginId: "discussion",
     requiresAuth: true,
@@ -65,7 +58,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "插件管理",
     description: "查看插件版本、启停状态与安装包",
     path: "/plugins/onboarding-admin/plugins",
-    order: 6,
+    order: 5,
     owner: "plugin",
     pluginId: "onboarding-admin",
   },
@@ -74,7 +67,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "登录、设置和账号管理",
     description: "登录、作息、连接与账号记录",
     path: "/settings",
-    order: 7,
+    order: 6,
     owner: "core",
     activePaths: ["/login", "/plugins/schedule-view/time-config"],
   },
@@ -83,7 +76,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "深入了解 WBET",
     description: "这个系统的定位、边界与数据去向",
     path: "/about",
-    order: 8,
+    order: 7,
     owner: "core",
   },
   {
@@ -91,7 +84,7 @@ export const DIRECTORY: ReadonlyArray<DirectoryItem> = [
     label: "History of Democracy",
     description: "共同治理的提案、记名票与历史",
     path: "/plugins/onboarding-admin/governance",
-    order: 9,
+    order: 8,
     owner: "plugin",
     pluginId: "onboarding-admin",
     requiresAuth: true,

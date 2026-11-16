@@ -73,7 +73,7 @@ function navItemNode(item: DirectoryItem, activeId: string | null): HTMLElement 
   return a;
 }
 
-/** 第三方插件目录项：九项之后，形态与内置项一致，说明由壳层如实标注。 */
+/** 第三方插件目录项：八项之后，形态与内置项一致，说明由壳层如实标注。 */
 function extraItemNode(path: string, label: string, order: number, activeId: string | null): HTMLElement {
   const a = document.createElement("a");
   a.className = "nav-item";
@@ -87,7 +87,7 @@ function extraItemNode(path: string, label: string, order: number, activeId: str
   return a;
 }
 
-/** 目录：九项固定顺序；内置插件停用则隐藏对应项；第三方插件排在其后。 */
+/** 目录：八项固定顺序（首页不在目录内）；内置插件停用则隐藏对应项；第三方插件排在其后。 */
 function renderNav(nav: HTMLElement): void {
   const path = currentPath();
   const items = visibleDirectory(enabledPlugins);
