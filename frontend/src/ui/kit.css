@@ -1,0 +1,135 @@
+/* 通用组件基座（5.1）：定义只有一份，壳层与插件 Shadow Root 都注入这一份。
+   直角、1px 描边、内容层无阴影；颜色与字号只来自 token。 */
+
+/* 图标 */
+.k-icon { display: inline-block; vertical-align: -2px; flex: none; }
+
+/* 按钮三型（4.4）：墨底主动作 / 细线次动作 / 蓝字指向。功能页主区不使用蓝底按钮。 */
+.k-btn {
+  font: inherit;
+  font-weight: var(--weight-emph);
+  line-height: 1.2;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.k-btn:hover { background: var(--paper); border-color: var(--ink); }
+.k-btn:active { background: var(--paper); }
+.k-btn:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.k-btn[aria-disabled="true"],
+.k-btn:disabled { opacity: 0.5; cursor: default; }
+.k-btn--primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--white);
+}
+.k-btn--primary:hover { background: var(--ink); border-color: var(--blue); }
+.k-btn--primary:active { background: var(--ink); }
+.k-btn--danger {
+  color: var(--ink);
+  border-color: var(--ink);
+  background: transparent;
+  font-weight: var(--weight-title);
+}
+.k-btn--danger:hover { background: var(--paper); }
+.k-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font: inherit;
+  color: var(--blue);
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: none;
+}
+.k-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.k-link:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+
+/* 表单字段 */
+.k-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.k-field-label {
+  font-size: var(--text-1);
+  color: var(--ink-muted);
+}
+.k-field-hint { font-size: var(--text-1); color: var(--ink-muted); margin: 0; }
+.k-input {
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  padding: var(--space-2);
+  background: var(--white);
+}
+.k-input:focus-visible { outline: var(--focus-ring); outline-offset: 0; border-color: var(--blue); }
+.k-input[aria-invalid="true"] { border-color: var(--ink); }
+
+/* 表格 */
+.k-table { border-collapse: collapse; width: 100%; }
+.k-table th,
+.k-table td {
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-2) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+}
+.k-table th {
+  font-size: var(--text-1);
+  font-weight: var(--weight-emph);
+  color: var(--ink-muted);
+}
+
+/* 区段与工具条：用 1px 线分区，不铺卡片 */
+.k-section { display: block; padding: var(--space-5) 0; border-top: 1px solid var(--line); }
+.k-section:first-child { border-top: none; padding-top: 0; }
+.k-section-title { font-size: var(--text-3); font-weight: var(--weight-title); margin: 0 0 var(--space-2); }
+.k-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+.k-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* 提示：语义不靠颜色承担，用文字与结构线表达 */
+.k-note {
+  border-left: 1px solid var(--ink);
+  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  background: var(--paper);
+}
+.k-note--muted { border-left-color: var(--line); color: var(--ink-muted); }
+.k-note-title { font-weight: var(--weight-emph); margin: 0 0 var(--space-1); }
+.k-note-body { margin: 0; }
+
+/* 徽标：直角细线标签 */
+.k-badge {
+  display: inline-block;
+  font-size: var(--text-1);
+  line-height: var(--line-height-grid);
+  border: 1px solid var(--line);
+  padding: 0 var(--space-1);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.k-badge--ink { border-color: var(--ink); color: var(--ink); }
+
+/* 四态槽：页面级状态不挤占内容结构 */
+.k-state-slot:empty { display: none; }
+
+/* 元信息 */
+.k-meta { font-size: var(--text-1); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.k-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.k-text-col { max-width: var(--measure-text); }
