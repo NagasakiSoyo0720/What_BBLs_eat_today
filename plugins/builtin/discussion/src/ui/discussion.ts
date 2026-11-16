@@ -47,7 +47,7 @@ const STYLES = `
 @media (min-width: 960px) { .boards { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); } }
 .panel { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-2); padding: var(--space-4); min-width: 0; }
 .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
-.panel-head h2 { margin: 0; font-size: var(--text-3); }
+.panel-head h2 { margin: 0; font-size: var(--text-2); }
 .count { color: var(--color-text-muted); font-size: var(--text-1); }
 .badge { display: inline-block; padding: 0 var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--text-1); line-height: var(--line-height-grid); }
 .badge-success { color: var(--color-success); background: var(--color-success-bg); border-color: var(--green-30); }

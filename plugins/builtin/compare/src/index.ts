@@ -163,7 +163,7 @@ const PLUGIN_CSS = `
 .col-note { position: absolute; left: 4px; right: 4px; bottom: 2px; margin: 0; font-size: var(--text-1); color: var(--color-text-muted); }
 .col-body.nodata { background: var(--color-surface-inset); }
 .nodata-box { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); color: var(--color-text-muted); }
-.nodata-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-full); border: 1px solid var(--color-border); background: var(--color-surface); font-size: var(--text-3); font-weight: var(--weight-title); }
+.nodata-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-full); border: 1px solid var(--color-border); background: var(--color-surface); font-size: var(--text-2); font-weight: var(--weight-title); }
 .nodata-label { font-size: var(--text-2); }
 .nodata-sub { font-size: var(--text-1); }
 .band-wrap { margin: var(--space-2) 0 var(--space-4); padding-left: calc(52px + var(--space-2)); }

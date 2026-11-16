@@ -1686,7 +1686,7 @@ const PLUGIN_CSS = `
 .links { display: grid; gap: var(--space-2); }
 .link-card { display: grid; gap: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius-2); padding: var(--space-3); text-decoration: none; color: var(--color-text); background: var(--color-surface); }
 .link-card:hover, .link-card:focus-visible { border-color: var(--color-accent); }
-.link-title { font-weight: var(--weight-emph); font-size: var(--text-3); }
+.link-title { font-weight: var(--weight-emph); font-size: var(--text-2); }
 .link-desc { color: var(--color-text-muted); font-size: var(--text-1); }
 .choice { display: grid; gap: var(--space-1); }
 .trust { margin: var(--space-2) 0; padding-left: var(--space-4); }

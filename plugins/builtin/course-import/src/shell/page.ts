@@ -947,20 +947,16 @@ class PdfImportPage {
     );
     captureButton.disabled = busyCapture;
     actions.appendChild(captureButton);
-    const more = document.createElement("details");
-    more.className = "pi-more";
-    const moreSummary = document.createElement("summary");
-    moreSummary.textContent = "更多方式";
-    const moreBox = el("div", "pi-more-menu");
-    moreBox.appendChild(button("复制说明（交给 Agent）", () => {
+    // 次级方式单独成块（不折进菜单）：主路径一行，其他方式一行，各自说明用途。
+    const more = el("div", "pi-more");
+    more.appendChild(el("p", "pi-more-title", "其他取数方式"));
+    const moreActions = el("div", "pi-actions");
+    moreActions.appendChild(button("从下载目录找课表", () => void this.scanDownloads()));
+    moreActions.appendChild(button("复制说明（交给 Agent）", () => {
       void this.copyText(briefArea.value, "教务取数说明已复制；交给本机 Agent 或自己照着做。");
     }));
-    moreBox.appendChild(button("用系统浏览器打开", () => void this.openEduPortal()));
-    moreBox.appendChild(button("从下载目录找课表", () => void this.scanDownloads()));
-    moreBox.appendChild(button("我已拿到课表文本，去粘贴", () => this.startPaste()));
-    more.append(moreSummary, moreBox);
-    actions.appendChild(more);
-    box.appendChild(actions);
+    more.appendChild(moreActions);
+    box.appendChild(more);
 
     // 候选文件列表：导出完直接点，不用再去文件管理器里翻。
     if (this.state.recentFiles.length > 0) {
@@ -1172,35 +1168,6 @@ class PdfImportPage {
     this.applyTableGrid(file.name, grid);
   }
 
-  /**
-   * 用系统浏览器打开教务入口。
-   *
-   * 为什么是系统浏览器而不是内嵌窗口：登录态、扫码、短信验证都由浏览器自己处理，
-   * 账密不经过本程序的任何代码路径（ADR-10）。配合下面的「下载目录回收」，
-   * 链路对用户是闭合的：点打开 → 登录 → 导出 → 点回收。
-   */
-  private async openEduPortal(): Promise<void> {
-    const url = this.state.eduProfile.loginUrl.trim();
-    if (url === "") {
-      this.addNotice("先在「教务登录地址」里填上你学校的入口，再点打开。");
-      this.render();
-      return;
-    }
-    try {
-      await this.ctx.host.openExternal(url);
-      this.addNotice("已在系统浏览器打开教务系统。登录后导出课表（Excel/CSV），再点「从下载目录找课表」。");
-    } catch (error) {
-      this.addNotice(`打开浏览器失败：${String(error)}`);
-    }
-    this.render();
-  }
-
-  /**
-   * 用「内置浏览器」打开教务：独立 profile + 本地调试端口。
-   *
-   * 与系统浏览器的差别只有一个——这个实例带调试端口，程序能只读它当前页面的表格，
-   * 于是"点一下就把课表拿回来"才成立。账号密码仍然只由用户在这个窗口里输入。
-   */
   /**
    * 单次点击的有效执行：在飞时忽略后续点击，冷却期内也忽略。
    *
@@ -1882,10 +1849,6 @@ class PdfImportPage {
 
     const bar = el("div", "pi-actions");
     bar.appendChild(button("复制诊断信息", () => void copyDiagnostics(this.state, bar), "secondary"));
-    if (d.unsupported) {
-      bar.appendChild(button("转手工录入", () => this.startManual(), "secondary"));
-      bar.appendChild(button("粘贴校对结果", () => this.startPaste(), "secondary"));
-    }
     box.appendChild(bar);
     box.appendChild(el("pre", "pi-pre", diagnosticsText(d)));
     return box;

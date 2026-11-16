@@ -12,7 +12,7 @@
   "entry": "src/index.ts",
   "sha256": "",
   "changelog": "2.0.0：由 pdf-import 1.0.0 重命名并扩展为多格式导入（PDF / xlsx / csv / tsv / html / 教务整表粘贴），四条来源共用同一套网格换算与发布流程。1.0.0：本地 PDF 文本层解析、字段映射、质量检查、草稿校正，经课表视图发布算法落库。",
-  "requiresHostApi": ["data.query", "data.store", "session.current", "algorithms.invoke", "platform.eduBrowser", "platform.openExternal", "platform.recentImportFiles", "platform.readImportFile"],
+  "requiresHostApi": ["data.query", "data.store", "session.current", "algorithms.invoke", "platform.eduBrowser", "platform.recentImportFiles", "platform.readImportFile"],
   "runtimeDependencies": [],
   "provides": {
     "routes": ["#/plugins/course-import"],

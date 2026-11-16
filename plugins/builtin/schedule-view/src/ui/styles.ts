@@ -21,23 +21,21 @@ export const PLUGIN_CSS = `
 .sv-tab[aria-current="page"] { color: var(--color-text); border-bottom-color: var(--color-accent); font-weight: var(--weight-emph); }
 .sv-tab:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
-/* 工具栏：周切换是主操作组，其余进 ⋯ 菜单与分段控件（需求 2） */
-.sv-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sv-toolbar-gap); background: var(--sv-toolbar-bg); border-radius: var(--sv-toolbar-radius); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-3); }
-.sv-weeknav { gap: var(--space-2); }
+/* 工具栏：两行分级。第一行主操作（周次、视图），第二行次级（时间轴、数据），
+   每组带可见标签；不把同级按钮折进 ⋯ 菜单。 */
+.sv-toolbar { display: flex; flex-direction: column; background: var(--sv-toolbar-bg); border-radius: var(--sv-toolbar-radius); gap: var(--sv-toolbar-gap); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-border); margin-bottom: var(--space-3); }
+.sv-toolbar-main { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2) var(--space-4); }
+.sv-toolbar-sub { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); align-items: center; }
+.sv-group { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.sv-group-label { font-family: var(--font-mono); font-size: var(--text-1); letter-spacing: var(--tracking-label); color: var(--color-text-muted); }
+.sv-toolbar-sub button { border-color: var(--color-border); color: var(--color-text-muted); }
+.sv-toolbar-sub button:hover { color: var(--color-text); }
 .sv-week-label { font-family: var(--font-mono); font-size: var(--text-2); min-width: 132px; text-align: center; }
-.sv-toolbar-side { display: flex; align-items: center; gap: var(--space-2); }
 .sv-segmented { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-1); overflow: hidden; background: var(--color-surface); }
 .sv-segmented .sv-seg { border: none; border-right: 1px solid var(--color-border); border-radius: 0; background: transparent; color: var(--color-text-muted); padding: var(--space-1) var(--space-3); font-size: var(--text-2); }
 .sv-segmented .sv-seg:last-child { border-right: none; }
 .sv-segmented .sv-seg:hover { background: var(--color-surface-inset); color: var(--color-text); }
 .sv-segmented .sv-seg[aria-pressed="true"] { background: var(--color-text); color: var(--color-surface); }
-.sv-overflow { position: relative; }
-.sv-overflow-summary { list-style: none; cursor: pointer; padding: var(--space-1) var(--space-3); border: 1px solid var(--color-text); border-radius: var(--radius-1); line-height: 1.5; }
-.sv-overflow-summary::-webkit-details-marker { display: none; }
-.sv-overflow-summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-.sv-overflow-menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 20; min-width: 176px; display: flex; flex-direction: column; gap: 2px; padding: var(--space-1); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--sv-picker-radius); box-shadow: var(--shadow-overlay); }
-.sv-menu-item { text-align: left; border: none; border-radius: var(--radius-1); background: transparent; color: var(--color-text); padding: var(--space-2) var(--space-3); font-size: var(--text-2); }
-.sv-menu-item:hover { background: var(--color-surface-inset); }
 
 .sv-field { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-1); color: var(--color-text-muted); }
 .sv-field input, .sv-field select { padding: var(--space-1) var(--space-2); font-size: var(--text-2); min-width: 0; }
@@ -180,16 +178,14 @@ export const PLUGIN_CSS = `
   .sv-desktop-only { display: none; }
   .sv-config-layout { grid-template-columns: 1fr; }
   .sv-impact-grid { grid-template-columns: 1fr 1fr; }
-  .sv-toolbar { align-items: flex-start; }
-  .sv-toolbar-side { width: 100%; justify-content: space-between; }
-  .sv-overflow-menu { right: auto; left: 0; }
+  .sv-toolbar { align-items: stretch; }
+  .sv-toolbar-main, .sv-toolbar-sub { gap: var(--space-2); }
   .sv-week-label { min-width: 104px; }
   .sv-field input[type="text"], .sv-field input[type="search"] { min-width: 120px; }
   .sv-meta { margin-bottom: var(--space-3); }
 }
 @media (max-width: ${BP_NARROW_MAX_PX}px) {
   .sv-impact-grid { grid-template-columns: 1fr; }
-  .sv-weeknav { width: 100%; }
   .sv-week-label { flex: 1; }
 }
 `;

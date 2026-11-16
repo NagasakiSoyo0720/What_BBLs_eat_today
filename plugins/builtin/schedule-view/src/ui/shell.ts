@@ -11,9 +11,9 @@ export interface LoginProbe {
 
 export type Tab = "view" | "config" | "publish";
 
+// 子页面入口：不再放「课表」自身，避免与左侧导航的「课表」重复同一目标。
 const TABS: Array<{ id: Tab; label: string; path: string }> = [
-  { id: "view", label: "课表", path: "/plugins/schedule-view" },
-  { id: "config", label: "节次时间配置", path: "/plugins/schedule-view/time-config" },
+  { id: "config", label: "节次时间", path: "/plugins/schedule-view/time-config" },
   { id: "publish", label: "版本与发布", path: "/plugins/schedule-view/publish" },
 ];
 
@@ -32,7 +32,7 @@ export function mountPage(ctx: PluginContext, root: HTMLElement, active: Tab): P
   const header = el("header", "sv-header");
   header.appendChild(el("h1", "", "课表"));
   const tabs = el("nav", "sv-tabs");
-  tabs.setAttribute("aria-label", "课表插件页面");
+  tabs.setAttribute("aria-label", "课表子页面");
   for (const tab of TABS) {
     const a = el("a", "sv-tab", tab.label);
     a.href = `#${tab.path}`;
