@@ -121,18 +121,18 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 }
 .field { display: flex; flex-direction: column; gap: var(--space-1); }
 .field label {
-  font-family: var(--font-mono); font-size: var(--text-1);
+  font-family: var(--font-mono); font-size: var(--text-2);
   text-transform: uppercase; letter-spacing: var(--tracking-label);
   color: var(--color-text-muted);
 }
 table { border-collapse: collapse; width: 100%; }
 th, td { border-bottom: var(--border-hairline); padding: var(--space-2) var(--space-3); text-align: left; }
 th {
-  background: transparent; font-family: var(--font-mono); font-size: var(--text-1);
+  background: transparent; font-family: var(--font-mono); font-size: var(--text-2);
   text-transform: uppercase; letter-spacing: var(--tracking-label);
   color: var(--color-text-muted); font-weight: var(--weight-body);
 }
-.status-line { font-family: var(--font-mono); font-size: var(--text-1); color: var(--color-text-muted); }
+.status-line { font-family: var(--font-mono); font-size: var(--text-2); color: var(--color-text-muted); }
 .notice-warn {
   border-left: 3px solid var(--color-warning);
   background: var(--color-warning-bg);
@@ -157,11 +157,21 @@ th {
 .hero h1 { font-size: var(--text-6); max-width: 24ch; margin: 0; }
 .hero-sub { font-size: var(--text-2); color: var(--color-text-muted); margin: 0; max-width: 58ch; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-.hero { position: relative; padding-right: 170px; }
-.hero-art { position: absolute; top: 0; right: 0; pointer-events: none; }
-.hero-art svg { display: block; }
+.hero { position: relative; padding-right: 190px; }
+/* 素材本身是黑底白线的版画：直接压在 ink 底上（screen 让黑底融进底色），
+   既保留原图质感，也不引入新色相——仍然只有纸灰、蓝、荧光黄与正文墨色。 */
+.hero-art { position: absolute; top: 0; right: 0; pointer-events: none; background: var(--color-text); }
+.hero-art img {
+  display: block; width: var(--art-size, 168px); height: var(--art-size, 168px); object-fit: cover;
+  mix-blend-mode: screen;
+}
+/* 登录页：标题与说明左侧成列，浮雕紧跟其右；窄屏隐藏，避免挤压表单 */
+.auth-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; max-width: 760px; margin-bottom: var(--space-3); }
+.auth-hero h1 { grid-column: 1; margin: 0 0 var(--space-2); }
+.auth-hero .hero-sub { grid-column: 1; }
+.auth-hero .hero-art { position: static; grid-column: 2; grid-row: 1 / span 2; align-self: center; }
 .section-label {
-  font-family: var(--font-mono); font-size: var(--text-1);
+  font-family: var(--font-mono); font-size: var(--text-2);
   text-transform: uppercase; letter-spacing: var(--tracking-label);
   color: var(--color-text-muted); margin: var(--space-5) 0 var(--space-2);
 }
@@ -198,6 +208,7 @@ th {
   .nav-more > div { position: absolute; z-index: 5; background: var(--color-surface); border: var(--border-hairline); border-radius: var(--radius-2); box-shadow: var(--shadow-overlay); padding: var(--space-1); left: var(--space-3); right: var(--space-3); }
   .main { padding: var(--space-4); }
   .hero { padding-right: 0; }
+  .auth-hero { padding-right: 0; }
   .hero-art { display: none; }
   .hero h1 { font-size: var(--text-5); }
   .capability { grid-template-columns: 40px minmax(0, 1fr); }

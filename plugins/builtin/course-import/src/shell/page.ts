@@ -794,7 +794,8 @@ class PdfImportPage {
   private renderSelect(): HTMLElement {
     const section = el("section", "pi-section");
     const h2 = el("h2", "", "第 1 步 · 选择课表来源");
-    h2.appendChild(el("span", "pi-step-tag", "教务系统导入 / 上传 PDF / 手工录入，三条路同权"));
+    // D-85：三条路不再同权，按推荐程度排序，顺序即显眼度。
+    h2.appendChild(el("span", "pi-step-tag", "教务系统（推荐）/ 手工录入 / 上传文件（PDF 不推荐）"));
     section.appendChild(h2);
 
     if (this.state.fileError) {
@@ -803,14 +804,33 @@ class PdfImportPage {
       this.ctx.states.renderError(status, this.state.fileError);
     }
 
-    // ---- 来源 A：教务系统（AI 代为操作 / 本人手动复制）----
-    section.appendChild(this.renderEduSource());
+    // ---- 来源 A：教务系统（推荐）----
+    // 粘贴走的是教务的第二种用法（整表复制后粘进来），因此归在这张卡片里，
+    // 不再单独占一个与文件上传并列的按钮。
+    const eduBox = this.renderEduSource();
+    const eduPaste = el("div", "pi-actions");
+    eduPaste.appendChild(button("粘贴从教务复制的文本", () => this.startPaste(), "secondary"));
+    eduBox.appendChild(eduPaste);
+    section.appendChild(eduBox);
 
-    // ---- 来源 B：上传 PDF ----
+    // ---- 来源 B：手工录入（中间）----
+    const manualBox = el("div", "pi-source-card");
+    const manualHead = el("div", "pi-source-head");
+    manualHead.appendChild(el("h3", "", "手工录入"));
+    manualHead.appendChild(el("span", "pi-step-tag", "既没有文件也没有文本时，逐条录入"));
+    manualBox.appendChild(manualHead);
+    const manualActions = el("div", "pi-actions");
+    manualActions.appendChild(button("直接手工录入", () => this.startManual(), "secondary"));
+    manualBox.appendChild(manualActions);
+    section.appendChild(manualBox);
+
+    // ---- 来源 C：上传课表文件（PDF 不推荐）----
     const pdfBox = el("div", "pi-source-card");
     const pdfHead = el("div", "pi-source-head");
     pdfHead.appendChild(el("h3", "", "上传课表文件"));
-    pdfHead.appendChild(el("span", "pi-step-tag", "PDF / Excel / CSV / HTML，本机解析，原文件不出本机"));
+    pdfHead.appendChild(
+      el("span", "pi-step-tag", "不推荐用 PDF · 支持 Excel / CSV / HTML，本机解析，原文件不出本机"),
+    );
     pdfBox.appendChild(pdfHead);
 
     const drop = el("div", "pi-drop");
@@ -839,12 +859,6 @@ class PdfImportPage {
     privacy.appendChild(el("li", "", "可跳过文件，直接手工录入课程。"));
     pdfBox.appendChild(privacy);
     section.appendChild(pdfBox);
-
-    const actions = el("div", "pi-actions");
-    actions.appendChild(button("直接手工录入", () => this.startManual(), "secondary"));
-    // D-3：解析不了也要有路走——粘贴通道与选文件同权，放在第一步而不是藏起来。
-    actions.appendChild(button("粘贴课表文本", () => this.startPaste(), "secondary"));
-    section.appendChild(actions);
     return section;
   }
 
@@ -861,14 +875,14 @@ class PdfImportPage {
     const box = el("div", "pi-source-card");
     const head = el("div", "pi-source-head");
     head.appendChild(el("h3", "", "从教务系统导入"));
-    head.appendChild(el("span", "pi-step-tag", "不代持账号密码，不联网取数"));
+    head.appendChild(el("span", "pi-step-tag", "推荐 · 不代持账号密码，不联网取数"));
     box.appendChild(head);
 
     box.appendChild(
       el(
         "p",
         "pi-muted",
-        "两种操作方式：① 让本机 Agent 代你操作——把下面生成的说明交给它，它登录你学校的教务系统取课表并整理成结构化文本；② 你自己在教务网页里打开课表，整表复制后粘到「粘贴课表文本」。两种方式都只在本机产生文本，原网页与账号密码都不进本程序。",
+        "两种操作方式：① 让本机 Agent 代你操作——把下面生成的说明交给它，它登录你学校的教务系统取课表并整理成结构化文本；② 你自己在教务网页里打开课表，整表复制后粘到本卡片下方的「粘贴从教务复制的文本」。两种方式都只在本机产生文本，原网页与账号密码都不进本程序。",
       ),
     );
 
@@ -907,31 +921,8 @@ class PdfImportPage {
         void this.saveEduProfile({ menuPath: v });
       }),
     );
-    box.appendChild(fields);
-
-    box.appendChild(
-      el(
-        "p",
-        "pi-muted",
-        profile.loginUrl.trim() === ""
-          ? "没填教务入口也能用：说明文本会退化成通用步骤（自己找到学校教务系统即可）。填上地址后，说明里会带上具体入口。"
-          : "教务入口只保存在本机（插件私有存储），不同步到服务器，也不会写进任何日志。",
-      ),
-    );
-
-    const briefArea = el("textarea", "pi-paste");
-    briefArea.rows = 8;
-    briefArea.value = buildEduAgentBrief({
-      profile,
-      termName: this.state.binding.termName,
-      totalWeeks: this.state.binding.totalWeeks,
-    });
-    briefArea.setAttribute("aria-label", "教务取数说明（可复制给 Agent）");
-    briefArea.readOnly = true;
-    box.appendChild(briefArea);
-
+    // 主操作紧跟卡片说明：打开 → 抓取，首屏可见；忙时按钮自己说明状态。
     const actions = el("div", "pi-actions");
-    // 一屏一个主操作：打开/抓取放主行，其余取数方式收进「更多方式」。
     const busyOpen = this.inFlight.has("edu-open");
     const busyCapture = this.inFlight.has("edu-capture");
     const openButton = button(
@@ -947,14 +938,47 @@ class PdfImportPage {
     );
     captureButton.disabled = busyCapture;
     actions.appendChild(captureButton);
+    box.appendChild(actions);
+
+    box.appendChild(fields);
+
+    box.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        profile.loginUrl.trim() === ""
+          ? "没填教务入口也能用：说明文本会退化成通用步骤（自己找到学校教务系统即可）。填上地址后，说明里会带上具体入口。"
+          : "教务入口只保存在本机（插件私有存储），不同步到服务器，也不会写进任何日志。",
+      ),
+    );
+
+    // 说明文本按需展开：默认折叠，避免把主操作与配置挤出首屏。
+    const brief = el("details", "pi-more");
+    brief.appendChild(el("summary", "pi-more-title", "取数说明（可复制给 Agent）"));
+    const briefArea = el("textarea", "pi-paste");
+    briefArea.rows = 8;
+    briefArea.value = buildEduAgentBrief({
+      profile,
+      termName: this.state.binding.termName,
+      totalWeeks: this.state.binding.totalWeeks,
+    });
+    briefArea.setAttribute("aria-label", "教务取数说明（可复制给 Agent）");
+    briefArea.readOnly = true;
+    brief.appendChild(briefArea);
+    const briefActions = el("div", "pi-actions");
+    briefActions.appendChild(
+      button("复制说明", () => {
+        void this.copyText(briefArea.value, "教务取数说明已复制；交给本机 Agent 或自己照着做。");
+      }),
+    );
+    brief.appendChild(briefActions);
+    box.appendChild(brief);
+
     // 次级方式单独成块（不折进菜单）：主路径一行，其他方式一行，各自说明用途。
     const more = el("div", "pi-more");
     more.appendChild(el("p", "pi-more-title", "其他取数方式"));
     const moreActions = el("div", "pi-actions");
     moreActions.appendChild(button("从下载目录找课表", () => void this.scanDownloads()));
-    moreActions.appendChild(button("复制说明（交给 Agent）", () => {
-      void this.copyText(briefArea.value, "教务取数说明已复制；交给本机 Agent 或自己照着做。");
-    }));
     more.appendChild(moreActions);
     box.appendChild(more);
 
@@ -1326,7 +1350,7 @@ class PdfImportPage {
       this.failFile(
         "没有从表格里读出课程",
         result.issues[0]?.message ?? "表格里没有识别到「星期一…星期日」表头。",
-        "改用粘贴课表文本",
+        "改用粘贴文本",
         () => this.startPaste(),
       );
       return;

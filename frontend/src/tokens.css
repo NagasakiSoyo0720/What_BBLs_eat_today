@@ -69,16 +69,17 @@
   --person-5-bg: oklch(0.95 0.04 60);
   --person-6-fg: oklch(0.55 0.15 200);
   --person-6-bg: oklch(0.95 0.04 200);
-  /* 排版：12/14/16/20 为正文四档，28/44 只给首页与页面主标题（Hermes 主张式标题）。
-     中文字重只留 400/600 两档，避免字体文件进包；等宽字用于游标、周次、命令。 */
+  /* 排版：13/15/17/22 为正文四档，31/48 只给首页与页面主标题（Hermes 主张式标题）。
+     v3 整体上调一档（原 12/14/16/20/28/44），中文小字在 100% 缩放下更易读；
+     每页仍只用不超过三档，阶梯数量不变。中文字重只留 400/600 两档，避免字体文件进包。 */
   --font-stack: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --text-1: 12px;
-  --text-2: 14px;
-  --text-3: 16px;
-  --text-4: 20px;
-  --text-5: 28px;
-  --text-6: 44px;
+  --text-1: 13px;
+  --text-2: 15px;
+  --text-3: 17px;
+  --text-4: 22px;
+  --text-5: 31px;
+  --text-6: 48px;
   --weight-body: 400;
   --weight-emph: 500;
   --weight-title: 600;

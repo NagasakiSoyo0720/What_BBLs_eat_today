@@ -30,12 +30,16 @@ const BRAND_SHORT = "WBET";
 const BRAND_LONG = "What_BBLs_eat_today";
 
 /** 导航直达项：其余插件与设置收进「更多」，避免一屏平铺十几个同级入口。 */
-const NAV_DIRECT_PATHS = ["/plugins/schedule-view", "/plugins/course-import"];
+const NAV_DIRECT_PATHS = [
+  "/plugins/schedule-view",
+  "/plugins/course-import",
+  "/plugins/onboarding-admin/plugins",
+];
 
 /** 首页能力块文案：按 pluginId 给人话，未登记的插件回落到 manifest 名称。 */
 const CAPABILITY_COPY: Record<string, string> = {
   "schedule-view": "周表、节次、卡片、列表四种形态；点课程即可看当天的感想留言。",
-  "course-import": "教务系统、PDF、手工录入三条路同权，原文件不出本机。",
+  "course-import": "教务系统最省事，手工录入兜底，PDF 是备选；原文件不出本机。",
   compare: "选同学、选周次，直接看共同空闲与冲突。",
   discussion: "按课程与日期留言，只对同一门课的人可见。",
   "onboarding-admin": "服务器地址、证书指纹、插件启用与治理都在这里。",
@@ -50,28 +54,17 @@ function brandBlock(): HTMLElement {
   return a;
 }
 
-/** 装饰纹样（原创 SVG，取 Hermes 的古典柱式与像素块意象；不引用其站点资源）。 */
-function ornament(): HTMLElement {
+/** 装饰图形：直接引用 Hermes 官网的古典雕塑/像素素材（随包内置，不联网）。
+ *  纯装饰，aria-hidden + pointer-events:none，永远不可点、也不冒充按钮。 */
+function decoArt(file: string, size: number): HTMLElement {
   const box = el("div", "hero-art");
   box.setAttribute("aria-hidden", "true");
-  box.innerHTML = `<svg viewBox="0 0 120 168" width="132" height="185" fill="none" focusable="false">
-<g stroke="var(--color-accent)" stroke-width="1.5">
-<rect x="38" y="18" width="44" height="8" fill="var(--color-highlight)"/>
-<rect x="30" y="26" width="60" height="6"/>
-<rect x="42" y="32" width="36" height="96"/>
-<path d="M51 32v96M60 32v96M69 32v96"/>
-<rect x="34" y="128" width="52" height="8"/>
-<rect x="26" y="136" width="68" height="10" fill="var(--color-highlight)"/>
-</g>
-<g fill="var(--color-accent)">
-<rect x="92" y="44" width="6" height="6"/><rect x="104" y="44" width="6" height="6"/>
-<rect x="98" y="50" width="6" height="6"/>
-<rect x="92" y="56" width="6" height="6"/><rect x="104" y="56" width="6" height="6"/>
-</g>
-<g fill="var(--color-highlight)" stroke="var(--color-accent)" stroke-width="1">
-<rect x="92" y="68" width="6" height="6"/><rect x="104" y="68" width="6" height="6"/>
-</g>
-</svg>`;
+  box.style.setProperty("--art-size", `${size}px`);
+  const img = document.createElement("img");
+  img.src = `assets/hermes/${file}`;
+  img.alt = "";
+  img.decoding = "async";
+  box.appendChild(img);
   return box;
 }
 
@@ -99,7 +92,7 @@ function renderHero(loggedIn: boolean): HTMLElement {
       "hero-sub",
       "课表、导入、比对与感想收在一处：先设置学期，再导入课表，最后和同学约一顿饭。",
     ),
-    ornament(),
+    decoArt("pixel-bust.webp", 168),
   );
   const actions = el("div", "hero-actions");
   const primary = el("button", "", loggedIn ? "进入课表" : "登录 WBET");
@@ -197,14 +190,28 @@ function renderLoadFailures(root: HTMLElement): void {
   root.append(box);
 }
 
-function navLink(item: NavItem): HTMLElement {
+/**
+ * 当前页对应的导航项：取路径最长的那条。
+ * 若按前缀逐个判定，父路径与子路径会同时高亮——例如「插件管理」
+ * (`/plugins/onboarding-admin/plugins`) 会连带点亮「引导与管理」
+ * (`/plugins/onboarding-admin`)。只让最具体的一条带 aria-current。
+ */
+function activeNavPath(): string {
+  const cur = currentPath();
+  const candidates = [...pluginNav.map((item) => item.path), "/settings", "/home"];
+  let best = "";
+  for (const p of candidates) {
+    const hit = p === "/home" ? cur === "/home" : cur === p || cur.startsWith(p + "/");
+    if (hit && p.length > best.length) best = p;
+  }
+  return best;
+}
+
+function navLink(item: NavItem, active: string): HTMLElement {
   const a = document.createElement("a");
   a.href = `#${item.path}`;
   a.textContent = item.label;
-  const cur = currentPath();
-  if (cur === item.path || (item.path !== "/home" && cur.startsWith(item.path + "/"))) {
-    a.setAttribute("aria-current", "page");
-  }
+  if (active === item.path) a.setAttribute("aria-current", "page");
   return a;
 }
 
@@ -212,9 +219,13 @@ function renderNav(nav: HTMLElement): void {
   nav.replaceChildren();
   nav.appendChild(brandBlock());
 
-  const direct = pluginNav.filter((item) => NAV_DIRECT_PATHS.includes(item.path));
+  const active = activeNavPath();
+  // 直达项按 NAV_DIRECT_PATHS 的书写顺序排列，不依赖插件加载顺序。
+  const direct = NAV_DIRECT_PATHS.map((p) => pluginNav.find((item) => item.path === p)).filter(
+    (item): item is NavItem => item !== undefined,
+  );
   const rest = pluginNav.filter((item) => !NAV_DIRECT_PATHS.includes(item.path));
-  for (const item of direct) nav.appendChild(navLink(item));
+  for (const item of direct) nav.appendChild(navLink(item, active));
 
   // 三层收口：常用直达，「更多」放其余插件与设置；当前页在「更多」里时自动展开。
   const more = document.createElement("details");
@@ -222,8 +233,8 @@ function renderNav(nav: HTMLElement): void {
   const summary = document.createElement("summary");
   summary.textContent = "更多";
   const box = el("div", "nav-more-list");
-  for (const item of rest) box.appendChild(navLink(item));
-  box.appendChild(navLink({ label: "设置", path: "/settings" }));
+  for (const item of rest) box.appendChild(navLink(item, active));
+  box.appendChild(navLink({ label: "设置", path: "/settings" }, active));
   more.append(summary, box);
   const cur = currentPath();
   const inside = rest.some((item) => cur === item.path || cur.startsWith(item.path + "/"));
@@ -231,13 +242,23 @@ function renderNav(nav: HTMLElement): void {
   nav.appendChild(more);
 }
 
+/** 第二处装饰：登录页右侧的古典浮雕。同样 aria-hidden + 不可点。 */
+function pixelArt(): HTMLElement {
+  const box = decoArt("relief.webp", 112);
+  box.classList.add("pixel");
+  return box;
+}
+
 function registerCoreRoutes(): void {
   registerRoute("/login", (root) => {
     root.replaceChildren();
-    root.appendChild(el("h1", "", "登录"));
-    root.appendChild(
+    const head = el("header", "auth-hero");
+    head.append(
+      el("h1", "", "登录"),
       el("p", "hero-sub", "登录后即可设置学期与课表、导入 PDF，并与同学比对共同空闲时间。"),
+      pixelArt(),
     );
+    root.appendChild(head);
     const form = document.createElement("form");
     form.className = "form-card";
     const uField = el("div", "field");

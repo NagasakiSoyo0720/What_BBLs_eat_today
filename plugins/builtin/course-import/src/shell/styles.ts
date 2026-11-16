@@ -75,6 +75,8 @@ export const PLUGIN_CSS = `
 /* 次级动作不折进菜单：另起一块「其他取数方式」，与主路径并列但层级更低。 */
 .pi-more { border-top: 1px solid var(--color-border); margin-top: var(--space-3); padding-top: var(--space-2); }
 .pi-more-title { margin: 0 0 var(--space-2); font-family: var(--font-mono); font-size: var(--text-1); letter-spacing: var(--tracking-label); color: var(--color-text-muted); }
+.pi-more > summary { cursor: pointer; }
+.pi-more > summary:hover { color: var(--color-text); }
 .pi-more .pi-actions button { padding: var(--space-1) var(--space-3); }
 .pi-badge {
   display: inline-flex; align-items: center; gap: var(--space-1);
@@ -96,9 +98,9 @@ export const PLUGIN_CSS = `
   color: var(--color-success); background: var(--color-success-bg); border-color: var(--color-success);
 }
 .pi-flag-icon {
-  display: inline-block; width: 14px; height: 14px; line-height: 13px; text-align: center;
+  display: inline-block; width: 16px; height: 16px; line-height: 15px; text-align: center;
   border: 1px solid currentColor; border-radius: var(--radius-full);
-  font-size: 10px; font-weight: var(--weight-title);
+  font-size: 11px; font-weight: var(--weight-title);
 }
 .pi-notice {
   border: 1px solid var(--color-border); border-left: 3px solid var(--color-warning);

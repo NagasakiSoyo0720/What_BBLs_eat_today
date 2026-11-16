@@ -13,6 +13,6 @@ registerPlugin({
     ctx.registerRoute(`/plugins/${pluginId}`, (root) => {
       mountPdfImport(root, ctx);
     });
-    ctx.registerNav({ label: "导入", path: `/plugins/${pluginId}` });
+    ctx.registerNav({ label: "课表的导入、修改和记录", path: `/plugins/${pluginId}` });
   },
 });

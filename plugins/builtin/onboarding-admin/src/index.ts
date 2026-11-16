@@ -65,6 +65,9 @@ registerPlugin({
   pluginId: PLUGIN_ID,
   register(ctx: PluginContext): void {
     ctx.registerNav({ label: "引导与管理", path: BASE });
+    // 插件管理原本只经「引导与管理」首页的卡片到达，是二级入口；
+    // 用户要求放到左侧功能栏，故单独注册一条直达项（同路径，导航取最长前缀高亮）。
+    ctx.registerNav({ label: "插件管理", path: BASE + "/plugins" });
     ctx.registerRoute(BASE, (hostEl, params) => showPage(ctx, hostEl, params.rest ?? "/"));
   },
 });
