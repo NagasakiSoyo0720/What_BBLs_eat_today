@@ -22,7 +22,6 @@ export const PLUGIN_CSS = `
 .pi-paste { width: 100%; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--text-1); border: 1px solid var(--color-border); border-radius: var(--radius-1); padding: var(--space-2); background: var(--color-surface); color: var(--color-text); resize: vertical; }
 .pi-paste-preview { margin: var(--space-3) 0; }
 .pi-danger-text { color: var(--color-danger); }
-.pi-warn-text { color: var(--color-warning); font-size: var(--text-1); }
 .pi-success-text { color: var(--color-success); }
 .pi-stats {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

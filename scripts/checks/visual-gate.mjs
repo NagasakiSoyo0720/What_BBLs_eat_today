@@ -21,11 +21,14 @@ const ALLOWLIST_PATTERNS = [
   /^frontend\/src\/assets\//,
 ];
 
+// denylist 语义：允许改的只有样式与标记；下列路径装的是规则、状态与呈现模型，
+// 在「纯视觉改动」的提交里必须保持一致（哈希不变）。redesign 后 schedule-view 的
+// viewmodel.ts / render-model.ts 已删除，条目同步移除；纯呈现层 ui/presentation/
+// （geometry / state / select / view）承接了原 render-model 的职责，纳入保护范围。
 const DENYLIST = [
   "plugins/builtin/schedule-view/src/core",
   "plugins/builtin/schedule-view/src/ui/decoder.ts",
-  "plugins/builtin/schedule-view/src/ui/viewmodel.ts",
-  "plugins/builtin/schedule-view/src/ui/render-model.ts",
+  "plugins/builtin/schedule-view/src/ui/presentation",
   "plugins/builtin/schedule-view/src/ui/shell.ts",
   "frontend/src/host.ts",
   "frontend/src/registry.ts",

@@ -64,10 +64,30 @@ SCHED_DEFAULT_CERT_FINGERPRINT=<sha256 hex> \
 node scripts/build-installer.mjs
 ```
 
-## Windows 客户端安装
+## 界面（redesign 后）
+
+九项目录固定可见、不折叠，顺序与文案的唯一来源是 `frontend/src/content/navigation.ts`：
+
+| # | 目录项 | 路由 | 说明 |
+|---|---|---|---|
+| 1 | 回到首页 | `#/home` | 导航纸灰、主区蓝；主区内不放假按钮，可点元素为 0 |
+| 2 | 使用说明 | `#/manual` | 只读说明 |
+| 3 | 课表视图 | `#/plugins/schedule-view`、`#/plugins/schedule-view/t/{term}` | 两种形态：全部参与者有作息时按真实分钟轴，任一人缺作息整页切节次轴；页内无发布、版本、形态切换 |
+| 4 | 课表的导入、修改和记录 | `#/plugins/course-import` | 目标学期 → 来源（教务 / 手工 / PDF，PDF 降权标注「不推荐」）→ 核对并上传；历史记录按学期一行，本学期置顶 |
+| 5 | 感想留言 | `#/plugins/discussion` | 无参数打开是索引，感想与留言分组；原课程已删除的条目仍可见并给出四项坐标 |
+| 6 | 插件管理 | `#/plugins/onboarding-admin/plugins` | 唯一入口，安装包校验并入本页 |
+| 7 | 登录、设置和账号管理 | `#/settings`、`#/login`、`#/plugins/schedule-view/time-config` | 未登录只显示登录与连接配置；已登录含当前账号、我的作息、证书同步、最近登录、管理员账号管理 |
+| 8 | 深入了解 WBET | `#/about` | 定位、边界与数据去向 |
+| 9 | History of Democracy | `#/plugins/onboarding-admin/governance` | 提案、选民、记名票、改票、重算 |
+
+各功能的子路由：课表单学期 `#/plugins/schedule-view/t/{term}`；节次时间配置 `#/plugins/schedule-view/time-config`（点亮第 7 项）。
+
+已退役的入口（保留路由只做重定向，不再渲染旧页）：`#/plugins/schedule-view/publish`（旧的版本与发布页）→ 导入页；`#/plugins/compare`（旧的独立比对页）→ 课表视图；`#/plugins/onboarding-admin` 与 `/admin`、`/logins` → 设置页；`#/plugins/onboarding-admin/installer` → 插件管理。多人并排比对改由课表视图直接读取已发布课表完成，`compare` 插件只保留 `compare:v1` 算法导出与上述重定向。
+
+
 
 1. 从 QQ 群获取 `release/3.2.0/setup-3.2.0-x64.exe`，双击安装（安装目录可选）。
-2. 首次启动进入内置「引导与管理」向导：服务器地址 → 登录或占坑（用户名 + 固定密码）→ 学期 → 作息（可选）→ 课表来源（教务导出/网页抓取/PDF/粘贴/手工）→ 完成。
+2. 首次启动落在首页：左侧九项目录（首页 / 使用说明 / 课表 / 导入课表 / 感想留言 / 登录设置与账号 / 插件管理 / 治理记录 / 关于），主区按「首屏动作 + 导航」组织。连服务器与建号走「登录、设置和账号管理」，首次使用的分步向导仍在「引导与管理」页（`#/plugins/onboarding-admin/wizard`）：服务器地址 → 登录或占坑（用户名 + 固定密码）→ 学期 → 作息（可选）→ 课表来源（教务导出/网页抓取/PDF/粘贴/手工）→ 完成。
 3. 数据目录默认在安装根目录 `data/`（可写时），内含本地镜像、插件、插件私有数据、`source/{version}/` 源码快照与 `devkit/2026.11/`；删除安装目录与 `data/` 即干净卸载。
 4. 开发改造：双击 `data/dev-env.cmd` 进入带便携 Node/esbuild/TS/Git 的构建环境；源码从 `data/source/3.2.0/` 出发。
 

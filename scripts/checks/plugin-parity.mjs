@@ -38,8 +38,11 @@ export function run() {
     if (!accepts(kernel, m.minKernelVersion) || !accepts(kernel, m.maxKernelVersion)) {
       issues.push(`${label}: 内核 ${kernel} 不在 [${m.minKernelVersion}, ${m.maxKernelVersion}]`);
     }
-    if (!Array.isArray(m.requiresHostApi) || m.requiresHostApi.length === 0) {
-      issues.push(`${label}: requiresHostApi 必须是非空数组`);
+    // requiresHostApi 必须是数组。允许为空：redesign 后 compare 只剩算法导出与旧路由重定向，
+    // 不调用任何 Host API；动态安装侧（client/src/plugin_loader.rs）同样容忍空/缺省，
+    // 「空数组」不会造成内置与第三方两条路径的口径差异。
+    if (!Array.isArray(m.requiresHostApi)) {
+      issues.push(`${label}: requiresHostApi 必须是数组`);
     }
     if (m.author !== "system") issues.push(`${label}: 内置插件 author 必须为 system`);
   }

@@ -1,6 +1,6 @@
 # schedule-view（课表视图）
 
-内核内置插件，`pluginId: schedule-view`，版本 `0.1.0`。在课表比对系统中提供节次时间配置、按真实时长比例的周课表、条件查询、草稿编辑、影响预览与版本发布。
+内核内置插件，`pluginId: schedule-view`，版本 `0.1.0`。在课表比对系统中提供节次时间配置与按真实时长比例的周课表：单人或多人并排、按学期/周次查看已发布课表。写课表统一走「课表的导入、修改和记录」插件，本插件的草稿编辑与发布页已退役。
 
 - 运行形态：**runtime: webview only**（纯前端插件，无 Python / Node / 原生二进制品等额外运行时；`runtimeDependencies` 为空）。
 - 引导规范：`devGuideVersion: DEV-GUIDE-3.2`，`pluginGuideVersion: PLUGIN-GUIDE-3.2`。
@@ -8,11 +8,11 @@
 
 ## V3.2 架构（ADR-17）
 
-- 唯一数据链路：`Host unknown → ui/decoder.ts（严格解码，非法数据明确失败） → DomainData → ui/viewmodel.ts → ui/render-model.ts → ui/components/*`。
-- 组件只接收显示模型与 actionId，不读业务实体、不直调 Host、不拼 URL；`data-sv-*` 与 ARIA 文案唯一来源是 `fixtures/ui-contract/`。
+- 唯一数据链路：`Host unknown → ui/decoder.ts（严格解码，非法数据明确失败） → DomainData → ui/presentation/{select,geometry,state}.ts（选人/轴/布局/偏好，纯函数） → ui/presentation/view.ts（纯字符串渲染） → ui/dom.ts 挂载`。
+- 呈现层只吃呈现模型与 actionId，不读业务实体、不直调 Host、不拼 URL；`data-sv-*` 与 ARIA 文案唯一来源是 `fixtures/ui-contract/`。
 - 路由回调交还页面 Promise；页面持有 `AbortSignal + revision + dispose`，`sync.onSync` 返回 `Promise<Unsubscribe>` 并在 dispose 调用。
 - 视觉只消费三层 token（component 层 `--sv-*`）；mobile 断点族唯一来源是 `ui/styles.ts` 的 `BP_MOBILE_PX=768`。
-- **迁移期例外**：`ui/data.ts` 的旧归一化仍服务 `publish-page.ts` / `time-config-page.ts` / `algorithm-provider.ts`；新增代码不得使用。
+- **迁移期例外**：`ui/data.ts` 的旧归一化现仅服务 `ui/time-config-page.ts`；新增代码不得使用。
 
 ## 安装
 
@@ -22,15 +22,17 @@
 
 | 路由 | 导航 | 能力 |
 |---|---|---|
-| `#/plugins/schedule-view` | 课表 | 周视图（比例布局、重叠错列、冲突标记、窄屏星期切换与卡片/迷你条）、按学期/周次/星期/日期范围/关键字查询、四态 UI、短课点击扩大命中区与等价列表 |
-| `#/plugins/schedule-view/time-config` | 节次时间配置 | 新建/编辑用户命名的配置；周一至周日各 0–30 节；每节可设星期、节号、显示名、HH:mm 起止；允许不同时长；无课间占位；复制到周一至周五/全周；默认模板需显式确认 |
-| `#/plugins/schedule-view/publish` | 版本与发布 | 仅本人课表；新建课表、切换时间配置、草稿条目增删改、发布前七行影响矩阵、发布、409 差异确认、历史版本查看与回滚草稿 |
+| `#/plugins/schedule-view` | 课表视图 | 周表两种形态：所选参与者都有作息时按真实分钟轴（比例布局、重叠错列、冲突标记）；任一人缺作息整页切节次轴。1 人也可显示，最多 6 人并排，取消中间的人后序号前移；未发布者置灰并给出原因。页内无发布、版本、修改、形态切换、缩放。窄于 768px 仍是 7 天周表，无横向滚动 |
+| `#/plugins/schedule-view/t/{term}` | — | 同一页面，指定学期进入（深链） |
+| `#/plugins/schedule-view/time-config` | —（点亮「登录、设置和账号管理」） | 新建/编辑用户命名的配置；周一至周日各 0–30 节；每节可设星期、节号、显示名、HH:mm 起止；允许不同时长；无课间占位；复制到周一至周五/全周；默认模板需显式确认 |
+
+旧路由 `#/plugins/schedule-view/publish`（版本与发布页）已退役，只做重定向到 `#/plugins/course-import`。草稿编辑、影响预览、历史版本与回滚随该页一并下线；写课表走导入插件。
 
 ## 扩展点
 
 ### 路由与导航
 
-`src/index.ts` 调用 `ctx.registerRoute` 注册三个页面，并用 `ctx.registerNav` 注册“课表”导航。所有路径均在 `#/plugins/schedule-view/...` 下。
+`src/index.ts` 调用 `ctx.registerRoute` 注册课表页、深链 `t/{term}` 与节次配置页，并注册一条指向退役发布页的重定向；`ctx.registerNav` 注册「课表视图」导航。所有路径均在 `#/plugins/schedule-view/...` 下。
 
 ### 算法提供器（ADR-MAIN-37）
 
@@ -71,7 +73,7 @@
 
 夹具 `fixtures/impact-v1.json` 与 `fixtures/publish-v1.json` 既是契约文档也是可执行用例：`src/ui/algorithm-provider.test.ts` 用假宿主回放夹具快照，逐条断言写入序列（PATCH 大学物理（改编）、PATCH 周三移动、POST 新增、DELETE、POST publish `{expectedBaseVersion:3}`）与返回结构。
 
-已知限制：本分支 `frontend/src/registry` 尚未导出 `registerAlgorithm`，`src/index.ts` 以按需探测方式兼容（存在才注册，缺失则跳过注册，UI 不受影响）。主工作区已实现该扩展点，合并后即生效。回滚受限说明见下文“降级行为”。
+注册通道：`frontend/src/registry` 已导出 `registerAlgorithm`，`src/index.ts` 仍以按需探测方式调用（存在才注册，缺失则跳过注册，UI 不受影响）。回滚受限说明见下文“降级行为”。
 
 ### 纯函数核
 
@@ -113,7 +115,7 @@ manifest 声明三个硬依赖（缺失时安装器拒绝安装）：
 - 空/加载/失败/无权限四态统一走 `ctx.states`。
 - 数字（时间、周次、版本号、计数）使用 `.tnum`；不使用 emoji、渐变或装饰性插画。
 - 周视图顶部 `(开始分钟 − 视口起点) × 每分钟像素`，高度 `时长 × 每分钟像素`；每分钟像素默认 0.8–1.2，仅纵向缩放，不压扁课程；课间空白按比例保留；短课保持真实比例并另扩点击命中区；重叠课程错列并同时显示图标与“冲突”文字。
-- 窄于 768px 时切换为星期选择 + 卡片列表，并保留迷你时间条。
+- 窄窗（767 宽实测）仍是 7 天周表，靠人带压缩与浮层读信息：人带窄于 48px 时不显示文字，悬停与键盘焦点可读浮层；不需要横向滚动。
 
 ## 测试与类型检查
 

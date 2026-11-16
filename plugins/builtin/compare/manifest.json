@@ -2,22 +2,22 @@
   "kind": "plugin",
   "pluginId": "compare",
   "name": "课表比对",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "system",
-  "description": "2~6 人课表并排比对：按各自时间配置换算真实分钟，计算两两冲突、共同忙碌、共同空闲与共享时间轴；无课表参与者标「无数据」，不当作空闲。",
+  "description": "提供 compare:v1 比对算法（两两冲突、共同忙碌、共同空闲、共享时间轴）并保留旧入口重定向；独立比对页已退役，多人并排呈现由课表视图直接读取已发布课表完成。",
   "devGuideVersion": "DEV-GUIDE-3.2",
   "pluginGuideVersion": "PLUGIN-GUIDE-3.2",
   "minKernelVersion": "3.2.0",
   "maxKernelVersion": "3.x",
   "entry": "src/index.ts",
   "sha256": "",
-  "requiresHostApi": ["data.query", "session.current"],
+  "requiresHostApi": [],
   "runtimeDependencies": [],
   "provides": {
     "routes": ["#/plugins/compare"],
-    "navItems": ["比对"],
+    "navItems": [],
     "algorithms": ["compare:v1"],
     "importers": []
   },
-  "changelog": "1.0.0：首个版本，五函数比对 + 并排时间轴 + 共同空闲清单；compare:v1 算法提供器。"
+  "changelog": "1.1.0：独立比对页退役，只保留 compare:v1 算法导出与 /plugins/compare → 课表视图的重定向；不再调用任何 Host API。1.0.0：首个版本，五函数比对 + 并排时间轴 + 共同空闲清单。"
 }
