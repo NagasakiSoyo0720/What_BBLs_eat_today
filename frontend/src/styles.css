@@ -42,7 +42,10 @@ body {
   letter-spacing: 0.04em;
   line-height: var(--line-height-tight);
   color: var(--field-nav-text);
+  text-decoration: none;
 }
+.brand:hover { text-decoration: underline; text-underline-offset: 2px; }
+.brand:focus-visible { outline: 1px solid var(--field-nav-focus); outline-offset: -2px; }
 .nav-list { display: flex; flex-direction: column; }
 .nav-item {
   display: block;

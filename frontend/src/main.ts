@@ -95,7 +95,11 @@ function renderNav(nav: HTMLElement): void {
   const activeId = active ? active.id : null;
 
   nav.replaceChildren();
-  nav.appendChild(el("div", "brand", BRAND_SHORT));
+  // 品牌标记即回首页入口：不占目录位，但随时能回到启动落地页。
+  const brand = el("a", "brand", BRAND_SHORT) as HTMLAnchorElement;
+  brand.href = "#/home";
+  brand.setAttribute("aria-label", `${BRAND_SHORT} · 回到品牌页`);
+  nav.appendChild(brand);
 
   const list = el("div", "nav-list");
   for (const item of items) list.appendChild(navItemNode(item, activeId));
