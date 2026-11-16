@@ -125,6 +125,10 @@ interface ScheduleRow {
   status: string;
   version: number;
   is_current: boolean;
+  /** 最近一次上传时间（服务器字段；没有就不编造）。 */
+  published_at: string | null;
+  /** 该学期课表里的课程门数；读不到时保持 null。 */
+  course_count: number | null;
 }
 
 type Obj = Record<string, unknown>;
@@ -194,6 +198,8 @@ function asSchedule(value: Obj): ScheduleRow | null {
     status: asStr(value.status),
     version: asInt(value.version, 1),
     is_current: value.is_current === true,
+    published_at: asStr(value.published_at) || asStr(value.updated_at) || null,
+    course_count: null,
   };
 }
 
@@ -215,6 +221,9 @@ interface PageState {
   selectedConfigId: string | null;
 
   manualMode: boolean;
+  /** D-95：手工录入的「一行一课」批量文本与实时解析结果。 */
+  manualText: string;
+  manualResult: PasteResult | null;
   /** D-3：粘贴校对结果模式（与 manualMode 互斥）。 */
   pasteMode: boolean;
   pasteText: string;
@@ -258,6 +267,8 @@ interface PageState {
   impactLoading: boolean;
   publishLoading: boolean;
   publishOutcome: AlgorithmOutcome | null;
+  /** 上传成功的时间（本机时区 ISO）；回执只用这一处，不显示版本号。 */
+  uploadedAt: string | null;
   publishError: ErrorInfo | null;
   fileError: ErrorInfo | null;
 
@@ -411,6 +422,8 @@ class PdfImportPage {
       publishedSchedules: [],
       selectedConfigId: null,
       manualMode: false,
+      manualText: "",
+      manualResult: null,
       pasteMode: false,
       pasteText: "",
       pasteResult: null,
@@ -449,6 +462,7 @@ class PdfImportPage {
       impactLoading: false,
       publishLoading: false,
       publishOutcome: null,
+      uploadedAt: null,
       publishError: null,
       fileError: null,
       notices: [],
@@ -591,6 +605,17 @@ class PdfImportPage {
       this.state.publishedSchedules = asRows(publishedRows)
         .map(asSchedule)
         .filter((s): s is ScheduleRow => s !== null && s.status === "published");
+      // 门数用于「本学期已有课表」与以往学期清单；读不到就留空，不编造 0。
+      await Promise.all(
+        this.state.publishedSchedules.map(async (s) => {
+          try {
+            const entries = await this.ctx.host.dataQuery("schedule_entries", { schedule_id: s.id });
+            s.course_count = entries.length;
+          } catch {
+            s.course_count = null;
+          }
+        }),
+      );
     } catch (error) {
       this.addNotice(`读取草稿课表失败：${String(error)}。可继续解析，发布时需填写学期信息。`);
     }
@@ -661,15 +686,14 @@ class PdfImportPage {
       return;
     }
 
-    page.appendChild(el("h1", "", "导入 PDF 课表"));
+    page.appendChild(el("h1", "", "课表的导入、修改和记录"));
     page.appendChild(
       el(
         "p",
         "pi-intro",
-        "全程在本机完成：上传、解析、预览、校正都不联网，原文件不离开本机；只有你确认后的结构化课程条目才会经课表视图的发布流程提交。",
+        "先确定目标学期，再导入课表。导入只在本机解析与校对，原文件不离开本机；上传之后才会同步到服务器并对他人可见",
       ),
     );
-    page.appendChild(this.renderStepper());
 
     if (state.stage === "denied") {
       const box = el("div");
@@ -677,7 +701,7 @@ class PdfImportPage {
       this.ctx.states.renderEmpty(
         box,
         "需要登录",
-        "导入结果要写入你的课表，请先登录。PDF 解析本身在本机完成。",
+        "导入结果要写入你的课表，请先登录。解析与校对仍在本机完成。",
         "去登录",
         () => this.ctx.navigate("/login"),
       );
@@ -687,19 +711,23 @@ class PdfImportPage {
     if (state.stage === "parsing") {
       const box = el("div");
       page.appendChild(box);
-      this.ctx.states.renderLoading(box, "正在本机解析 PDF 文本层");
+      this.ctx.states.renderLoading(box, "正在本机解析课表");
       return;
     }
+
+    page.appendChild(this.renderTargetTerm());
 
     if (state.stage === "select") {
       page.appendChild(this.renderNotices());
       page.appendChild(this.renderSelect());
+      page.appendChild(this.renderHistory());
       return;
     }
 
     if (state.stage === "done") {
       page.appendChild(this.renderNotices());
       page.appendChild(this.renderDone());
+      page.appendChild(this.renderHistory());
       return;
     }
 
@@ -710,71 +738,132 @@ class PdfImportPage {
     page.appendChild(this.renderMapping());
     page.appendChild(this.renderQuality());
     page.appendChild(this.renderDraft());
-    page.appendChild(this.renderPublish());
+    page.appendChild(this.renderUpload());
   }
 
-  private renderStepper(): HTMLElement {
-    const labels = [
-      "选择来源",
-      "提取文本层",
-      "规范化",
-      "字段映射",
-      "质量检测",
-      "草稿校正",
-      "确认发布",
-    ];
-    const statuses = this.stepStatuses();
-    const list = el("ol", "pi-steps");
-    labels.forEach((label, index) => {
-      const item = el("li", "pi-step");
-      item.dataset.state = statuses[index];
-      item.appendChild(el("span", "pi-step-no", `第 ${index + 1} 步`));
-      item.appendChild(el("span", "", label));
-      item.appendChild(el("span", "pi-muted", stepStatusText(statuses[index])));
-      list.appendChild(item);
+  /** 一个学期只有一行：优先 is_current，其次最近上传时间。 */
+  private publishedTerms(): ScheduleRow[] {
+    const byTerm = new Map<string, ScheduleRow>();
+    for (const s of this.state.publishedSchedules) {
+      const key = s.term_name || "未命名学期";
+      const existing = byTerm.get(key);
+      if (!existing) {
+        byTerm.set(key, s);
+        continue;
+      }
+      const better =
+        (s.is_current && !existing.is_current) ||
+        (s.is_current === existing.is_current && (s.published_at ?? "") > (existing.published_at ?? ""));
+      if (better) byTerm.set(key, s);
+    }
+    return [...byTerm.values()].sort((a, b) => {
+      if (a.is_current !== b.is_current) return a.is_current ? -1 : 1;
+      return (b.published_at ?? "").localeCompare(a.published_at ?? "");
     });
-    return list;
   }
 
-  private stepStatuses(): string[] {
-    const states = ["waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting"];
-    // 未登录（denied）时流程尚未开始：所有步骤一律「等待」，
-    // 不得展示「字段映射 完成」这类未发生的进度（§6.7 真实内容规则）。
-    if (this.state.stage === "denied") {
-      return states;
+  private whenLabel(iso: string | null): string {
+    if (!iso) return "上传时间未记录";
+    return iso.replace("T", " ").replace(/\.\d+Z$/, "").replace(/Z$/, "");
+  }
+
+  /** 同名学期自动加 (1)…(N)：名字冲突由系统消歧，不弹归并确认（D-97）。 */
+  private uniqueTermName(name: string): string {
+    const trimmed = name.trim();
+    if (!trimmed) return trimmed;
+    const existing = new Set(this.state.publishedSchedules.map((s) => s.term_name));
+    if (!existing.has(trimmed)) return trimmed;
+    for (let i = 1; i < 100; i += 1) {
+      const candidate = `${trimmed} (${i})`;
+      if (!existing.has(candidate)) return candidate;
     }
-    if (this.state.stage === "select") {
-      states[0] = "active";
-      return states;
+    return `${trimmed} (100)`;
+  }
+
+  // -----------------------------------------------------------------------
+  // ① 目标学期
+  // -----------------------------------------------------------------------
+
+  private renderTargetTerm(): HTMLElement {
+    const section = el("section", "pi-section");
+    section.appendChild(el("h2", "", "目标学期"));
+
+    const terms = this.publishedTerms();
+    const field = el("div", "pi-field");
+    field.appendChild(el("label", "", "这次导入到哪个学期"));
+    const select = el("select");
+    select.setAttribute("aria-label", "目标学期");
+    select.appendChild(new Option("新建学期", ""));
+    for (const s of terms) {
+      const count = s.course_count === null ? "门数未知" : `${s.course_count} 门`;
+      select.appendChild(new Option(`${s.term_name}（已有课表 · ${count}）`, s.id));
     }
-    if (this.state.stage === "parsing") {
-      states[0] = "done";
-      states[1] = "active";
-      return states;
+    select.value = this.state.binding.scheduleId ?? "";
+    select.addEventListener("change", () => void this.onTargetChange(select.value));
+    field.appendChild(select);
+    section.appendChild(field);
+
+    if (this.state.binding.scheduleId) {
+      const current = terms.find((s) => s.id === this.state.binding.scheduleId) ?? null;
+      const grid = el("div", "pi-form-grid");
+      const add = (label: string, value: string): void => {
+        const item = el("div", "pi-field");
+        item.appendChild(el("label", "", label));
+        item.appendChild(el("div", "", value));
+        grid.appendChild(item);
+      };
+      add("学期", this.state.binding.termName || "未命名学期");
+      add("最后上传", current ? this.whenLabel(current.published_at) : "上传时间未记录");
+      add("门数", current && current.course_count !== null ? `${current.course_count} 门` : "门数未知");
+      add("起止日", `${this.state.binding.termStartDate} 至 ${this.state.binding.termEndDate}`);
+      add("总周数", String(this.state.binding.totalWeeks));
+      add("时间配置", this.configLabel(this.state.binding.timeConfigId));
+      section.appendChild(grid);
+      section.appendChild(el("p", "pi-muted", "再次导入并上传就是修改这个学期的课表；上传会替换该学期当前那份"));
+      return section;
     }
-    if (this.state.stage === "done") {
-      return states.map(() => "done");
+
+    section.appendChild(
+      el("p", "pi-muted", "新建学期需要填写名称、起止日期与总周数；与已有学期重名时自动在名称后加 (1)…(N)"),
+    );
+    section.appendChild(this.renderNewTermFields());
+    return section;
+  }
+
+  // -----------------------------------------------------------------------
+  // ③ 以往学期
+  // -----------------------------------------------------------------------
+
+  private renderHistory(): HTMLElement {
+    const section = el("section", "pi-section");
+    section.appendChild(el("h2", "", "以往学期"));
+    const terms = this.publishedTerms();
+    if (terms.length === 0) {
+      section.appendChild(el("p", "pi-muted", "还没有任何学期的课表；上传第一份之后，这里会按学期列出"));
+      return section;
     }
-    const parsed = !this.state.manualMode && this.state.meta !== null;
-    if (this.state.pasteMode) {
-      // 粘贴通道同样跳过文件相关的三步；来源不是 PDF，就不该显示"校验完成"。
-      states[0] = "skipped";
-      states[1] = "skipped";
-      states[2] = "skipped";
-      states[3] = this.state.draft.entries.length > 0 ? "done" : "active";
-      states[4] = this.state.quality.blockers.length > 0 ? "blocked" : "done";
-      states[5] = "active";
-      return states;
+    const table = el("table", "pi-table");
+    const head = el("tr");
+    for (const label of ["学期", "最后上传时间", "门数", "查看"]) head.appendChild(el("th", "", label));
+    table.appendChild(head);
+    for (const s of terms) {
+      const tr = el("tr");
+      tr.appendChild(el("td", "", `${s.term_name}${s.is_current ? "（本学期）" : ""}`));
+      tr.appendChild(el("td", "tnum", this.whenLabel(s.published_at)));
+      tr.appendChild(el("td", "tnum", s.course_count === null ? "—" : String(s.course_count)));
+      const actionCell = el("td");
+      actionCell.appendChild(
+        button("查看", () =>
+          this.ctx.navigate(`/plugins/schedule-view/t/${encodeURIComponent(s.term_name)}`),
+          "link",
+        ),
+      );
+      tr.appendChild(actionCell);
+      table.appendChild(tr);
     }
-    states[0] = parsed ? "done" : "skipped";
-    states[1] = parsed ? "done" : "skipped";
-    states[2] = parsed ? "done" : "skipped";
-    // A-5：手工录入模式没有解析行，「字段映射」不是"完成"而是"跳过"——
-    // 步骤条说"完成"会让用户以为系统识别过课表，进而在草稿为空时怀疑数据被吞。
-    states[3] = parsed ? "done" : "skipped";
-    states[4] = this.state.quality.blockers.length > 0 ? "blocked" : "done";
-    states[5] = "active";
-    return states;
+    section.appendChild(table);
+    section.appendChild(el("p", "pi-muted", "查看会跳到课表视图的对应历史学期，只读且不参与多人选择"));
+    return section;
   }
 
   private renderNotices(): HTMLElement {
@@ -793,9 +882,9 @@ class PdfImportPage {
 
   private renderSelect(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 1 步 · 选择课表来源");
+    const h2 = el("h2", "", "导入");
     // D-85：三条路不再同权，按推荐程度排序，顺序即显眼度。
-    h2.appendChild(el("span", "pi-step-tag", "教务系统（推荐）/ 手工录入 / 上传文件（PDF 不推荐）"));
+    h2.appendChild(el("span", "pi-step-tag", "教务系统（推荐）/ 手工录入 / 文件（PDF 不推荐）"));
     section.appendChild(h2);
 
     if (this.state.fileError) {
@@ -825,7 +914,7 @@ class PdfImportPage {
     section.appendChild(manualBox);
 
     // ---- 来源 C：上传课表文件（PDF 不推荐）----
-    const pdfBox = el("div", "pi-source-card");
+    const pdfBox = el("div", "pi-source-card pi-source-demoted");
     const pdfHead = el("div", "pi-source-head");
     pdfHead.appendChild(el("h3", "", "上传课表文件"));
     pdfHead.appendChild(
@@ -1440,6 +1529,8 @@ class PdfImportPage {
     this.state.pasteMode = false;
     this.state.pasteText = "";
     this.state.pasteResult = null;
+    this.state.manualText = "";
+    this.state.manualResult = null;
     this.state.fileName = "";
     this.state.meta = null;
     this.state.validation = null;
@@ -1466,7 +1557,7 @@ class PdfImportPage {
 
   private renderNormalize(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 3 步 · 规范化");
+    const h2 = el("h2", "", "解析结果");
     h2.appendChild(el("span", "pi-step-tag", "保留原文，清理换行/全半角/重复空格"));
     section.appendChild(h2);
 
@@ -1688,7 +1779,7 @@ class PdfImportPage {
 
   private renderMapping(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 4 步 · 字段映射");
+    const h2 = el("h2", "", "字段映射");
     h2.appendChild(el("span", "pi-step-tag", "绑定时间配置后映射真实上课时间"));
     section.appendChild(h2);
 
@@ -1759,7 +1850,7 @@ class PdfImportPage {
 
     const rows = this.state.map.rows;
     if (this.state.manualMode) {
-      section.appendChild(el("p", "pi-muted", "手工录入模式：没有解析行，请到第 6 步新增条目。"));
+      section.appendChild(el("p", "pi-muted", "手工录入模式：没有解析行，请到可编辑课程明细里新增条目。"));
     } else if (this.state.pasteMode) {
       section.appendChild(el("p", "pi-muted", "粘贴模式：条目来自你粘贴的文本，请逐条核对。"));
     } else if (rows.length === 0) {
@@ -1768,7 +1859,7 @@ class PdfImportPage {
       this.ctx.states.renderEmpty(
         empty,
         "没有映射出课程行",
-        "文本层可能存在，但没识别出「星期 + 节次 + 课程」结构。未映射行已全部列在第 5 步；不会生成空课表。",
+        "文本层可能存在，但没识别出「星期 + 节次 + 课程」结构。未映射行已全部列在质量检测下方；不会生成空课表。",
         "新增空白条目",
         () => this.onAddEntry(),
       );
@@ -1922,7 +2013,7 @@ class PdfImportPage {
 
   private renderQuality(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 5 步 · 质量检测");
+    const h2 = el("h2", "", "质量检测");
     h2.appendChild(el("span", "pi-step-tag", "所有问题全部列出"));
     section.appendChild(h2);
 
@@ -2026,9 +2117,97 @@ class PdfImportPage {
   // 第六步：草稿校正
   // -----------------------------------------------------------------------
 
+  /** D-95：手工录入的「一行一课」批量输入；改了文本实时预览，逐条表单仍作为兜底。 */
+  private renderManualBatch(): HTMLElement {
+    const box = el("div", "pi-batch");
+    box.appendChild(el("h3", "", "一行一课"));
+    box.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        "按位置认字段：星期 节次 课程名 地点 教师 周次。示例：周一 第1-2节 高等数学 6B-302 邓镇国 1-16周。改了文本会实时预览，确认无误再加入课程明细",
+      ),
+    );
+
+    const textarea = el("textarea", "pi-paste");
+    textarea.rows = 5;
+    textarea.value = this.state.manualText;
+    textarea.placeholder = "周一 第1-2节 高等数学 6B-302 邓镇国 1-16周";
+    textarea.setAttribute("aria-label", "一行一课批量输入");
+    box.appendChild(textarea);
+
+    const preview = el("div", "pi-paste-preview");
+    box.appendChild(preview);
+
+    const drawPreview = (): void => {
+      preview.replaceChildren();
+      const result = this.state.manualResult;
+      if (!result) return;
+      const summary = el("div", "pi-notice", pasteSummary(result));
+      summary.dataset.kind = result.issues.length > 0 ? "warn" : result.rows.length > 0 ? "success" : "info";
+      preview.appendChild(summary);
+      if (result.rows.length === 0) return;
+      const table = el("table", "pi-table");
+      const head = el("tr");
+      for (const label of ["星期", "节次", "课程", "地点", "教师", "周次"]) head.appendChild(el("th", "", label));
+      table.appendChild(head);
+      for (const row of result.rows) {
+        const tr = el("tr");
+        tr.appendChild(el("td", "", weekdayLabel(row.weekday)));
+        tr.appendChild(
+          el("td", "", row.startSlotNo === null ? "—" : `第 ${row.startSlotNo}–${row.endSlotNo} 节`),
+        );
+        tr.appendChild(el("td", "", row.courseName || "—"));
+        tr.appendChild(el("td", "", row.location ?? "—"));
+        tr.appendChild(el("td", "", row.teacher ?? "—"));
+        tr.appendChild(el("td", "tnum", formatWeeks(row.weeks) || "缺失"));
+        table.appendChild(tr);
+      }
+      preview.appendChild(table);
+    };
+
+    textarea.addEventListener("input", () => {
+      this.state.manualText = textarea.value;
+      this.state.manualResult = textarea.value.trim() ? this.parseAnyPaste(textarea.value) : null;
+      drawPreview();
+    });
+    drawPreview();
+
+    const actions = el("div", "pi-actions");
+    const add = button("加入课程明细", () => this.applyManualBatch(), "primary");
+    add.disabled = !this.state.manualResult || this.state.manualResult.rows.length === 0;
+    actions.appendChild(add);
+    box.appendChild(actions);
+    return box;
+  }
+
+  private applyManualBatch(): void {
+    const result = this.state.manualResult;
+    if (!result || result.rows.length === 0) return;
+    const added = createDraft(result.rows, this.state.draft.seq);
+    this.state.draft = {
+      entries: [...this.state.draft.entries, ...added.entries],
+      seq: added.seq,
+    };
+    this.state.map = {
+      rows: [...this.state.map.rows, ...result.rows],
+      unmapped: this.state.map.unmapped,
+    };
+    this.state.quality = qualityChecks(this.state.draft.entries, {
+      unmapped: this.state.map.unmapped,
+      knownSlots: this.state.slots,
+      totalWeeks: this.state.binding.totalWeeks,
+    });
+    this.state.reviewedAck = false;
+    this.state.overlapAck = false;
+    this.rebuildAnalysis();
+    this.addNotice(`已从一行一课加入 ${result.rows.length} 门课`);
+    this.render();
+  }
+
   private renderDraft(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 6 步 · 草稿校正");
+    const h2 = el("h2", "", "可编辑课程明细");
     h2.appendChild(el("span", "pi-step-tag", "逐条可编辑、可新增、可删除"));
     section.appendChild(h2);
 
@@ -2036,9 +2215,11 @@ class PdfImportPage {
       el(
         "p",
         "pi-muted",
-        "低置信度条目带「!」图标与文字标识；精确重复会阻止发布；个人课程重叠需在第 5 步确认保留。同一格有多节课时，格子右上角的 1/2 按钮可逐层切换，删除只删当前层。",
+        "低置信度条目带「!」图标与文字标识；精确重复会阻止上传；个人课程重叠需在质量检测里确认保留。同一格有多节课时，格子右上角的 1/2 按钮可逐层切换，删除只删当前层",
       ),
     );
+
+    if (this.state.manualMode) section.appendChild(this.renderManualBatch());
 
     if (this.state.draft.entries.length === 0) {
       const empty = el("div");
@@ -2364,34 +2545,33 @@ class PdfImportPage {
   }
 
   // -----------------------------------------------------------------------
-  // 第七步：确认发布
+  // 上传：整页只有导入与上传两个终态动作
   // -----------------------------------------------------------------------
 
-  private renderPublish(): HTMLElement {
+  private renderUpload(): HTMLElement {
     const section = el("section", "pi-section");
-    const h2 = el("h2", "", "第 7 步 · 确认发布");
-    h2.appendChild(el("span", "pi-step-tag", "经课表视图的发布流程"));
-    section.appendChild(h2);
+    section.appendChild(el("h2", "", "上传"));
+    section.appendChild(
+      el(
+        "p",
+        "pi-muted",
+        `上传到：${this.state.binding.termName || "未命名学期"}。上传即替换该学期当前课表，界面不保留旧版`,
+      ),
+    );
 
     if (!this.state.algorithmsAvailable) {
       const notice = el(
         "div",
         "pi-notice",
-        "降级提示：algorithms.invoke 不可用，无法调用课表视图的 impact/publish 流程。已解析的草稿保留在下方；请按草稿在课表视图中手工录入。本插件不会自行写共享数据。",
+        "课表视图的发布算法不可用：上传按钮已禁用。本插件不会自行写共享数据，请先在插件管理中启用课表视图",
       );
       notice.dataset.kind = "danger";
       section.appendChild(notice);
     } else {
-      section.appendChild(
-        el(
-          "p",
-          "pi-muted",
-          "发布前不会写入任何数据，也不会改变当前已发布课表；确认后调用 schedule-view:impact:v1 / schedule-view:publish:v1（同一影响分析与版本机制）。",
-        ),
-      );
+      section.appendChild(el("p", "pi-muted", "每次上传前都重新计算影响，不沿用上一次的结果"));
     }
 
-    section.appendChild(this.renderBinding());
+    section.appendChild(this.renderImpact());
 
     const bindingIssues = validateBinding(this.state.binding);
     if (bindingIssues.length > 0) {
@@ -2399,8 +2579,6 @@ class PdfImportPage {
       for (const issue of bindingIssues) list.appendChild(el("li", "pi-danger-text", issue.message));
       section.appendChild(list);
     }
-
-    section.appendChild(this.renderImpact());
 
     const reviewLabel = el("label", "pi-check");
     const reviewBox = el("input");
@@ -2418,25 +2596,25 @@ class PdfImportPage {
 
     const reasons = this.confirmBlockers();
     if (reasons.length > 0) {
-      section.appendChild(el("h3", "", "尚不能发布"));
+      section.appendChild(el("h3", "", "尚不能上传"));
       const list = el("ul", "pi-confirm-reasons");
       for (const reason of reasons) list.appendChild(el("li", "pi-danger-text", reason));
       section.appendChild(list);
     }
 
     const confirmBox = el("div", "pi-confirm-box");
-    const publishButton = button(
-      this.state.publishLoading ? "正在提交…" : "确认并发布",
-      () => void this.doPublish(),
+    const uploadButton = button(
+      this.state.publishLoading ? "正在上传…" : "上传",
+      () => void this.doUpload(),
       "primary",
     );
-    publishButton.disabled = reasons.length > 0 || this.state.publishLoading;
-    if (this.state.publishLoading) publishButton.setAttribute("aria-busy", "true");
+    uploadButton.disabled = reasons.length > 0 || this.state.publishLoading;
+    if (this.state.publishLoading) uploadButton.setAttribute("aria-busy", "true");
     const actions = el("div", "pi-actions");
-    actions.appendChild(publishButton);
+    actions.appendChild(uploadButton);
     confirmBox.appendChild(actions);
     confirmBox.appendChild(
-      el("p", "pi-muted", "确认后只提交结构化课程条目；原 PDF 不上传、不离开本机。"),
+      el("p", "pi-muted", "确认后只提交结构化课程条目；原文件不上传、不离开本机"),
     );
     section.appendChild(confirmBox);
 
@@ -2492,49 +2670,9 @@ class PdfImportPage {
     return box;
   }
 
-  private renderBinding(): HTMLElement {
+  /** 新建学期时的正式字段；修改已有学期时不显示这些输入（学期信息以服务器现状为准）。 */
+  private renderNewTermFields(): HTMLElement {
     const box = el("div");
-    box.appendChild(el("h3", "", "发布目标"));
-
-    if (this.state.schedules.length > 0) {
-      const field = el("div", "pi-field");
-      field.appendChild(el("label", "", "目标学期草稿"));
-      const select = el("select");
-      select.setAttribute("aria-label", "目标学期草稿");
-      select.appendChild(new Option("新建学期（在下方填写）", ""));
-      for (const schedule of this.state.schedules) {
-        const label = `${schedule.term_name || "未命名学期"} · 草稿 v${schedule.version}`;
-        select.appendChild(new Option(label, schedule.id));
-      }
-      select.value = this.state.binding.scheduleId ?? "";
-      select.addEventListener("change", () => void this.onTargetChange(select.value));
-      field.appendChild(select);
-      box.appendChild(field);
-    }
-
-    if (this.state.binding.scheduleId) {
-      const grid = el("div", "pi-form-grid");
-      const add = (label: string, value: string): void => {
-        const field = el("div", "pi-field");
-        field.appendChild(el("label", "", label));
-        field.appendChild(el("div", "", value || "—"));
-        grid.appendChild(field);
-      };
-      add("学期", this.state.binding.termName);
-      add("起止日", `${this.state.binding.termStartDate} 至 ${this.state.binding.termEndDate}`);
-      add("总周数", String(this.state.binding.totalWeeks));
-      add("时间配置", this.configLabel(this.state.binding.timeConfigId));
-      box.appendChild(grid);
-      const base = this.state.baseVersion ?? 0;
-      box.appendChild(
-        el(
-          "p",
-          "pi-muted",
-          `使用既有草稿，${base > 0 ? `基线版本 v${base}` : "当前无已发布版本（首次发布，基线 0）"}；修改学期信息请在课表视图中进行。`,
-        ),
-      );
-      return box;
-    }
 
     box.appendChild(this.renderTermFields());
 
@@ -2628,7 +2766,9 @@ class PdfImportPage {
       };
       this.state.baseVersion = null;
     } else {
-      const schedule = this.state.schedules.find((s) => s.id === value);
+      const schedule =
+        this.state.publishedSchedules.find((s) => s.id === value) ??
+        this.state.schedules.find((s) => s.id === value);
       if (!schedule) return;
       this.state.binding = {
         scheduleId: schedule.id,
@@ -2654,7 +2794,12 @@ class PdfImportPage {
   }
 
   private applyBinding(patch: Partial<ScheduleBinding>): void {
-    this.state.binding = { ...this.state.binding, ...patch };
+    const next = { ...this.state.binding, ...patch };
+    // 新建学期重名时自动加 (1)…(N)；修改已有学期不改名（名字就是覆盖目标）。
+    if (patch.termName !== undefined && !next.scheduleId) {
+      next.termName = this.uniqueTermName(patch.termName);
+    }
+    this.state.binding = next;
     this.state.reviewedAck = false;
     this.state.overlapAck = false;
     this.state.impact = null;
@@ -2739,21 +2884,49 @@ class PdfImportPage {
     const reasons: string[] = [];
     if (!this.state.quality.canConfirm) reasons.push(...this.state.quality.blockers);
     if (this.state.quality.overlapPairs.length > 0 && !this.state.overlapAck) {
-      reasons.push("存在重叠课程：请在第 5 步勾选“保留这些课程并标记冲突”。");
+      reasons.push("存在重叠课程：请在质量检测里勾选“保留这些课程并标记冲突”。");
     }
-    if (this.state.draft.entries.length === 0) reasons.push("草稿为空，不会发布空课表。");
+    if (this.state.draft.entries.length === 0) reasons.push("草稿为空，不会上传空课表");
     if (!this.state.reviewedAck) reasons.push("请勾选“我已逐条校对”。");
     if (!this.state.algorithmsAvailable) {
-      reasons.push("algorithms.invoke 不可用：发布已降级为手工录入。");
+      reasons.push("课表视图的发布算法不可用：上传已禁用，本插件不会自行写共享数据");
     }
     for (const issue of validateBinding(this.state.binding)) reasons.push(issue.message);
     return Array.from(new Set(reasons));
   }
 
-  private async doPublish(): Promise<void> {
+  /** 上传失败的三态：未送达 / 被服务器拒绝 / 冲突，不混成「未知错误」。 */
+  private classifyUploadError(error: unknown): ErrorInfo {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/409|conflict|VERSION_CONFLICT/i.test(text)) {
+      return {
+        what: "服务器课表已变化",
+        why: text,
+        action: "重新取一次差异后再上传；不把旧结果当作最新结果",
+        onAction: () => void this.doUpload(),
+      };
+    }
+    if (/HOST_UNAVAILABLE|not running inside Tauri|network|fetch|ECONN|ETIMEDOUT|unreachable/i.test(text)) {
+      return {
+        what: "没有送达服务器",
+        why: text,
+        action: "检查网络与服务器地址后重试；本地校对结果仍在",
+        onAction: () => void this.doUpload(),
+      };
+    }
+    return {
+      what: "服务器拒绝这次上传",
+      why: text,
+      action: "按提示回到对应校对位置修正后重试",
+      onAction: () => void this.doUpload(),
+    };
+  }
+
+  private async doUpload(): Promise<void> {
     if (this.state.publishLoading || this.confirmBlockers().length > 0) return;
     this.state.publishLoading = true;
     this.state.publishError = null;
+    this.state.uploadedAt = null;
     this.render();
     try {
       const input = buildPublishInput(
@@ -2762,30 +2935,47 @@ class PdfImportPage {
         this.state.baseVersion,
         this.state.fieldEnabled,
       );
+      // 每次上传前都重新计算影响：不沿用预览时留下的旧结果。
+      const fresh = await invokeImpact(this.ctx.host, input);
+      this.state.impact = fresh;
+      if (fresh.unavailable) {
+        this.state.algorithmsAvailable = false;
+        this.state.publishError = {
+          what: "无法调用课表视图的发布流程",
+          why: fresh.blockers.join("；") || "算法不可用",
+          action: "先在插件管理中启用课表视图；本插件不会自行写共享数据",
+        };
+        return;
+      }
+      if (!fresh.ok || fresh.blockers.length > 0) {
+        this.state.publishError = {
+          what: "上传前的影响核对未通过",
+          why: fresh.blockers.join("；") || "影响分析返回阻止项",
+          action: "按上方影响核对修正后重试",
+          onAction: () => void this.doUpload(),
+        };
+        return;
+      }
       const outcome = await invokePublish(this.ctx.host, input);
       if (outcome.ok) {
         this.state.publishOutcome = outcome;
+        this.state.uploadedAt = new Date().toISOString();
         this.state.stage = "done";
       } else {
         if (outcome.unavailable) this.state.algorithmsAvailable = false;
         this.state.publishError = {
-          what: outcome.unavailable ? "无法调用课表视图的发布流程" : "发布未完成",
+          what: outcome.unavailable ? "无法调用课表视图的发布流程" : "上传未完成",
           why:
             outcome.blockers.join("；") ||
-            "课程表插件未返回可确认的成功状态；不会把未确认的结果当作已发布。",
+            "课表视图未返回可确认的成功状态；不会把未确认的结果当作已上传",
           action: outcome.unavailable
-            ? "按草稿在课表视图手工录入；本插件不自行写共享数据。"
-            : "检查质量检测、发布绑定后重试。",
-          onAction: outcome.unavailable ? undefined : () => void this.doPublish(),
+            ? "先在插件管理中启用课表视图；本插件不会自行写共享数据"
+            : "检查质量检测与目标学期后重试",
+          onAction: outcome.unavailable ? undefined : () => void this.doUpload(),
         };
       }
     } catch (error) {
-      this.state.publishError = {
-        what: "发布请求失败",
-        why: String(error),
-        action: "重试；若持续失败请转手工录入。",
-        onAction: () => void this.doPublish(),
-      };
+      this.state.publishError = this.classifyUploadError(error);
     } finally {
       this.state.publishLoading = false;
       this.render();
@@ -2798,54 +2988,16 @@ class PdfImportPage {
 
   private renderDone(): HTMLElement {
     const section = el("section", "pi-section");
-    section.appendChild(el("h2", "", "已提交发布"));
+    section.appendChild(el("h2", "", "已上传"));
+    const count = this.state.draft.entries.length;
+    section.appendChild(el("p", "pi-success-text", `已上传 ${count} 门课，现在可被比对`));
+    section.appendChild(el("p", "pi-summary-line", `上传时间：${this.whenLabel(this.state.uploadedAt)}`));
+    for (const warning of this.state.publishOutcome?.warnings ?? []) {
+      section.appendChild(el("div", "pi-notice", `上传提示：${warning}`));
+    }
     section.appendChild(
-      el(
-        "p",
-        "pi-success-text",
-        "课表视图已确认发布。当前已发布课表以课表视图为准；本插件未上传原 PDF。",
-      ),
+      el("p", "pi-muted", "可以继续在上方选择其他学期，或到课表视图查看这份课表"),
     );
-
-    const outcome = this.state.publishOutcome;
-    if (outcome?.version !== undefined) {
-      section.appendChild(el("p", "pi-summary-line", `发布版本：v${outcome.version}`));
-    }
-    if (outcome?.archivedScheduleId) {
-      section.appendChild(
-        el("p", "pi-summary-line", `旧版本已归档：${outcome.archivedScheduleId}`),
-      );
-    }
-    for (const warning of outcome?.warnings ?? []) {
-      section.appendChild(el("div", "pi-notice", `发布提示：${warning}`));
-    }
-
-    const rows = impactSummary(outcome?.raw);
-    if (rows.length > 0) {
-      const table = el("table", "pi-table pi-impact-table");
-      const head = el("tr");
-      head.appendChild(el("th", "", "影响项"));
-      head.appendChild(el("th", "", "数量"));
-      table.appendChild(head);
-      for (const row of rows) {
-        const tr = el("tr");
-        tr.appendChild(el("td", "", row.label));
-        tr.appendChild(el("td", "tnum", row.value));
-        table.appendChild(tr);
-      }
-      section.appendChild(table);
-    } else {
-      section.appendChild(
-        el("p", "pi-muted", "课程表插件未返回影响明细；影响分析已在发布流程内执行。"),
-      );
-    }
-
-    const actions = el("div", "pi-actions");
-    actions.appendChild(button("导入另一个 PDF", () => this.resetAll(), "secondary"));
-    actions.appendChild(
-      button("前往课表视图", () => this.ctx.navigate("/plugins/schedule-view")),
-    );
-    section.appendChild(actions);
     return section;
   }
 
@@ -2878,6 +3030,7 @@ class PdfImportPage {
     this.state.impactLoading = false;
     this.state.publishLoading = false;
     this.state.publishOutcome = null;
+    this.state.uploadedAt = null;
     this.state.publishError = null;
     this.state.fileError = null;
     this.state.baseVersion = null;

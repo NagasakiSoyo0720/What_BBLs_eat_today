@@ -2,38 +2,20 @@
 // 无渐变、无装饰插画、无 emoji；状态用文字 + 边框/底色表达。
 export const PLUGIN_CSS = `
 .pi-page { display: flex; flex-direction: column; gap: var(--space-4); }
-.pi-intro { color: var(--color-text-muted); margin: 0; }
-.pi-steps {
-  list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: var(--space-1); padding: 0; margin: 0;
-}
-.pi-step {
-  border: 1px solid var(--color-border); border-radius: var(--radius-1);
-  background: var(--color-surface); padding: var(--space-2);
-  font-size: var(--text-1); color: var(--color-text-muted);
-  display: flex; flex-direction: column; gap: 2px; min-width: 0;
-}
-.pi-step-no { font-family: var(--font-mono); font-weight: var(--weight-title); color: var(--color-text); }
-.pi-step[data-state="active"] {
-  border-color: var(--color-accent); border-left: 3px solid var(--color-accent);
-  background: var(--color-accent-bg); color: var(--color-text);
-}
-.pi-step[data-state="done"] { border-color: var(--color-success); }
-.pi-step[data-state="blocked"] {
-  border-color: var(--color-danger-border); background: var(--color-danger-bg); color: var(--color-text);
-}
-.pi-step[data-state="skipped"] { border-style: dashed; background: var(--color-surface-inset); opacity: 0.72; }
-.pi-step[data-state="skipped"] .pi-step-no { color: var(--color-text-muted); font-weight: var(--weight-body); }
+.pi-intro { color: var(--color-text-muted); margin: 0; max-width: var(--measure); }
 .pi-section {
-  border: 1px solid var(--color-border); border-radius: var(--radius-2);
-  background: var(--color-surface); padding: var(--space-4); margin-bottom: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-5) 0;
 }
-.pi-section > h2 { margin: 0 0 var(--space-3); font-size: var(--text-2); font-weight: var(--weight-title); }
+.pi-section:first-of-type { border-top: none; }
+.pi-section > h2 { margin: 0 0 var(--space-3); font-size: var(--text-3); font-weight: var(--weight-title); }
 .pi-section > h2 .pi-step-tag {
   font-size: var(--text-1); color: var(--color-text-muted); font-weight: var(--weight-body);
   margin-left: var(--space-2);
 }
 .pi-muted { color: var(--color-text-muted); font-size: var(--text-1); }
+.pi-batch { border: 1px solid var(--color-border-subtle); padding: var(--space-3); margin: var(--space-3) 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.pi-batch h3 { margin: 0; font-size: var(--text-2); font-weight: var(--weight-emph); }
 .pi-diagnostics { border: 1px solid var(--color-border); border-radius: var(--radius-2); padding: var(--space-3); margin: var(--space-3) 0; background: var(--color-surface); }
 .pi-diagnostics summary { cursor: pointer; font-size: var(--text-2); }
 .pi-diagnostics pre { background: var(--color-surface-inset); padding: var(--space-2); border-radius: var(--radius-1); font-size: var(--text-1); overflow-x: auto; }
@@ -116,7 +98,10 @@ export const PLUGIN_CSS = `
 .pi-issue-ref { color: var(--color-text-muted); font-size: var(--text-1); }
 .pi-drop { border: 1px dashed var(--color-border); border-radius: var(--radius-2); padding: var(--space-6) var(--space-4); text-align: center; background: var(--color-surface); }
 .pi-drop input[type="file"] { max-width: 100%; }
-.pi-source-card { border: 1px solid var(--color-border-subtle); border-radius: var(--radius-2); padding: var(--space-4); background: var(--color-surface); display: flex; flex-direction: column; gap: var(--space-3); }
+.pi-source-card { border: 1px solid var(--color-border-subtle); padding: var(--space-4); background: var(--color-surface); display: flex; flex-direction: column; gap: var(--space-3); }
+/* 三条路有等级：PDF 用次级底色与细边框降权，文字标「不推荐」 */
+.pi-source-demoted { background: var(--color-surface-inset); border-color: var(--color-border); }
+.pi-source-demoted .pi-source-head h3 { font-weight: var(--weight-body); }
 .pi-source-head { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; }
 .pi-source-head h3 { margin: 0; font-size: var(--text-2); }
 .pi-edu-fields { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -153,6 +138,7 @@ export const PLUGIN_CSS = `
 .pi-form-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: var(--space-3); margin-bottom: var(--space-3);
+  max-width: 760px;
 }
 .pi-field { display: flex; flex-direction: column; gap: var(--space-1); }
 .pi-field label { font-size: var(--text-1); color: var(--color-text-muted); }
