@@ -84,9 +84,10 @@ async function showPage(ctx: Ctx, hostEl: HTMLElement, rest: string): Promise<vo
       case "/wizard":
         return await renderWizard(ctx, root);
       case "/admin":
-        return await renderAdmin(ctx, root);
       case "/logins":
-        return await renderLogins(ctx, root);
+        // redesign：账号管理与登录记录并入「登录、设置和账号管理」。
+        ctx.navigate("/settings");
+        return;
       case "/governance":
         return await renderGovernance(ctx, root);
       case "/installer":

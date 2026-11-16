@@ -17,6 +17,8 @@ import { el } from "./ui/kit";
 import { renderHome } from "./pages/home";
 import { renderManualPage } from "./pages/manual";
 import { renderAboutPage } from "./pages/about";
+import { renderLoginForm } from "./pages/login";
+import { renderSettingsPage } from "./pages/settings";
 // 内置插件自注册（§6 同权同流程）；side-effect import
 import "../../plugins/builtin/onboarding-admin/src/index";
 import "../../plugins/builtin/schedule-view/src/index";
@@ -125,44 +127,7 @@ function renderNav(nav: HTMLElement): void {
 /** 首页：主区只有 wordmark、副名、版画与状态带；本页不注册任何业务动作。 */
 function registerCoreRoutes(): void {
   registerRoute("/login", (root) => {
-    root.replaceChildren();
-    root.appendChild(el("h1", "", "登录、设置和账号管理"));
-    const form = document.createElement("form");
-    form.className = "form-card";
-    const uField = el("div", "field");
-    const uLabel = document.createElement("label");
-    uLabel.textContent = "用户名";
-    const u = document.createElement("input");
-    u.placeholder = "用户名";
-    u.required = true;
-    uField.append(uLabel, u);
-    const pField = el("div", "field");
-    const pLabel = document.createElement("label");
-    pLabel.textContent = "固定密码";
-    const p = document.createElement("input");
-    p.type = "password";
-    p.placeholder = "固定密码";
-    p.required = true;
-    pField.append(pLabel, p);
-    const btn = document.createElement("button");
-    btn.className = "k-btn k-btn--primary";
-    btn.textContent = "登录";
-    form.append(uField, pField, btn);
-    root.appendChild(form);
-    const box = el("div", "k-state-slot");
-    root.appendChild(box);
-    form.addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      states.renderLoading(box, "登录中");
-      host
-        .sessionLogin(u.value, p.value)
-        .then(() => navigate("/home"))
-        .catch((e) => {
-          // A-3：断网不能报"密码错误"；按阶段给一句人话 + 下一步，机器串折叠。
-          const h = classifyError(e);
-          states.renderError(box, { what: h.title, why: h.next, action: "重试" });
-        });
-    });
+    root.replaceChildren(renderLoginForm());
   });
 
   registerRoute("/home", (root) => {
@@ -178,34 +143,7 @@ function registerCoreRoutes(): void {
   });
 
   registerRoute("/settings", async (root) => {
-    states.renderLoading(root);
-    const caps = await host.platformCapabilities();
-    root.replaceChildren();
-    root.appendChild(el("h1", "", "登录、设置和账号管理"));
-    const table = document.createElement("table");
-    const rows: Array<[string, boolean]> = [
-      ["开机自启", caps.canAutostart],
-      ["服务器模式", caps.canServerMode],
-      ["文件选择器", caps.canFilePicker],
-      ["自定义数据目录", caps.canCustomDataDir],
-    ];
-    for (const [name, on] of rows) {
-      const tr = document.createElement("tr");
-      const td1 = document.createElement("td");
-      td1.textContent = name;
-      const td2 = document.createElement("td");
-      td2.textContent = on ? "可用" : "不可用";
-      tr.append(td1, td2);
-      table.appendChild(tr);
-    }
-    root.appendChild(table);
-    const out = document.createElement("button");
-    out.className = "k-btn";
-    out.textContent = "退出登录";
-    out.addEventListener("click", () => {
-      void host.sessionLogout().then(() => navigate("/login"));
-    });
-    root.appendChild(out);
+    await renderSettingsPage(root);
   });
 }
 
