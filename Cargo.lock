@@ -3286,7 +3286,7 @@ dependencies = [
 
 [[package]]
 name = "sched-client"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "axum-server",
  "chrono",
@@ -3314,7 +3314,7 @@ dependencies = [
 
 [[package]]
 name = "sched-core"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "chrono",
  "serde",
@@ -3324,7 +3324,7 @@ dependencies = [
 
 [[package]]
 name = "sched-platform"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "dirs 5.0.1",
  "winreg 0.52.0",
@@ -3332,7 +3332,7 @@ dependencies = [
 
 [[package]]
 name = "sched-server"
-version = "3.3.0"
+version = "3.3.1"
 dependencies = [
  "argon2",
  "axum",
