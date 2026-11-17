@@ -255,6 +255,30 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
         },
       }),
     );
+    // 注销：账号行保留（治理外键与用户名），但不可登录、不占名额、内容对其他用户不可见。
+    // 复用与停用相同的管理员守卫（不能注销自己、不能注销最后一名有效管理员）。
+    const revokeGuard = guardAdminChange(users, u.id, { status: "disabled" }, session.id);
+    actions.appendChild(
+      button("注销", {
+        disabled: revokeGuard.blocked,
+        title: revokeGuard.blocked ? revokeGuard.message : "注销后不可恢复；用户名永久保留，账号不再占名额",
+        onClick: () => {
+          const confirmed = window.confirm(
+            `确认注销账号「${u.username}」？\n\n` +
+              "该账号将不能登录、不再占用 6 人名额；其课表、感想与留言对其他用户隐藏。\n" +
+              "账号行与用户名永久保留，操作不可撤销。",
+          );
+          if (!confirmed) return;
+          void safeWrite("POST", `/api/v1/admin/users/${encodeURIComponent(u.id)}/revoke`, {}).then((out) =>
+            rerender(
+              out.ok
+                ? { text: `${u.username} 已注销`, tone: "ok" }
+                : { text: `注销失败：${reasonText(out)}`, tone: "bad" },
+            ),
+          );
+        },
+      }),
+    );
     const flags: string[] = [];
     if (u.isSelf) flags.push("本人");
     if (u.lastActiveAdmin) flags.push("最后一名管理员");

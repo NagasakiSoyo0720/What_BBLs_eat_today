@@ -1454,3 +1454,46 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 **偏差与残留**：`visual-gate` 本轮只走普通提交（`--visual --base=1bea078` 如预期报越界）；`compare` 插件只保留 `compare:v1` 算法与重定向；`onboarding-admin` 的 `renderAdmin` / `renderLogins` 已删除。
 
 **回退包**：`release/3.2.0/setup-3.2.0-x64.exe`，315,791,617 B，SHA-256 `70c63c49a28486fafc483cf11a3c469e2dc215451c43bdc59d2db107fc0b059c`；schema 未变，数据目录不需回滚。
+
+---
+
+## 变更记录 · 管理员账号注销（2026-11-17）
+
+**范围**：服务端新增管理员注销账号能力（软删除）。内核规则、schema_version（仍为 1）、
+同步协议格式、插件 ID、路由命名空间均未改；产品版本仍为 3.3.0，内核协议版本仍为 3.2.0。
+
+**语义**：
+
+- 注销 = 账号行保留（`status='disabled'` + 新增 `users.revoked=1`），维系治理外键、
+  用户名永久保留不可重用；该账号不可登录、不占 6 人名额。
+- 注销账号的课表族/感想/留言/作息对一切用户不可见（sync 可见性判定新增注销隐藏，
+  delete 事件例外放行以便其他客户端清除本地副本）；治理记录（提案/选民/票/票事件）不删不改。
+- 权限：仅管理员可注销（`AdminUser` 提取器）；不可注销自己、不可注销最后一名有效管理员；
+  重复注销幂等。
+
+**改动文件**：
+
+| 文件 | 内容 |
+|---|---|
+| `server/src/schema.sql` | `users.revoked` 列（默认 0） |
+| `server/src/db.rs` | 旧库补列迁移（ADR-7 只增不改） |
+| `server/src/limits.rs` | 名额计数排除注销账号 |
+| `server/src/routes/sync.rs` | 注销账号内容隐藏 + delete 放行 |
+| `server/src/routes/identity.rs` | `POST /admin/users/{id}/revoke` 端点 |
+| `frontend/src/pages/settings.ts` | 管理员账号列表「注销」按钮（二次确认） |
+| `server/tests/revoke_account.rs` | 7 个端到端测试（新增） |
+
+**门禁实测**：
+
+| 项 | 结果 |
+|---|---|
+| `cargo check -p sched-server` | 通过 |
+| `cargo test -p sched-server` | 全绿（含新增 7 测试） |
+| `npm --prefix frontend run typecheck` | 通过 |
+| `npm --prefix frontend run test` | 694 passed / 67 文件 |
+| `npm --prefix frontend run build` | 通过 |
+| `node scripts/checks/run-all.mjs` | 7/7 |
+
+**版本说明**：`users.revoked` 以 `ALTER TABLE ADD COLUMN ... DEFAULT 0` 增量加入，旧库与新库
+兼容，schema_version 不变；客户端解码白名单不含该列，注销账号在同步载荷中仅表现为
+`status='disabled'`，无 `bad_enum` 风险。

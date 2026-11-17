@@ -34,6 +34,14 @@ pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
     if !has_column(conn, "schedule_entries", "extras")? {
         conn.execute("ALTER TABLE schedule_entries ADD COLUMN extras TEXT", [])?;
     }
+    // 注销功能：users.revoked 标记列（账号行保留以维持治理外键；不占名额、内容不可见）。
+    // 默认值 0，旧库补列后现有账号全部视为未注销。
+    if !has_column(conn, "users", "revoked")? {
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN revoked INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
     // 3.0：time_config_id 允许 NULL（无作息用户只按节次比对）。
     // SQLite 不能直接去掉 NOT NULL，只能重建表；外键暂时关闭，RENAME 后引用回到 schedules。
     if column_not_null(conn, "schedules", "time_config_id")? {

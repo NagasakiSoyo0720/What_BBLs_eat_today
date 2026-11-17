@@ -44,6 +44,10 @@ pub fn router() -> Router<AppState> {
             "/admin/sessions/{id}/revoke",
             axum::routing::post(revoke_session),
         )
+        .route(
+            "/admin/users/{id}/revoke",
+            axum::routing::post(revoke_account),
+        )
 }
 
 fn internal() -> ApiError {
@@ -644,4 +648,129 @@ async fn revoke_session(
         return Err(ApiError::not_found());
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------------------
+// POST /admin/users/{id}/revoke —— 管理员注销账号
+// ---------------------------------------------------------------------------
+
+/// 管理员注销账号（软删除）：
+/// - 仅管理员可调用（AdminUser 提取器）。
+/// - 账号行保留：维系治理外键（提案人/选民/选票），用户名不释放、不可重用。
+/// - status 置 disabled、revoked 置 1：不可登录、不占名额、内容对其他用户不可见。
+/// - 吊销该用户全部会话。
+/// - 为该用户的共享实体（课表族/感想/留言/作息）写 delete 变更，令其他客户端
+///   删除此前同步的本地副本；治理实体不动（历史公开、外键有效）。
+async fn revoke_account(
+    admin: auth::AdminUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>> {
+    // 不可注销自己。
+    if id == admin.0.id {
+        return Err(ApiError::permission_denied());
+    }
+    let conn = state.db.lock().map_err(|_| internal())?;
+    let tx = conn.unchecked_transaction().map_err(|_| internal())?;
+
+    let target = query_user(&tx, &id, USER_PAYLOAD_COLS)?.ok_or_else(ApiError::not_found)?;
+    let cur_role = target.get("role").and_then(Value::as_str).unwrap_or("");
+    let cur_status = target.get("status").and_then(Value::as_str).unwrap_or("");
+    let already_revoked: i64 = tx
+        .query_row("SELECT revoked FROM users WHERE id = ?1", params![id], |r| r.get(0))
+        .map_err(|_| internal())?;
+    if already_revoked != 0 {
+        // 幂等：已注销再次调用直接返回成功，不重复写日志。
+        tx.commit().map_err(|_| internal())?;
+        return Ok(Json(json!({ "ok": true, "id": id, "alreadyRevoked": true })));
+    }
+    // 不可移除最后一名有效管理员（注销等同于停用 + 名额释放）。
+    if cur_role == "admin" && cur_status == "active" {
+        let others: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active' AND revoked = 0 AND id != ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .map_err(|_| internal())?;
+        if others == 0 {
+            return Err(ApiError::permission_denied());
+        }
+    }
+
+    // 1) 账号置停用 + 注销标记。
+    tx.execute(
+        "UPDATE users SET status = 'disabled', revoked = 1 WHERE id = ?1",
+        params![id],
+    )
+    .map_err(|_| internal())?;
+    // 2) 吊销该用户全部会话。
+    tx.execute(
+        "UPDATE sessions SET revoked = 1 WHERE user_id = ?1 AND revoked = 0",
+        params![id],
+    )
+    .map_err(|_| internal())?;
+
+    // 3) 为该用户的共享内容写 delete 事件，让其他客户端移除本地副本。
+    //    delete 事件在 sync 侧不受注销隐藏过滤（见 sync.rs），因此会正常推送。
+    let content_entities: [(&str, &str); 5] = [
+        ("schedules", "owner_id"),
+        ("schedule_entry_identities", "owner_id"),
+        ("reflections", "author_id"),
+        ("schedule_messages", "author_id"),
+        ("time_configs", "user_id"),
+    ];
+    for (entity, owner_col) in content_entities {
+        let ids: Vec<String> = {
+            let mut stmt = tx
+                .prepare(&format!("SELECT id FROM {entity} WHERE {owner_col} = ?1"))
+                .map_err(|_| internal())?;
+            let rows = stmt
+                .query_map(params![id], |r| r.get::<_, String>(0))
+                .map_err(|_| internal())?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(|_| internal())?);
+            }
+            out
+        };
+        for eid in ids {
+            let payload = json!({ "id": eid, "schema_version": sched_core::types::SCHEMA_VERSION });
+            db::append_change_log(&tx, entity, &eid, "delete", &payload, Some(&admin.0.id))
+                .map_err(|_| internal())?;
+        }
+    }
+    // 条目随课表删除而失去父记录；其镜像行由客户端按 delete 事件清除。
+    let entry_ids: Vec<String> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT e.id FROM schedule_entries e JOIN schedules s ON s.id = e.schedule_id \
+                 WHERE s.owner_id = ?1",
+            )
+            .map_err(|_| internal())?;
+        let rows = stmt
+            .query_map(params![id], |r| r.get::<_, String>(0))
+            .map_err(|_| internal())?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(|_| internal())?);
+        }
+        out
+    };
+    for eid in entry_ids {
+        let payload = json!({ "id": eid, "schema_version": sched_core::types::SCHEMA_VERSION });
+        db::append_change_log(&tx, "schedule_entries", &eid, "delete", &payload, Some(&admin.0.id))
+            .map_err(|_| internal())?;
+    }
+
+    // 4) 发一条 users upsert（status=disabled，供客户端显示；revoked 不进 payload）。
+    let mut row = target.clone();
+    row["status"] = json!("disabled");
+    let payload = user_payload_json(&row);
+    db::append_change_log(&tx, "users", &id, "upsert", &payload, Some(&admin.0.id))
+        .map_err(|_| internal())?;
+
+    tx.commit().map_err(|_| internal())?;
+    tracing::info!(admin = %admin.0.id, target = %id, "admin revoked account");
+    Ok(Json(json!({ "ok": true, "id": id })))
 }

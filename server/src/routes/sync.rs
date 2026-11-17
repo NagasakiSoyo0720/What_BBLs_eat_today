@@ -129,6 +129,60 @@ fn identity_owner(conn: &Connection, identity_id: &str, payload: &Value) -> Resu
     Ok(pstr(payload, "owner_id").map(str::to_string))
 }
 
+/// 用户是否已注销（users.revoked = 1）。注销账号的内容对一切现存用户不可见。
+fn user_revoked(conn: &Connection, user_id: &str) -> Result<bool, rusqlite::Error> {
+    let flag: Option<i64> = conn
+        .query_row(
+            "SELECT revoked FROM users WHERE id = ?1",
+            rusqlite::params![user_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(flag.unwrap_or(0) != 0)
+}
+
+/// 实体的所有者，用于注销隐藏判定。
+/// 治理数据（提案/选民/票/票事件）与 users 行本身返回 None：治理历史必须全公开、
+/// 用户行需保持可见以便治理页显示真实姓名；只隐藏课表族、感想、留言、作息。
+fn entity_owner_id(
+    conn: &Connection,
+    entity: &str,
+    entity_id: &str,
+    payload: &Value,
+) -> Result<Option<String>, rusqlite::Error> {
+    match entity {
+        "schedules" => Ok(schedule_status_owner(conn, entity_id)?.map(|(_, o)| o)),
+        "schedule_entries" | "schedule_entry_weeks" => {
+            if let Some((_, o)) = entry_parent(conn, entity_id)? {
+                return Ok(Some(o));
+            }
+            if let Some(pid) = pstr(payload, "schedule_id") {
+                if let Some((_, o)) = schedule_status_owner(conn, pid)? {
+                    return Ok(Some(o));
+                }
+            }
+            Ok(pstr(payload, "owner_id").map(str::to_string))
+        }
+        "schedule_entry_identities" => identity_owner(conn, entity_id, payload),
+        "reflections" | "schedule_messages" => Ok(pstr(payload, "author_id").map(str::to_string)),
+        "time_configs" => Ok(pstr(payload, "user_id").map(str::to_string)),
+        "time_slots" => {
+            if let Some(cid) = pstr(payload, "config_id") {
+                Ok(conn
+                    .query_row(
+                        "SELECT user_id FROM time_configs WHERE id = ?1",
+                        rusqlite::params![cid],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?)
+            } else {
+                Ok(None)
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
 /// 按实体类型判定可见性。
 ///
 /// 草稿作用域实体以**服务器当前状态**为准（join 父课表 `status`）；解析不出父记录时按
@@ -209,7 +263,7 @@ async fn sync(
     // 一条真正返回的变更，避免把未返回的可见变更跳过。
     let mut cursor = since;
     let mut changes: Vec<Value> = Vec::new();
-    let mut cache: HashMap<(String, String), CachedVisibility> = HashMap::new();
+    let mut cache: HashMap<(String, String), (CachedVisibility, bool)> = HashMap::new();
     let mut has_more = false;
     let mut last_included: Option<i64> = None;
     let mut scan_rounds = 0usize;
@@ -268,15 +322,25 @@ async fn sync(
             }
 
             let key = (entity.clone(), entity_id.clone());
-            let vis = match cache.get(&key) {
+            let (vis, owner_hidden) = match cache.get(&key) {
                 Some(c) => c.clone(),
                 None => {
                     let v = classify(&conn, &entity, &entity_id, &payload, actor.as_deref()).map_err(internal)?;
-                    let c = cacheable(&v);
+                    let hidden = match entity_owner_id(&conn, &entity, &entity_id, &payload).map_err(internal)? {
+                        Some(owner) => user_revoked(&conn, &owner).map_err(internal)?,
+                        None => false,
+                    };
+                    let c = (cacheable(&v), hidden);
                     cache.insert(key, c.clone());
                     c
                 }
             };
+            // 注销账号的内容对所有人隐藏（包括本人——注销后已无法登录）。
+            // delete 事件例外：必须放行，让其他客户端删除此前已同步的本地副本。
+            let op = row["op"].as_str().unwrap_or("");
+            if owner_hidden && op != "delete" {
+                continue;
+            }
             let visible = match vis {
                 None => true,
                 Some(owner) => include_drafts && owner == user.id,

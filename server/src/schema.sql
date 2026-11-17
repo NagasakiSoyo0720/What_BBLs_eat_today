@@ -10,7 +10,10 @@ CREATE TABLE IF NOT EXISTS users (
   status TEXT NOT NULL CHECK(status IN ('active','disabled')),
   avatar_text TEXT,
   created_at TEXT NOT NULL,
-  schema_version INTEGER NOT NULL
+  schema_version INTEGER NOT NULL,
+  -- 注销标记：1 = 管理员已注销（保留账号行与治理外键，内容对其他用户不可见，不占名额）。
+  -- 不同步到客户端（USER_PAYLOAD_COLS 不含此列），客户端看到的 status 仍为 disabled。
+  revoked INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
