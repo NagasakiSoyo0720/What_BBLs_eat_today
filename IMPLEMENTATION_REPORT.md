@@ -1497,3 +1497,44 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 **版本说明**：`users.revoked` 以 `ALTER TABLE ADD COLUMN ... DEFAULT 0` 增量加入，旧库与新库
 兼容，schema_version 不变；客户端解码白名单不含该列，注销账号在同步载荷中仅表现为
 `status='disabled'`，无 `bad_enum` 风险。
+
+## 上线记录 · 生产服务器部署（2026-11-17）
+
+**目标主机**：`sched.example.com`（Ubuntu 24.04，systemd `sched-server`，监听 8443）
+
+**构建方式**：服务器直编（WSL 仍被本机安全策略拉黑）。源码经 tar 同步至
+`/tmp/sched-deploy-3.3.0`，复用 `/tmp/sched-build/target` 依赖缓存离线编译，
+`cargo build --release -p sched-server --offline` 用时 24.85s。
+
+**上线前演练**：用 `sqlite3.Connection.backup()` 导出生产库副本，在隔离端口 18443
+启动新二进制，确认 `revoked` 列增量添加成功、6 个账号原样保留、
+9 课表/128 课程/1112 变更日志无丢失、`PRAGMA integrity_check` 为 ok。
+
+**上线动作**：
+
+| 步 | 内容 |
+|---|---|
+| 备份 | 旧二进制 → `/opt/sched/sched-server.bak-20261117-1335`；启动时自动写库备份 `sched-20261117-053546.623.db` |
+| 替换 | 停服务 → `install -o sched -g sched -m 755` → 启动 |
+| 迁移 | 启动时自动补 `users.revoked` 列，6 行默认 0 |
+| 指纹 | **未变**：`YOUR_CERT_SHA256_HEX`（与客户端内嵌一致，ADR-13 无需重打包） |
+| 协议 | `KERNEL_VERSION` 仍为 `3.2.0`，握手值不变 |
+
+**回滚点**：`systemctl stop sched-server && cp -p /opt/sched/sched-server.bak-20261117-1335 /opt/sched/sched-server && systemctl start sched-server`
+
+**执行结果**（管理员 `TogawaSoyo` 经 `POST /api/v1/admin/users/{id}/revoke`）：
+
+- 已注销 5 个测试账号：`testuser01`、`uxuser03`、`uxuser04`、`Togawasoyo`、`南梁tsy的叠hzy`
+- 名额口径 `SELECT COUNT(*) FROM users WHERE revoked = 0` = **1 / 6**
+- 注销账号名下 15 个会话全部撤销；其 4 课表 / 33 课程条目 / 3 留言 / 1 作息配置的 delete 事件已入
+  change_log（seq 1113–1127），客户端拉取可收到并清除本地副本
+- 2 条感想作者为管理员本人，故无 delete 事件（正确）
+- 治理记录未删：提案/选民/票/票事件保持原样
+- `integrity_check` = ok
+
+**验证**：客户端视角全量同步（翻页至 `hasMore=false`）可见 4 课表（已发布/归档）+
+`includeDrafts=1` 时为 5（含 1 份草稿）；注销账号的 4 课表只以 delete 事件出现。
+`users` 同步载荷不含 `revoked` 字段，注销账号仅表现为 `status='disabled'`。
+
+**待办**：本次只换服务端二进制。`frontend/src/pages/settings.ts` 的「注销」按钮需重新
+打包客户端安装包后才会在界面上出现；当前注销是经 API 完成的。
