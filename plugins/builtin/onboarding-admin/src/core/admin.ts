@@ -8,6 +8,8 @@ export interface UserRow {
   role: string;
   status: string;
   createdAt: string;
+  /** 管理员已注销（服务端 users.revoked=1）：账号行保留、用户名永久占用、不可登录。 */
+  revoked: boolean;
 }
 
 export interface LoginEvent {
@@ -40,6 +42,8 @@ export function toUserRows(rows: unknown[]): UserRow[] {
       role: s(o.role),
       status: s(o.status),
       createdAt: s(o.created_at),
+      // 服务端以 INTEGER 0/1 下发；老服务器没有该列时按未注销处理。
+      revoked: o.revoked === 1 || o.revoked === true,
     };
   });
 }
@@ -117,7 +121,9 @@ export function roleLabel(role: string): string {
   return role === "admin" ? "管理员" : "普通用户";
 }
 
-export function statusLabel(status: string): string {
+export function statusLabel(status: string, revoked = false): string {
+  // 已注销优先于停用：两者都不可登录，但注销不可逆、用户名永久占用，必须能看出来。
+  if (revoked) return "已注销";
   return status === "active" ? "启用" : status === "disabled" ? "停用" : status;
 }
 
@@ -131,10 +137,26 @@ export interface AccountRowView {
   statusLabel: string;
   createdAt: string;
   isSelf: boolean;
+  /** 已注销：账号行保留但不可再做任何变更（服务端同样拒绝）。 */
+  revoked: boolean;
   /** 当前列表里唯一 active 管理员（界面据此提示保护）。 */
   lastActiveAdmin: boolean;
   disableBlockedReason: string;
   demoteBlockedReason: string;
+}
+
+/** 已注销账号上任何写操作的统一拒绝理由。 */
+export const REVOKED_BLOCKED_REASON =
+  "该账号已注销：用户名永久保留，不可再启用、改角色或重置密码";
+
+/**
+ * 已注销账号不出现在界面列表里（用户名仍被服务端永久占用，不可重新注册）。
+ *
+ * 账号行留在库里是为了维持治理外键与用户名占位；界面没有理由继续展示一个
+ * 永远不可用的空壳，所以列表、选人面板都用这份过滤后的视图。
+ */
+export function visibleUserRows(users: UserRow[]): UserRow[] {
+  return users.filter((u) => !u.revoked);
 }
 
 export function accountRows(users: UserRow[], currentUserId: string): AccountRowView[] {
@@ -142,6 +164,8 @@ export function accountRows(users: UserRow[], currentUserId: string): AccountRow
   return sorted.map((u) => {
     const disable = guardAdminChange(users, u.id, { status: "disabled" }, currentUserId);
     const demote = guardAdminChange(users, u.id, { role: "user" }, currentUserId);
+    // 注销优先级最高：先于「不能停用自己」「最后一名管理员」这类常规守卫。
+    const blockReason = (fallback: string) => (u.revoked ? REVOKED_BLOCKED_REASON : fallback);
     return {
       id: u.id,
       username: u.username,
@@ -149,12 +173,13 @@ export function accountRows(users: UserRow[], currentUserId: string): AccountRow
       role: u.role,
       roleLabel: roleLabel(u.role),
       status: u.status,
-      statusLabel: statusLabel(u.status),
+      statusLabel: statusLabel(u.status, u.revoked),
       createdAt: u.createdAt,
       isSelf: u.id === currentUserId,
+      revoked: u.revoked,
       lastActiveAdmin: u.role === "admin" && u.status === "active" && activeAdminCount(users, u.id) === 0,
-      disableBlockedReason: disable.blocked ? disable.message : "",
-      demoteBlockedReason: demote.blocked ? demote.message : "",
+      disableBlockedReason: blockReason(disable.blocked ? disable.message : ""),
+      demoteBlockedReason: blockReason(demote.blocked ? demote.message : ""),
     };
   });
 }

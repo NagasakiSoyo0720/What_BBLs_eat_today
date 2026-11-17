@@ -54,6 +54,8 @@ export function explainCode(code: string): string {
       return "登录已失效或未登录，请重新登录";
     case "ACCOUNT_DISABLED":
       return "该账号已被停用";
+    case "ACCOUNT_REVOKED":
+      return "该账号已注销：用户名永久保留，不可再启用或改角色";
     case "PERMISSION_DENIED":
       return "当前账号没有执行该操作的权限";
     case "USERNAME_TAKEN":

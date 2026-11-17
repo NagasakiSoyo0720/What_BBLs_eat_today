@@ -1538,3 +1538,55 @@ token 定稿：`frontend/src/tokens.css`（三层变量；字阶 12/14/16/20；4
 
 **待办**：本次只换服务端二进制。`frontend/src/pages/settings.ts` 的「注销」按钮需重新
 打包客户端安装包后才会在界面上出现；当前注销是经 API 完成的。
+
+## 变更记录 · 注销账号冻结与「已注销」标识（2026-11-17，产品版本 3.3.2）
+
+**为什么有这一版**：3.3.1 本机实跑时发现一个真漏洞——注销后管理员在界面上点「启用」
+能把账号 status 改回 active，而 `revoked` 仍为 1（不占名额），于是形成
+「能登录却不占名额」的通道，且与「注销不可撤销」的界面承诺矛盾。
+
+**根因**（两处叠加）：
+
+1. `login` 的 `verify_existing` 只校验 `status='active'`，不看 `revoked`；
+   `patch_user` / `reset_password` 完全不知道 `revoked` 存在。
+2. `db::rows_to_json` 对名为 `revoked` 的列统一转成 **JSON 布尔**（为兼容
+   `sessions.revoked`），所以守卫里写 `and_then(Value::as_i64)` 拿到的是 `None`，
+   守卫被静默绕过。第一版修复就是这样失效的，被新增测试抓出后才改成 `is_revoked()`。
+
+**服务端改动**：
+
+| 文件 | 内容 |
+|---|---|
+| `server/src/routes/identity.rs` | `LOGIN_COLS`/`USER_PAYLOAD_COLS` 加 `revoked`；新增 `is_revoked()`（布尔/整数两形态都认）；`verify_existing` 拒绝已注销账号登录；`patch_user`/`reset_password` 对已注销账号返回 `409 ACCOUNT_REVOKED` |
+| `server/src/db.rs` | `migrate()` 补列后调用 `backfill_users_revoked()`：存量 `users` 载荷缺 `revoked` 的账号补发一条 upsert（append-only），否则客户端镜像分不清「已注销」与「停用」。幂等，只补一次 |
+
+**客户端改动**：
+
+| 文件 | 内容 |
+|---|---|
+| `plugins/builtin/onboarding-admin/src/core/admin.ts` | `UserRow.revoked`；`visibleUserRows()` 过滤已注销行；`statusLabel(status, revoked)` → `已注销`；`accountRows` 仍对已注销行冻结全部操作（防御性，列表里通常已看不到） |
+| `plugins/builtin/onboarding-admin/src/core/api.ts` | `explainCode` 增 `ACCOUNT_REVOKED` 文案 |
+| `frontend/src/pages/settings.ts` | 账号列表改用 `visibleUserRows`：**已注销账号整行不显示**，表下提示「另有 N 个已注销账号不在列表中显示」。重名预检仍按全集，避免反复试一个不可能建成功的用户名 |
+| `plugins/builtin/schedule-view/src/ui/data.ts` / `schedule-page.ts` | `withoutRevokedUsers()` 在 `decodeRows` 之前过滤——严格解码器只输出白名单字段，解码后就分不出「已停用」与「已注销」 |
+| `frontend/src/ui/kit.css` | 补 `.k-input:disabled` 禁用外观（此前只有按钮有） |
+
+**展示口径**：已注销账号在界面上**完全不出现**（账号管理列表、课表视图选人面板、参与人列表）。
+账号行仍留在服务端库里，用于维持治理外键与用户名永久占用；界面下沿给出「另有 N 个已注销账号」
+的计数提示，避免管理员误以为名额没释放。治理记录里的姓名解析路径不做过滤——
+那是历史记录的归属，删名字会让投票记录不可追溯。
+
+**兼容性**：`users` 同步载荷新增 `revoked` 字段属 ADR-7 允许的增量；老客户端忽略未知字段，
+仍按 `status='disabled'` 显示。内核 `KERNEL_VERSION` 仍为 3.2.0，schema_version 仍为 1，
+证书指纹未变。
+
+**测试**：`server/tests/revoke_account.rs` 10 个（新增 3 个：冻结、注销后不可登录、载荷回填幂等）；
+`onboarding-admin/src/admin.test.ts` 新增 3 个（已注销标识与冻结、列表隐藏、老服务器缺列兼容）。
+全量：cargo 14 套件全绿 / Vitest 697 通过 67 文件 / typecheck / build / run-all 7/7。
+
+**本机复检**（3.3.2 装到 `%LOCALAPPDATA%`→`D://WBET`）：账号表只剩 `TogawaSoyo（本人）` 一行，
+下沿提示「另有 5 个已注销账号不在列表中显示」；设置页、课表视图、感想留言、首页全文检索
+5 个已注销用户名均无命中；课表视图仍正常渲染（参与人 1 人）。
+
+**生产部署**：2026-11-17 14:37 上线 3.3.2（`/opt/sched/sched-server.bak-20261117-1437` 为回滚点）。
+启动后迁移+回填完成：6 个账号载荷全部含 `revoked`；实测 3 个已注销账号登录均 401，
+对其「启用/改角色/重置密码」均 409 `ACCOUNT_REVOKED`，管理员正常登录不受影响。

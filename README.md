@@ -1,4 +1,4 @@
-# WBET · What_BBLs_eat_today（SPEC-3.2 内核 / 客户端 3.3.1）
+# WBET · What_BBLs_eat_today（SPEC-3.2 内核 / 客户端 3.3.2）
 
 6 人熟人玩具项目。一切皆插件；Rust 内核 + Tauri 2 客户端 + headless 服务器。
 产品名 `What_BBLs_eat_today`，简称 `WBET`；内部包名/插件 ID/`com.sched.client` 保持不变。
@@ -34,24 +34,24 @@ Windows 安装包（含源码快照与 devkit）：
 
 ```sh
 node scripts/devkit.mjs build         # 便携 Node/esbuild/TS/Git -> release/artifacts
-node scripts/build-installer.mjs      # NSIS 安装包 -> release/artifacts/setup-3.3.1-x64.exe
+node scripts/build-installer.mjs      # NSIS 安装包 -> release/artifacts/setup-3.3.2-x64.exe
 ```
 
 Linux 服务器（WSL 内 musl 静态构建，glibc 无关）：
 
 ```sh
-node scripts/build-server-linux.mjs   # -> release/artifacts/sched-server-3.3.1-linux-x86_64.tar.gz
+node scripts/build-server-linux.mjs   # -> release/artifacts/sched-server-3.3.2-linux-x86_64.tar.gz
 ```
 
 发布封装（实际计算 SHA256SUMS）：
 
 ```sh
-node scripts/release.mjs              # 只收安装包 + 服务器包 + 文档 -> release/3.3.1/
+node scripts/release.mjs              # 只收安装包 + 服务器包 + 文档 -> release/3.3.2/
 node scripts/make-release.mjs         # 另收 packages/*.schedpkg 与报告，写 BUILD_INFO.json
 node scripts/make-release.mjs --verify  # 复算 SHA256SUMS.txt，逐文件比对
 ```
 
-两个脚本的版本号都从 `Cargo.toml` 的 workspace 版本派生；`make-release.mjs` 还会与 `client/tauri.conf.json`、`frontend/package.json` 交叉核对，三处不一致直接退出。`BUILD_INFO.json` 里 `productVersion` 是客户端版本，`kernelVersion` 读 `core/src/version.rs`，两者本轮不同（3.3.1 / 3.2.0）。
+两个脚本的版本号都从 `Cargo.toml` 的 workspace 版本派生；`make-release.mjs` 还会与 `client/tauri.conf.json`、`frontend/package.json` 交叉核对，三处不一致直接退出。`BUILD_INFO.json` 里 `productVersion` 是客户端版本，`kernelVersion` 读 `core/src/version.rs`，两者本轮不同（3.3.2 / 3.2.0）。
 
 插件/系统包：
 
@@ -89,10 +89,10 @@ node scripts/build-installer.mjs
 
 
 
-1. 从 QQ 群获取 `release/3.3.1/setup-3.3.1-x64.exe`，双击安装（安装目录可选）。
+1. 从 QQ 群获取 `release/3.3.2/setup-3.3.2-x64.exe`，双击安装（安装目录可选）。
 2. 首次启动落在品牌页（`#/home`：纸灰导航 + 墨蓝主区，只有 wordmark、副名与版画）。左侧八项目录：使用说明 / 课表视图 / 课表的导入、修改和记录 / 感想留言 / 插件管理 / 登录设置和账号管理 / 深入了解 WBET / History of Democracy。连服务器与建号走「登录、设置和账号管理」，首次使用的分步向导仍在「引导与管理」页（`#/plugins/onboarding-admin/wizard`）：服务器地址 → 登录或占坑（用户名 + 固定密码）→ 学期 → 作息（可选）→ 课表来源（教务导出/网页抓取/PDF/粘贴/手工）→ 完成。
 3. 数据目录默认在安装根目录 `data/`（可写时），内含本地镜像、插件、插件私有数据、`source/{version}/` 源码快照与 `devkit/2026.11/`；删除安装目录与 `data/` 即干净卸载。
-4. 开发改造：双击 `data/dev-env.cmd` 进入带便携 Node/esbuild/TS/Git 的构建环境；源码从 `data/source/3.3.1/` 出发。
+4. 开发改造：双击 `data/dev-env.cmd` 进入带便携 Node/esbuild/TS/Git 的构建环境；源码从 `data/source/3.3.2/` 出发。
 
 ## 服务器部署
 
@@ -100,7 +100,7 @@ node scripts/build-installer.mjs
 
 ```sh
 sudo FIXED_PASSWORD='<统一固定密码>' ADMIN_USERNAME='<首个管理员>' \
-     bash deploy-server.sh sched-server-3.3.1-linux-x86_64.tar.gz
+     bash deploy-server.sh sched-server-3.3.2-linux-x86_64.tar.gz
 ```
 
 2. 或按 `docs/部署.md` 手动放置 `sched-server`、systemd unit 与 `.env`（`.env` 不进 Git、不进包）。

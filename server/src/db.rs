@@ -42,6 +42,9 @@ pub fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
             [],
         )?;
     }
+    // 补列之后回填：存量 users 变更载荷是加列前写的，不含 revoked，
+    // 客户端镜像因此分不清「已注销」和「停用」。缺字段的补一条 upsert（append-only，合法同步动作）。
+    backfill_users_revoked(conn)?;
     // 3.0：time_config_id 允许 NULL（无作息用户只按节次比对）。
     // SQLite 不能直接去掉 NOT NULL，只能重建表；外键暂时关闭，RENAME 后引用回到 schedules。
     if column_not_null(conn, "schedules", "time_config_id")? {
@@ -134,6 +137,36 @@ pub fn init_admin(
 }
 
 /// §5.4：业务写入同事务内追加 change_log。调用方持有事务。
+/// `users` 同步载荷列（与 `routes::identity::USER_PAYLOAD_COLS` 一致，此处内联避免跨模块耦合）。
+const USERS_SYNC_COLS: &str =
+    "id, username, display_name, role, status, avatar_text, created_at, schema_version, revoked";
+
+/// 见 [`migrate`] 中的调用点：只对「最新一条 users 载荷缺 `revoked`」的账号补发一条 upsert。
+///
+/// 一次性作用：补过之后该账号最新的载荷已含 `revoked`，下次启动不会再补。
+fn backfill_users_revoked(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let pending: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT u.id FROM users u
+             WHERE COALESCE((
+                 SELECT c.payload FROM change_log c
+                 WHERE c.entity = 'users' AND c.entity_id = u.id
+                 ORDER BY c.seq DESC LIMIT 1
+             ), '') NOT LIKE '%\"revoked\"%'",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    for id in pending {
+        let params: &[&dyn rusqlite::ToSql] = &[&id as &dyn rusqlite::ToSql];
+        let payload = row_to_json_opt(conn, &format!("SELECT {USERS_SYNC_COLS} FROM users WHERE id = ?1"), params)?;
+        if let Some(payload) = payload {
+            append_change_log(conn, "users", &id, "upsert", &payload, None)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn append_change_log(
     conn: &Connection,
     entity: &str,

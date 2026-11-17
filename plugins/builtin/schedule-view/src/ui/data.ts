@@ -40,6 +40,21 @@ export interface LoadedData {
 
 export type Row = Record<string, unknown>;
 
+/**
+ * 已注销账号不进界面（选人面板、参与人列表）。
+ *
+ * 必须在 decodeRows 之前过滤：严格解码器只输出白名单字段，`revoked` 会被丢掉，
+ * 解码后就再也分不出「已停用」和「已注销」了。服务端已把它们的课表隐藏，
+ * 留着只会变成一个永远没有数据的人。
+ */
+export function withoutRevokedUsers(rows: readonly unknown[]): unknown[] {
+  return rows.filter((r) => {
+    if (r === null || typeof r !== "object") return true;
+    const v = (r as Record<string, unknown>).revoked;
+    return !(v === true || v === 1 || v === "1");
+  });
+}
+
 export function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
@@ -70,7 +85,7 @@ export async function loadData(ctx: PluginContext): Promise<LoadedData> {
   ]);
 
   const current = currentRaw ? decodeUser(currentRaw) : null;
-  const users = decodeRows<UserRow>("users", usersRaw);
+  const users = decodeRows<UserRow>("users", withoutRevokedUsers(usersRaw));
   const schedules = decodeRows<Schedule>("schedules", schedulesRaw);
   const entries = decodeRows<ScheduleEntryRow>("entries", entriesRaw);
   const weeks = decodeRows<WeekRow>("weeks", weeksRaw);

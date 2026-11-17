@@ -27,6 +27,10 @@
 .k-btn:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .k-btn[aria-disabled="true"],
 .k-btn:disabled { opacity: 0.5; cursor: default; }
+/* 表单控件同样要有禁用外观：否则已注销账号的角色下拉看着还能改。 */
+.k-input:disabled,
+.k-input[aria-disabled="true"],
+select.k-input:disabled { opacity: 0.5; cursor: default; }
 .k-btn--primary {
   background: var(--ink);
   border-color: var(--ink);

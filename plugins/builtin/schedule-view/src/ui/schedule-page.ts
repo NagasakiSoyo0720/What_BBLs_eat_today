@@ -6,6 +6,7 @@ import type { Schedule } from "../core/types";
 import { resolveEntryDate } from "../core/dates";
 import { discussionDeepLink } from "./actions";
 import { decodeRows, decodeUser, type DecodeFailure, type DiscussionRow, type DomainData, type ScheduleEntryRow, type TimeSlotRow, type UserRow, type WeekRow } from "./decoder";
+import { withoutRevokedUsers } from "./data";
 import { mountPage } from "./shell";
 import {
   buildAxis,
@@ -57,7 +58,7 @@ async function loadDomain(ctx: PluginContext): Promise<DomainData> {
       ctx.host.sessionCurrent(),
     ]);
 
-  const users = decodeRows<UserRow>("users", usersRaw);
+  const users = decodeRows<UserRow>("users", withoutRevokedUsers(usersRaw));
   const schedules = decodeRows<Schedule>("schedules", schedulesRaw);
   const entries = decodeRows<ScheduleEntryRow>("entries", entriesRaw);
   const weeks = decodeRows<WeekRow>("weeks", weeksRaw);

@@ -169,3 +169,142 @@ async fn revoke_emits_delete_events_for_content_but_not_governance() {
         .unwrap();
     assert_eq!(deleted_admin_events, 0, "治理记录不删除");
 }
+
+/// 注销不可撤销：管理员把已注销账号「启用」回去必须被拒，
+/// 否则 status 回到 active 而 revoked 仍为 1（不占名额）→ 能登录却不占名额。
+#[tokio::test]
+async fn revoked_account_cannot_be_reenabled() {
+    let (app, state) = test_app();
+    let admin = admin_token(&state);
+    let victim = seed_user(&state, "测试同学", "user");
+
+    let (status, _) = revoke(&app, &admin, &victim).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/users/{victim}"),
+        Some(&admin),
+        Some(json!({ "status": "active" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], json!("ACCOUNT_REVOKED"));
+
+    // 角色变更同样被拒（冻结，不是只挡 state 一个字段）。
+    let (status, body) = call(
+        &app,
+        "PATCH",
+        &format!("/api/v1/admin/users/{victim}"),
+        Some(&admin),
+        Some(json!({ "role": "admin" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    // 重置密码同样被拒。
+    let (status, body) = call(
+        &app,
+        "POST",
+        &format!("/api/v1/admin/users/{victim}/reset-password"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    // 库里状态没有被改动。
+    let (status_now, revoked_now): (String, i64) = {
+        let db = state.db.lock().unwrap();
+        db.query_row(
+            "SELECT status, revoked FROM users WHERE id = ?1",
+            [&victim],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(status_now, "disabled");
+    assert_eq!(revoked_now, 1);
+}
+
+/// 即便 status 被外部手段改回 active，已注销账号也不能登录（revoked 优先）。
+#[tokio::test]
+async fn revoked_account_cannot_login_even_if_status_active() {
+    let (app, state) = test_app();
+    let admin = admin_token(&state);
+    let victim = seed_user(&state, "测试同学", "user");
+    let (status, _) = revoke(&app, &admin, &victim).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 绕过接口直接改库（模拟任何让 status 回到 active 的路径）。
+    state
+        .db
+        .lock()
+        .unwrap()
+        .execute("UPDATE users SET status = 'active' WHERE id = ?1", [&victim])
+        .unwrap();
+
+    let (status, body) = login(&app, "测试同学").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["code"], json!("AUTH_REQUIRED"));
+}
+
+/// 存量 users 载荷（加列前写入、不含 revoked）在启动迁移时应被补发一条带 revoked 的 upsert，
+/// 否则客户端镜像分不清「已注销」与「停用」。
+#[tokio::test]
+async fn migrate_backfills_users_payload_without_revoked() {
+    let (_app, state) = test_app();
+    let victim = seed_user(&state, "旧载荷同学", "user");
+
+    {
+        let db = state.db.lock().unwrap();
+        // 模拟加列前的旧载荷：手工插入一条不含 revoked 的 users 变更并删掉原有记录。
+        db.execute("DELETE FROM change_log WHERE entity = 'users' AND entity_id = ?1", [&victim])
+            .unwrap();
+        db.execute(
+            "INSERT INTO change_log (entity, entity_id, op, payload, actor_id, created_at)
+             VALUES ('users', ?1, 'upsert', ?2, NULL, '2026-01-01T00:00:00Z')",
+            rusqlite::params![
+                &victim,
+                json!({
+                    "id": victim, "username": "旧载荷同学", "display_name": "旧载荷同学",
+                    "role": "user", "status": "disabled", "avatar_text": null,
+                    "created_at": "2026-01-01T00:00:00Z", "schema_version": 1
+                })
+                .to_string()
+            ],
+        )
+        .unwrap();
+        // 再跑一次迁移（等价于重启服务端）。
+        sched_server::db::migrate(&db).unwrap();
+
+        let payload: String = db
+            .query_row(
+                "SELECT payload FROM change_log WHERE entity = 'users' AND entity_id = ?1
+                 ORDER BY seq DESC LIMIT 1",
+                [&victim],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(payload.contains("\"revoked\""), "补发后的载荷应含 revoked：{payload}");
+
+        // 幂等：再跑一次不应继续追加。
+        let before: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM change_log WHERE entity = 'users' AND entity_id = ?1",
+                [&victim],
+                |r| r.get(0),
+            )
+            .unwrap();
+        sched_server::db::migrate(&db).unwrap();
+        let after: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM change_log WHERE entity = 'users' AND entity_id = ?1",
+                [&victim],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(before, after, "补过之后不应重复追加");
+    }
+}

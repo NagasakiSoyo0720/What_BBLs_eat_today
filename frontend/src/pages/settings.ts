@@ -9,10 +9,12 @@ import {
   formatTimestamp as formatAdminTimestamp,
   guardAdminChange,
   isAdmin,
+  REVOKED_BLOCKED_REASON,
   sessionName,
   toLoginEvents,
   toUserRows,
   validateCreateUser,
+  visibleUserRows,
   type UserRow,
 } from "../../../plugins/builtin/onboarding-admin/src/core/admin";
 import { parseWriteResult, reasonText } from "../../../plugins/builtin/onboarding-admin/src/core/api";
@@ -147,13 +149,16 @@ function connectionSection(cfg: { serverUrl: string; certFingerprint: string; da
 
 async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => void): Promise<HTMLElement> {
   const body = el("div", "settings-stack");
-  let users: UserRow[] = [];
+  let allUsers: UserRow[] = [];
   try {
-    users = toUserRows(await host.dataQuery("users"));
+    allUsers = toUserRows(await host.dataQuery("users"));
   } catch (error) {
     body.appendChild(note(`账号列表读取失败：${error instanceof Error ? error.message : String(error)}`, { kind: "muted" }));
     return section("管理员账号管理", body);
   }
+  // 已注销账号不在列表里出现（用户名仍被永久占用）；重名预检仍按全集，免得反复试一个不可能建成功的名字。
+  const users = visibleUserRows(allUsers);
+  const hiddenCount = allUsers.length - users.length;
   const rowsView = accountRows(users, session.id);
 
   const username = input("新账号用户名");
@@ -165,7 +170,7 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
     field("昵称", display),
     button("建号", {
       onClick: () => {
-        const v = validateCreateUser(username.value, display.value, users.map((u) => u.username));
+        const v = validateCreateUser(username.value, display.value, allUsers.map((u) => u.username));
         if (!v.ok) {
           createResult.replaceChildren();
           states.renderError(createResult, {
@@ -195,7 +200,10 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
   const rows: Array<Array<Node | string>> = rowsView.map((u) => {
     const actions = el("div", "settings-row-actions");
     const nextStatus = u.status === "active" ? "disabled" : "active";
-    const statusGuard = guardAdminChange(users, u.id, { status: nextStatus }, session.id);
+    // 已注销账号冻结：服务端也会拒绝，界面先拦住以免点了才报错。
+    const statusGuard = u.revoked
+      ? { blocked: true, message: REVOKED_BLOCKED_REASON }
+      : guardAdminChange(users, u.id, { status: nextStatus }, session.id);
     actions.appendChild(
       button(u.status === "active" ? "停用" : "启用", {
         disabled: statusGuard.blocked,
@@ -225,6 +233,8 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
       roleSelect.appendChild(option);
     }
     roleSelect.setAttribute("aria-label", `${u.username} 的角色`);
+    roleSelect.disabled = u.revoked;
+    if (u.revoked) roleSelect.title = REVOKED_BLOCKED_REASON;
     roleSelect.addEventListener("change", () => {
       const target = roleSelect.value as "user" | "admin";
       const guard = guardAdminChange(users, u.id, { role: target }, session.id);
@@ -244,6 +254,8 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
     actions.appendChild(roleSelect);
     actions.appendChild(
       button("重置密码", {
+        disabled: u.revoked,
+        title: u.revoked ? REVOKED_BLOCKED_REASON : "",
         onClick: () => {
           void safeWrite("POST", `/api/v1/admin/users/${encodeURIComponent(u.id)}/reset-password`, {}).then((out) =>
             rerender(
@@ -257,7 +269,9 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
     );
     // 注销：账号行保留（治理外键与用户名），但不可登录、不占名额、内容对其他用户不可见。
     // 复用与停用相同的管理员守卫（不能注销自己、不能注销最后一名有效管理员）。
-    const revokeGuard = guardAdminChange(users, u.id, { status: "disabled" }, session.id);
+    const revokeGuard = u.revoked
+      ? { blocked: true, message: "该账号已注销" }
+      : guardAdminChange(users, u.id, { status: "disabled" }, session.id);
     actions.appendChild(
       button("注销", {
         disabled: revokeGuard.blocked,
@@ -291,6 +305,13 @@ async function adminSection(session: SessionInfo, rerender: (flash?: Flash) => v
     body.appendChild(el("p", "k-field-hint", "还没有账号数据；等待首次同步后这里会显示服务器上的账号"));
   } else {
     body.appendChild(table(["用户名", "昵称", "角色", "状态", "创建时间", "操作", "备注"], rows));
+    if (hiddenCount > 0) {
+      body.appendChild(
+        note(`另有 ${hiddenCount} 个已注销账号不在列表中显示：用户名仍被永久占用，不可重新注册，也不占名额。`, {
+          kind: "muted",
+        }),
+      );
+    }
   }
 
   const sessionId = input("会话 ID");

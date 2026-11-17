@@ -25,7 +25,7 @@ const USER_PUBLIC_COLS: &str =
     "id, username, display_name, role, status, avatar_text, created_at";
 /// change_log payload 用列（额外带 schema_version，满足 core change_log 校验）。
 const USER_PAYLOAD_COLS: &str =
-    "id, username, display_name, role, status, avatar_text, created_at, schema_version";
+    "id, username, display_name, role, status, avatar_text, created_at, schema_version, revoked";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -52,6 +52,25 @@ pub fn router() -> Router<AppState> {
 
 fn internal() -> ApiError {
     ApiError::internal()
+}
+
+/// 已注销账号冻结：注销不可撤销（用户名永久保留、不占名额、内容不可见）。
+fn account_revoked() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "ACCOUNT_REVOKED",
+        "该账号已注销，用户名永久保留，不可再变更",
+    )
+}
+
+/// `revoked` 在 `db::rows_to_json` 里被统一转成 JSON 布尔（与 sessions.revoked 同形），
+/// 这里两种形态都认，避免 `as_i64()` 拿到 None 导致守卫被静默绕过。
+fn is_revoked(row: &Value) -> bool {
+    match row.get("revoked") {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
+        _ => false,
+    }
 }
 
 fn idem_key(headers: &HeaderMap) -> Option<String> {
@@ -116,11 +135,16 @@ fn query_user(conn: &rusqlite::Connection, id: &str, cols: &str) -> Result<Optio
 
 /// 登录查询列：含 password_hash 供校验，响应与 change_log 永不携带它。
 const LOGIN_COLS: &str =
-    "id, username, display_name, password_hash, role, status, avatar_text, created_at";
+    "id, username, display_name, password_hash, role, status, avatar_text, created_at, revoked";
 
 fn verify_existing(row: &Value, password: &str) -> Result<()> {
     let hash = row.get("password_hash").and_then(Value::as_str).unwrap_or_default();
     if !auth::verify_password(password, hash) {
+        return Err(ApiError::auth_required());
+    }
+    // 已注销账号永不可登录：注销后 status 已被置为 disabled，但管理员若把它「启用」回去，
+    // 仅凭 status 就会复活——必须同时看 revoked（注销是不可撤销的）。
+    if is_revoked(row) {
         return Err(ApiError::auth_required());
     }
     // disabled 账号不复活、不释放名额：统一 401，不额外暴露存在性（ADR-10）。
@@ -506,6 +530,10 @@ async fn reset_password(
     let tx = conn.unchecked_transaction().map_err(|_| internal())?;
 
     let target = query_user(&tx, &id, USER_PAYLOAD_COLS)?.ok_or_else(ApiError::not_found)?;
+    // 已注销账号不改密码：它已无法登录，重置只会让「注销」看起来像还能复活。
+    if is_revoked(&target) {
+        return Err(account_revoked());
+    }
     let username = target
         .get("username")
         .and_then(Value::as_str)
@@ -573,6 +601,12 @@ async fn patch_user(
     let target = query_user(&tx, &id, USER_PAYLOAD_COLS)?.ok_or_else(ApiError::not_found)?;
     let cur_role = target.get("role").and_then(Value::as_str).unwrap_or("");
     let cur_status = target.get("status").and_then(Value::as_str).unwrap_or("");
+
+    // 注销不可撤销：已注销账号冻结。否则管理员「启用」一下就会让 status 回到 active，
+    // 而 revoked 仍为 1（不占名额），形成「能登录但不占名额」的漏洞。
+    if is_revoked(&target) {
+        return Err(account_revoked());
+    }
 
     // ADR-10：不得停用自己。
     if id == admin.0.id && new_status.as_deref() == Some("disabled") {

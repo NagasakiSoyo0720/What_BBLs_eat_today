@@ -7,8 +7,10 @@ import {
   normalizeUsername,
   roleLabel,
   sessionName,
+  REVOKED_BLOCKED_REASON,
   statusLabel,
   toLoginEvents,
+  visibleUserRows,
   toUserRows,
   validateCreateUser,
   validateUsername,
@@ -16,9 +18,9 @@ import {
 } from "./core/admin";
 
 const USERS: UserRow[] = [
-  { id: "u1", username: "alice", displayName: "Alice", role: "admin", status: "active", createdAt: "2026-01-01T00:00:00Z" },
-  { id: "u2", username: "bob", displayName: "Bob", role: "user", status: "active", createdAt: "2026-01-02T00:00:00Z" },
-  { id: "u3", username: "carol", displayName: "Carol", role: "admin", status: "active", createdAt: "2026-01-03T00:00:00Z" },
+  { id: "u1", username: "alice", displayName: "Alice", role: "admin", status: "active", createdAt: "2026-01-01T00:00:00Z", revoked: false },
+  { id: "u2", username: "bob", displayName: "Bob", role: "user", status: "active", createdAt: "2026-01-02T00:00:00Z", revoked: false },
+  { id: "u3", username: "carol", displayName: "Carol", role: "admin", status: "active", createdAt: "2026-01-03T00:00:00Z", revoked: false },
 ];
 
 const SOLO_ADMIN: UserRow[] = [
@@ -98,6 +100,33 @@ describe("account view models", () => {
     expect(rows[1].username).toBe("");
     expect(roleLabel("user")).toBe("普通用户");
     expect(statusLabel("disabled")).toBe("停用");
+  });
+
+  it("marks revoked accounts: label 已注销 and freezes every action", () => {
+    const revokedRows = toUserRows([
+      { id: "u9", username: "gone", display_name: "Gone", role: "user", status: "disabled", created_at: "2026-01-04T00:00:00Z", revoked: true },
+    ]);
+    expect(revokedRows[0].revoked).toBe(true);
+
+    const rows = accountRows(revokedRows, "u1");
+    expect(rows[0].statusLabel).toBe("已注销");
+    // 冻结理由优先于「不能停用自己」这类常规守卫。
+    expect(rows[0].disableBlockedReason).toBe(REVOKED_BLOCKED_REASON);
+    expect(rows[0].demoteBlockedReason).toBe(REVOKED_BLOCKED_REASON);
+  });
+
+  it("hides revoked accounts from interface lists", () => {
+    const rows = toUserRows([
+      { id: "u1", username: "alive", role: "user", status: "active", revoked: false },
+      { id: "u2", username: "gone", role: "user", status: "disabled", revoked: true },
+    ]);
+    expect(visibleUserRows(rows).map((u) => u.username)).toEqual(["alive"]);
+  });
+
+  it("treats an absent revoked column as not revoked (old server)", () => {
+    const rows = toUserRows([{ id: "u1", username: "a", role: "user", status: "disabled" }]);
+    expect(rows[0].revoked).toBe(false);
+    expect(statusLabel(rows[0].status, rows[0].revoked)).toBe("停用");
   });
 
   it("formats timestamps as UTC and keeps unknown formats", () => {
