@@ -3,7 +3,6 @@
 
 import type { PluginContext } from "../../../../../frontend/src/registry";
 import type { Schedule } from "../core/types";
-import { resolveEntryDate } from "../core/dates";
 import { discussionDeepLink } from "./actions";
 import { decodeRows, decodeUser, type DecodeFailure, type DiscussionRow, type DomainData, type ScheduleEntryRow, type TimeSlotRow, type UserRow, type WeekRow } from "./decoder";
 import { withoutRevokedUsers } from "./data";
@@ -17,9 +16,15 @@ import {
 import {
   buildColumns,
   currentTermOf,
+  isMultiMode,
+  multiPhaseOf,
+  multiTermLabelOf,
   participantOptions,
+  resolveDiscussionTarget,
   scheduleOf,
   termOptions,
+  totalWeeksOfColumns,
+  type ParticipantColumn,
 } from "./presentation/select";
 import {
   VIEW_STATE_KEY,
@@ -174,6 +179,9 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
   const now = formatLocalIso(new Date());
   let panelOpen = false;
 
+  /** 只要参与者里出现任何非本人，就是多人呈现态（不论人数、不论是否含自己）。 */
+  const multiMode = (): boolean => isMultiMode(participantIds, ownerId);
+
   const scheduleFor = (): Schedule | null =>
     ownerId && termName ? scheduleOf(domain, ownerId, termName) : null;
 
@@ -184,7 +192,17 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
     return derived && derived > 0 ? derived : 1;
   };
 
-  let weekNo = clampWeek(pref.weekNo || baselineWeek(), scheduleFor()?.total_weeks ?? 1);
+  /** 当前态下的列：单人按选中学期，多人按每人最新非空。 */
+  const columnsNow = (): ParticipantColumn[] =>
+    ownerId ? buildColumns(domain, termName, participantIds, currentTerm, multiMode()) : [];
+
+  const totalWeeksNow = (): number =>
+    multiMode()
+      ? totalWeeksOfColumns(domain, columnsNow())
+      : Math.max(1, scheduleFor()?.total_weeks ?? 1);
+
+  // 多人态不推导「当前周」：沿用偏好里的周次，没有则第 1 周（draw 会再按可用列夹取）。
+  let weekNo = clampWeek(pref.weekNo || (multiMode() ? 1 : baselineWeek()), totalWeeksNow());
 
   const persist = (): void => {
     void ctx.host
@@ -199,17 +217,18 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
   };
 
   const buildModel = (): ScheduleViewModel => {
-    const schedule = scheduleFor();
-    const historyMode = termName !== "" && termName !== currentTerm;
-    const columns = ownerId ? buildColumns(domain, termName, participantIds, currentTerm) : [];
+    const isMulti = multiMode();
+    const schedule = isMulti ? null : scheduleFor();
+    const historyMode = !isMulti && termName !== "" && termName !== currentTerm;
+    const columns = columnsNow();
     const axis = buildAxis(domain, columns);
-    const totalWeeks = Math.max(1, schedule?.total_weeks ?? 1);
+    const totalWeeks = isMulti ? totalWeeksOfColumns(domain, columns) : Math.max(1, schedule?.total_weeks ?? 1);
     const availableWidth = content.clientWidth || Math.max(640, window.innerWidth - 280);
     const dayArea = Math.max(320, availableWidth - 56);
     const density = densityFor(bandWidthPx(dayArea, Math.max(1, columns.length)));
-    const days = schedule
-      ? layoutWeek(domain, columns, weekNo, axis)
-      : [];
+    // 多人态列驱动：只要有一列可用就排版；单人态仍以本人该学期课表为前提。
+    const canLayout = isMulti ? multiPhaseOf(columns) === "ready" : schedule !== null;
+    const days = canLayout ? layoutWeek(domain, columns, weekNo, axis) : [];
     const notices: string[] = [];
     if (!currentUserId && domain.schedules.length > 0) {
       notices.push("离线只读：尚未登录，以下内容来自本机缓存");
@@ -217,27 +236,29 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
     if (domain.decodeFailures.length > 0) {
       notices.push(`有 ${domain.decodeFailures.length} 条数据未能载入，已跳过`);
     }
-    const hasAny = Boolean(schedule) && columns.some((c) => c.available);
     const phase: ScheduleViewModel["phase"] = !ownerId
       ? "not-logged-in"
-      : terms.length === 0
-        ? "no-term"
-        : !schedule
+      : isMulti
+        ? multiPhaseOf(columns)
+        : terms.length === 0
           ? "no-term"
-          : hasAny
-            ? "ready"
-            : "empty";
+          : !schedule
+            ? "no-term"
+            : columns.some((c) => c.available)
+              ? "ready"
+              : "empty";
     return {
       phase,
       termName,
-      termOptions: terms,
+      termOptions: isMulti ? [] : terms,
       totalWeeks,
       weekNo,
-      currentWeek: baselineWeek(),
-      todayWeekday: todayWeekday(),
-      termStartDate: schedule?.term_start_date ?? "",
+      // 多人态不展示「当前周 / 今天 / 日期」，这些字段一律归零，避免下游再引用。
+      currentWeek: isMulti ? 0 : baselineWeek(),
+      todayWeekday: isMulti ? 0 : todayWeekday(),
+      termStartDate: isMulti ? "" : schedule?.term_start_date ?? "",
       columns,
-      options: ownerId ? participantOptions(domain, termName) : [],
+      options: ownerId ? participantOptions(domain, termName, isMulti) : [],
       panelOpen,
       axis,
       density,
@@ -245,6 +266,8 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
       notices,
       decodeFailureCount: domain.decodeFailures.length,
       historyMode,
+      multiMode: isMulti,
+      termLabel: isMulti ? multiTermLabelOf(domain, columns, ownerId) : null,
       canRefresh: true,
     };
   };
@@ -285,9 +308,14 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
 
   const draw = (): void => {
     if (disposed) return;
-    const schedule = scheduleFor();
-    if (schedule) weekNo = clampWeek(weekNo, schedule.total_weeks);
-    if (termName !== currentTerm) participantIds = singleParticipant(participantIds, ownerId);
+    if (multiMode()) {
+      // 多人态：周数上限取所有可用列的最大值；不按历史学期裁列（§4.7）。
+      weekNo = clampWeek(weekNo, totalWeeksOfColumns(domain, columnsNow()));
+    } else {
+      const schedule = scheduleFor();
+      if (schedule) weekNo = clampWeek(weekNo, schedule.total_weeks);
+      if (termName !== currentTerm) participantIds = singleParticipant(participantIds, ownerId);
+    }
     const focusKey = focusKeyOf(content.querySelector(":focus"));
     const scrollTop = bodySlot.querySelector<HTMLElement>(".sv-grid-scroll")?.scrollTop ?? 0;
     const vm = buildModel();
@@ -308,24 +336,27 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
     dispose();
   };
 
+  /**
+   * 讨论深链：只用被点条目所属那份课表的 id 与 term_start_date。
+   * 单列（本人或唯一的他人）可点；跨人后不再借用本人课表的日期。
+   */
   const openDiscussion = (logicalEntryId: string): void => {
-    const schedule = scheduleFor();
-    const entry = domain.entries.find((e) => e.logical_entry_id === logicalEntryId);
-    if (!schedule || !entry) return;
-    const weeks = domain.weeks
-      .filter((w) => w.entry_id === entry.id)
-      .map((w) => w.week_no)
-      .sort((a, b) => a - b);
-    const instanceWeek = weeks.includes(weekNo) ? weekNo : (weeks[0] ?? weekNo);
-    const date = resolveEntryDate(schedule.term_start_date ?? "", instanceWeek, entry.weekday);
-    if (!date) {
+    const resolved = resolveDiscussionTarget(domain, columnsNow(), logicalEntryId, weekNo);
+    if (resolved.kind === "none") return;
+    if (resolved.kind === "no-date") {
       noticeSlot.insertAdjacentHTML(
         "afterbegin",
         '<p class="sv-notice" role="status">这门课没有可定位的日期，无法打开感想留言</p>',
       );
       return;
     }
-    navigateRoute(discussionDeepLink({ scheduleId: schedule.id, logicalEntryId, entryDate: date }));
+    navigateRoute(
+      discussionDeepLink({
+        scheduleId: resolved.scheduleId,
+        logicalEntryId: resolved.logicalEntryId,
+        entryDate: resolved.entryDate,
+      }),
+    );
   };
 
   const dispatch = (actionId: ScheduleActionId, target: HTMLElement, value?: string): void => {
@@ -343,25 +374,30 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
         return;
       }
       case "schedule.term.change": {
+        // 多人态没有学期下拉，学期切换只服务单人学期视图。
+        if (multiMode()) return;
         const next = value ?? "";
         if (!next || next === termName) return;
         termName = next;
         weekNo = baselineWeek();
         const schedule = scheduleFor();
         if (schedule) weekNo = clampWeek(weekNo, schedule.total_weeks);
-        if (termName !== currentTerm) participantIds = singleParticipant(participantIds, ownerId);        draw();
+        if (termName !== currentTerm) participantIds = singleParticipant(participantIds, ownerId);
+        draw();
         return;
       }
       case "schedule.week.prev":
-        weekNo = clampWeek(weekNo - 1, scheduleFor()?.total_weeks ?? 1);
+        weekNo = clampWeek(weekNo - 1, totalWeeksNow());
         draw();
         return;
       case "schedule.week.next":
-        weekNo = clampWeek(weekNo + 1, scheduleFor()?.total_weeks ?? 1);
+        weekNo = clampWeek(weekNo + 1, totalWeeksNow());
         draw();
         return;
       case "schedule.week.today":
-        weekNo = clampWeek(baselineWeek(), scheduleFor()?.total_weeks ?? 1);
+        // 多人态不渲染「本周」，也不按日期推导当前周。
+        if (multiMode()) return;
+        weekNo = clampWeek(baselineWeek(), totalWeeksNow());
         draw();
         return;
       case "participants.open":
@@ -377,7 +413,7 @@ export async function renderSchedulePage(ctx: PluginContext, root: HTMLElement, 
       case "participants.toggle": {
         const userId = target.getAttribute("data-sv-user") ?? "";
         if (!userId) return;
-        const option = participantOptions(domain, termName).find((o) => o.userId === userId);
+        const option = participantOptions(domain, termName, multiMode()).find((o) => o.userId === userId);
         const selected = participantIds.includes(userId);
         if (!option?.available && !selected) return;
         participantIds = toggleParticipant(participantIds, userId);

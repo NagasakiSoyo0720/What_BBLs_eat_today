@@ -32,6 +32,8 @@ export const PLUGIN_CSS = `
 .sv-link { font: inherit; cursor: pointer; background: none; border: none; padding: 0; color: var(--color-accent); text-decoration: none; }
 .sv-link:hover { text-decoration: underline; text-underline-offset: 2px; }
 .sv-summary { font-size: var(--text-1); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.sv-term-label { color: var(--color-text); }
+.sv-mode-note { margin: 0 0 var(--space-2); font-size: var(--text-1); color: var(--color-text-muted); }
 .sv-step:focus-visible, .sv-btn:focus-visible, .sv-link:focus-visible, .sv-participant:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 
 /* 顺序键 */
@@ -40,18 +42,22 @@ export const PLUGIN_CSS = `
 .sv-key-no { font-family: var(--font-mono); font-size: var(--text-1); color: var(--color-text-muted); min-width: 1.2em; }
 .sv-key-unavailable { margin-left: var(--space-1); color: var(--color-text-muted); }
 
-/* 网格：横轴固定 7 天，纵轴共享一个刻度 */
+/* 网格：横轴固定 7 天，纵轴共享一个刻度。表头单独占第一行，
+   刻度尺与课程区（.sv-days）共享第二行，保证 0% 与课程区顶边重合。 */
 .sv-grid-scroll { overflow-y: auto; max-height: calc(100vh - 300px); min-height: 360px; }
-.sv-grid-body { display: grid; grid-template-columns: 56px minmax(0, 1fr); height: max(520px, calc(100vh - 320px)); border-top: 1px solid var(--color-border); }
-.sv-ruler { position: relative; min-height: var(--sv-hour-height); border-right: 1px solid var(--color-border); }
+.sv-grid-body { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: max(520px, calc(100vh - 320px)); border-top: 1px solid var(--color-border); }
+.sv-ruler-corner { grid-area: 1 / 1; border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); }
+.sv-day-heads { grid-area: 1 / 2; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.sv-day-head { min-height: var(--sv-grid-header-height); display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-1); padding: var(--sv-cell-padding) var(--space-1); font-size: var(--text-1); border-bottom: 1px solid var(--color-border); border-left: 1px solid var(--color-border-subtle); }
+.sv-day-head:first-child { border-left: none; }
+.sv-ruler { grid-area: 2 / 1; position: relative; min-height: var(--sv-hour-height); border-right: 1px solid var(--color-border); }
 .sv-tick { position: absolute; right: var(--space-1); transform: translateY(-50%); font-size: var(--text-1); color: var(--color-text-muted); font-variant-numeric: tabular-nums; line-height: 1; }
 .sv-tick:first-child { transform: none; }
-.sv-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 0; }
-.sv-day { display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--color-border-subtle); }
+.sv-days { grid-area: 2 / 2; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 0; }
+.sv-day { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--color-border-subtle); }
 .sv-day:first-child { border-left: none; }
-.sv-day-head { height: auto; min-height: var(--sv-grid-header-height); flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-1); padding: var(--sv-cell-padding) var(--space-1); font-size: var(--text-1); border-bottom: 1px solid var(--color-border); }
 .sv-day-date { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
-.sv-day-today .sv-day-head { border-bottom-color: var(--color-accent); }
+.sv-day-head.sv-day-today { border-bottom-color: var(--color-accent); }
 .sv-bands { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(var(--band-count, 1), minmax(0, 1fr)); }
 .sv-band { position: relative; min-width: 0; border-left: var(--sv-cell-border); border-radius: var(--sv-slot-radius); }
 .sv-band:first-child { border-left: none; }

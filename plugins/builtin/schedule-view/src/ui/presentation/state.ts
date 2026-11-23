@@ -38,8 +38,13 @@ export function encodePreference(pref: SchedulePreference): Record<string, unkno
   };
 }
 
+/**
+ * 周次夹取：返回值恒为 `[1, max(1, floor(totalWeeks))]` 内的整数。
+ * totalWeeks 非有限（NaN/±Infinity）时按 1 处理；非整数上界先向下取整，
+ * 不允许把小数上界透出成小数周次。
+ */
 export function clampWeek(weekNo: number, totalWeeks: number): number {
-  const max = Math.max(1, totalWeeks);
+  const max = Number.isFinite(totalWeeks) ? Math.max(1, Math.floor(totalWeeks)) : 1;
   if (!Number.isFinite(weekNo)) return 1;
   return Math.min(max, Math.max(1, Math.round(weekNo)));
 }
@@ -72,15 +77,33 @@ export function formatLocalIso(d: Date): string {
   );
 }
 
+/**
+ * 严格解析 `YYYY-MM-DD`：非法日历日（如 2026-13-01、2026-02-30）返回 null。
+ * 只靠 `Date.UTC` 会把非法月/日静默进位成合法日期，必须再用 UTC 分量回读校验。
+ */
 function parseYmd(value: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!m) return null;
-  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const ms = Date.UTC(year, month - 1, day);
+  const parsed = new Date(ms);
+  if (
+    parsed.getUTCFullYear() !== year ||
+    parsed.getUTCMonth() !== month - 1 ||
+    parsed.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return ms;
 }
 
+/** 所在周的周一（毫秒时间戳）：星期偏移是天数，必须乘 DAY_MS。 */
 function mondayOf(dayNumber: number): number {
   const dow = new Date(dayNumber).getUTCDay();
-  return dayNumber - ((dow + 6) % 7);
+  return dayNumber - ((dow + 6) % 7) * DAY_MS;
 }
 
 /** 由本地时间与学期起始日推出教学周；0 表示学期还没开始。 */

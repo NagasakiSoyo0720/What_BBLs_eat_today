@@ -45,11 +45,22 @@ export interface ScheduleViewModel {
   notices: string[];
   decodeFailureCount: number;
   historyMode: boolean;
+  /** 多人呈现态：含任一非本人参与者；学期下拉、日期、「本周」、今天高亮全部隐藏。 */
+  multiMode: boolean;
+  /** 多人呈现态的静态学期标签（不含「学期：」前缀）；null 表示不显示。 */
+  termLabel: string | null;
   canRefresh: boolean;
 }
 
+/**
+ * HTML 转义。先去掉 C0(0x00–0x1F)/C1(0x7F–0x9F) 控制字符（保留 \t \n \r），
+ * 再做五个字符的实体替换——不引入新的实体口径。
+ */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+
 export function escapeHtml(value: string): string {
   return value
+    .replace(CONTROL_CHARS, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -91,17 +102,28 @@ function termSelect(vm: ScheduleViewModel): string {
   return `<label class="sv-field"><span class="sv-field-label">学期</span><select class="sv-select" data-sv-action="schedule.term.change">${opts}</select></label>`;
 }
 
+function termLabel(vm: ScheduleViewModel): string {
+  if (!vm.termLabel) return "";
+  return `<span class="sv-field"><span class="sv-field-label">学期：</span><span class="sv-term-label">${escapeHtml(
+    vm.termLabel,
+  )}</span></span>`;
+}
+
 function toolbar(vm: ScheduleViewModel): string {
   const weekLabel = `第 ${vm.weekNo} 周`;
   const summary = vm.columns.length === 1 ? "1 人" : `${vm.columns.length} 人`;
+  const termField = vm.multiMode ? termLabel(vm) : termSelect(vm);
+  const todayButton = vm.multiMode
+    ? ""
+    : `<button type="button" class="sv-link" data-sv-action="schedule.week.today">本周</button>`;
   return `<div data-sv-component="schedule-toolbar" class="sv-toolbar">
   <div class="sv-toolbar-group">
-    ${termSelect(vm)}
+    ${termField}
     <div class="sv-week-switch">
       <button type="button" class="sv-step" data-sv-action="schedule.week.prev" aria-label="上一周">←</button>
       <span class="sv-week-label">${escapeHtml(weekLabel)}</span>
       <button type="button" class="sv-step" data-sv-action="schedule.week.next" aria-label="下一周">→</button>
-      <button type="button" class="sv-link" data-sv-action="schedule.week.today">本周</button>
+      ${todayButton}
     </div>
   </div>
   <div class="sv-toolbar-group">
@@ -164,7 +186,7 @@ function entryCard(
   weekday: number,
 ): string {
   const b = block.block;
-  const date = dateLabelOf(vm.termStartDate, vm.weekNo, weekday);
+  const date = vm.multiMode ? "" : dateLabelOf(vm.termStartDate, vm.weekNo, weekday);
   const timeText =
     b.startMinute !== null && b.endMinute !== null
       ? `${hhmm(b.startMinute)}–${hhmm(b.endMinute)}`
@@ -223,17 +245,26 @@ function band(
 
 function grid(vm: ScheduleViewModel): string {
   const cols = Math.max(1, vm.columns.length);
+  // 表头独立成一行：刻度尺只与课程区（.sv-days）同高。
+  // 若表头留在 .sv-day 内部，尺子会把“表头 + 课程区”的总高当作 100%，
+  // 刻度整体上移一个表头高度，与课程块边界错开。
+  const heads = vm.days
+    .map((day) => {
+      // 多人态只渲染「周一…周日」：日期、今天高亮一律不出现（§4.4）。
+      const date = vm.multiMode ? "" : dateLabelOf(vm.termStartDate, vm.weekNo, day.weekday);
+      const isToday = !vm.multiMode && day.weekday === todayWeekdayOf(vm);
+      const dateSpan = date ? `<span class="sv-day-date">${escapeHtml(date)}</span>` : "";
+      return `<header class="sv-day-head${isToday ? " sv-day-today" : ""}" data-sv-weekday="${
+        day.weekday
+      }"><span>${WEEKDAY_LABELS[day.weekday - 1]}</span>${dateSpan}</header>`;
+    })
+    .join("");
   const days = vm.days
     .map((day) => {
       const bands = day.bands.map((dayBand) => band(vm, dayBand, day.weekday)).join("");
-      const date = dateLabelOf(vm.termStartDate, vm.weekNo, day.weekday);
-      const isToday = day.weekday === todayWeekdayOf(vm);
-      return `<section data-sv-component="day-column" class="sv-day${isToday ? " sv-day-today" : ""}" data-sv-weekday="${
+      return `<section data-sv-component="day-column" class="sv-day" data-sv-weekday="${
         day.weekday
       }">
-  <header class="sv-day-head"><span>${WEEKDAY_LABELS[day.weekday - 1]}</span><span class="sv-day-date">${escapeHtml(
-        date,
-      )}</span></header>
   <div class="sv-bands" style="--band-count:${cols}">${bands}</div>
 </section>`;
     })
@@ -242,6 +273,8 @@ function grid(vm: ScheduleViewModel): string {
     vm.axis.axis
   }" data-sv-density="${vm.density}">
   <div class="sv-grid-body">
+    <div class="sv-ruler-corner" aria-hidden="true"></div>
+    <div class="sv-day-heads">${heads}</div>
     ${ruler(vm)}
     <div class="sv-days">${days}</div>
   </div>
@@ -298,6 +331,13 @@ function statusState(vm: ScheduleViewModel): string {
   <a class="sv-link" href="#/settings" data-sv-action="nav.login">去登录</a>
 </div>`;
   }
+  if (vm.phase === "empty" && vm.multiMode) {
+    return `<div data-sv-component="state-slot" class="sv-state">
+  <p class="sv-state-title">还没有可显示的非空课表</p>
+  <p class="sv-state-body">所选的人里没有非空的已发布课表；换一位参与者，或先上传自己的课表</p>
+  <a class="sv-link" href="#/plugins/course-import" data-sv-action="nav.import">去导入课表</a>
+</div>`;
+  }
   const title = vm.phase === "no-term" ? "还没有已发布课表" : "这个学期还没有课程";
   const body =
     vm.phase === "no-term"
@@ -325,9 +365,13 @@ function noticeStack(vm: ScheduleViewModel): string {
 export function renderScheduleView(vm: ScheduleViewModel): Pick<ScheduleSurfaces, "status" | "notice" | "body" | "panel"> {
   const status = statusState(vm);
   const notice = `${noticeStack(vm)}${vm.phase === "ready" ? axisNotice(vm) : ""}`;
+  // 多人态的一句模式说明：只解释规则，不承载学期/日期/版本信息。
+  const modeNote = vm.multiMode
+    ? `<p class="sv-mode-note">多人视图：显示每人最新非空课表，按周序数对齐</p>`
+    : "";
   const body =
     vm.phase === "ready"
-      ? `${toolbar(vm)}${participantKey(vm)}${grid(vm)}`
+      ? `${toolbar(vm)}${modeNote}${participantKey(vm)}${grid(vm)}`
       : "";
   return { status, notice, body, panel: vm.phase === "ready" ? panel(vm) : "" };
 }

@@ -140,6 +140,8 @@ function viewModel(d: DomainData, ids: string[], patch: Partial<ScheduleViewMode
     notices: [],
     decodeFailureCount: 0,
     historyMode: false,
+    multiMode: false,
+    termLabel: null,
     canRefresh: true,
     ...patch,
   };
@@ -330,6 +332,24 @@ describe("呈现：单人与多人", () => {
     expect((html.body.match(/data-sv-component="day-column"/g) ?? []).length).toBe(7);
     expect((html.body.match(/data-sv-component="participant-band"/g) ?? []).length).toBe(21);
     expect(html.body).toContain('data-sv-axis="slots"');
+  });
+
+  it("刻度尺只覆盖课程区：表头独立成行，节次边界不再整体错位", () => {
+    const html = renderScheduleView(viewModel(domain(), ["u-a"]));
+    const body = html.body;
+    const headsAt = body.indexOf('<div class="sv-day-heads">');
+    const rulerAt = body.indexOf('<div class="sv-ruler" aria-hidden');
+    const daysAt = body.indexOf('<div class="sv-days">');
+    expect(headsAt).toBeGreaterThan(-1);
+    expect(rulerAt).toBeGreaterThan(headsAt);
+    expect(daysAt).toBeGreaterThan(rulerAt);
+    expect((body.match(/<header class="sv-day-head/g) ?? []).length).toBe(7);
+    const columns = body
+      .split('data-sv-component="day-column"')
+      .slice(1)
+      .map((chunk) => chunk.split("</section>")[0]);
+    expect(columns.length).toBe(7);
+    for (const column of columns) expect(column).not.toContain("sv-day-head");
   });
 
   it("缺少课表的列保留列头并写课表已不可用", () => {

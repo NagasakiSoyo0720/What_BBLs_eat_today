@@ -1,6 +1,8 @@
 // 学期、参与者与列（纯函数）：只读 DomainData，不猜发布日期，不把未发布者当作可选。
+// 两态：单人学期视图按 termName 取 published；多人呈现态按「每人最新非空课表」取列。
 import type { DomainData, ScheduleEntryRow, UserRow } from "../decoder";
 import type { Schedule } from "../../core/types";
+import { resolveEntryDate } from "../../core/dates";
 import { MAX_PARTICIPANTS, type Axis } from "./state";
 
 export interface TermOption {
@@ -48,11 +50,59 @@ function publishedOf(domain: DomainData, ownerId: string, termName: string): Sch
   return mine.find((s) => s.is_current) ?? mine[0] ?? null;
 }
 
-/** 本人当前学期：取 is_current 的已发布课表，其次是最新上传的一份。 */
+/** 发布/更新时间：published_at 优先，空则 updated_at，再空则 created_at。 */
+function recencyOf(schedule: Schedule): string {
+  for (const value of [schedule.published_at, schedule.updated_at, schedule.created_at]) {
+    if (typeof value === "string" && value.length > 0) return value;
+  }
+  return "";
+}
+
+/**
+ * 「最新」的确定性排序：时间降序 → version 降序 → id 降序。
+ * 时间按 ISO 字符串比较（同格式可比），不读系统时钟。
+ */
+function byRecencyDesc(a: Schedule, b: Schedule): number {
+  const at = recencyOf(a);
+  const bt = recencyOf(b);
+  if (at !== bt) return at < bt ? 1 : -1;
+  const av = a.version ?? 0;
+  const bv = b.version ?? 0;
+  if (av !== bv) return bv - av;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+/** 非空课表：entries 中至少有一条属于它；不看 total_weeks、周次数量或 is_current。 */
+export function isNonEmptySchedule(domain: DomainData, schedule: Schedule): boolean {
+  return domain.entries.some((e) => e.schedule_id === schedule.id);
+}
+
+/**
+ * 某人「最新非空课表」：已发布或已归档、且非空，按 byRecencyDesc 取第一条。
+ * 必须包含 archived——最新发布为空的人只能靠归档版本显示；必须排除 draft。
+ */
+export function latestNonEmptyScheduleOf(domain: DomainData, ownerId: string): Schedule | null {
+  const candidates = domain.schedules.filter(
+    (s) =>
+      s.owner_id === ownerId &&
+      (s.status === "published" || s.status === "archived") &&
+      isNonEmptySchedule(domain, s),
+  );
+  if (candidates.length === 0) return null;
+  return [...candidates].sort(byRecencyDesc)[0] ?? null;
+}
+
+/**
+ * 本人当前学期：只看已发布的课表；优先 is_current，其次最近发布的。
+ * is_current 是「每人每学期」的标志，同一人可能多个为真，所以必须再按发布时间定顺序。
+ */
 export function currentTermOf(domain: DomainData, userId: string): string {
-  const mine = domain.schedules.filter((s) => s.owner_id === userId && s.status === "published");
-  const current = mine.find((s) => s.is_current) ?? mine[0];
-  return current?.term_name ?? "";
+  const published = domain.schedules.filter((s) => s.owner_id === userId && s.status === "published");
+  if (published.length === 0) return "";
+  const current = published.filter((s) => s.is_current);
+  const pool = current.length > 0 ? current : published;
+  const latest = [...pool].sort(byRecencyDesc)[0];
+  return latest?.term_name ?? "";
 }
 
 export function hasPublished(domain: DomainData, userId: string, termName: string): boolean {
@@ -98,22 +148,38 @@ export function displayNameOf(domain: DomainData, userId: string): string {
 }
 
 /**
- * 参与者候选：同一学期里所有账号都列出，未发布者置灰并给出原因。
- * 未发布者永远不可选（D-60），不因为界面上还有空位就放宽。
+ * 参与者候选：所有 active 账号都列出，不可用者置灰并给出原因，不静默隐藏。
+ * 单人学期视图按同学期已发布判断（D-60：未发布者不可选）；
+ * 多人呈现态统一按「是否存在最新非空课表」判断，自己也用同一规则。
  */
-export function participantOptions(domain: DomainData, termName: string): ParticipantOption[] {
+export function participantOptions(
+  domain: DomainData,
+  termName: string,
+  multiMode = false,
+): ParticipantOption[] {
   return domain.users
     .filter((u) => u.status === "active")
     .map((u) => {
-      const available = hasPublished(domain, u.id, termName);
+      const available = multiMode
+        ? latestNonEmptyScheduleOf(domain, u.id) !== null
+        : hasPublished(domain, u.id, termName);
       return {
         userId: u.id,
         displayName: u.display_name || u.username,
         available,
-        reason: available ? null : `该学期没有已发布课表`,
+        reason: available
+          ? null
+          : multiMode
+            ? "还没有非空的已发布课表"
+            : `该学期没有已发布课表`,
       };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName, "zh-CN"));
+}
+
+/** 多人呈现态判定：只要参与者里出现任何非本人，就统一按每人最新非空取列。 */
+export function isMultiMode(participantIds: ReadonlyArray<string>, ownerId: string): boolean {
+  return participantIds.some((id) => id !== ownerId);
 }
 
 export function axisOfSchedule(domain: DomainData, schedule: Schedule | null): Axis {
@@ -190,14 +256,31 @@ export function isEntryInWeek(block: CourseBlock, weekNo: number): boolean {
 
 /**
  * 列解析：保持有序参与者顺序；不可用者保留列头与原因（X-11），不静默丢弃。
- * 历史学期只取第一位参与者。
+ * 单人学期视图：历史学期只取第一位参与者，按 termName 取 published。
+ * 多人呈现态：所有人（含自己）都取「最新非空课表」，与学期名和日期无关，
+ * 因此不做历史裁列，也不按 termName 过滤。
  */
 export function buildColumns(
   domain: DomainData,
   termName: string,
   participantIds: ReadonlyArray<string>,
   currentTerm: string,
+  multiMode = false,
 ): ParticipantColumn[] {
+  if (multiMode) {
+    return participantIds.slice(0, MAX_PARTICIPANTS).map((userId, index) => {
+      const schedule = latestNonEmptyScheduleOf(domain, userId);
+      const axis: Axis = axisOfSchedule(domain, schedule);
+      return {
+        userId,
+        displayName: displayNameOf(domain, userId),
+        order: index + 1,
+        scheduleId: schedule?.id ?? null,
+        available: schedule !== null,
+        axis,
+      };
+    });
+  }
   const ids = termName !== currentTerm ? participantIds.slice(0, 1) : participantIds.slice(0, MAX_PARTICIPANTS);
   return ids.map((userId, index) => {
     const schedule = publishedOf(domain, userId, termName);
@@ -211,4 +294,90 @@ export function buildColumns(
       axis,
     };
   });
+}
+
+export function scheduleOfColumn(domain: DomainData, column: ParticipantColumn): Schedule | null {
+  if (!column.scheduleId) return null;
+  return domain.schedules.find((s) => s.id === column.scheduleId) ?? null;
+}
+
+/** 多人呈现态的周数上限：所有可用列 total_weeks 的最大值；没有可用列时为 1。 */
+export function totalWeeksOfColumns(
+  domain: DomainData,
+  columns: ReadonlyArray<ParticipantColumn>,
+): number {
+  let max = 1;
+  for (const column of columns) {
+    if (!column.available) continue;
+    const schedule = scheduleOfColumn(domain, column);
+    if (!schedule) continue;
+    max = Math.max(max, schedule.total_weeks);
+  }
+  return max;
+}
+
+/** 多人呈现态的阶段：只要有一列可用就进入 ready，全不可用才是空态。 */
+export function multiPhaseOf(columns: ReadonlyArray<ParticipantColumn>): "ready" | "empty" {
+  return columns.some((c) => c.available) ? "ready" : "empty";
+}
+
+/**
+ * 多人呈现态的静态学期标签（只展示、不切换）：
+ * 1. 含自己且自己列可用 → 自己实际被选中那份课表的 term_name（可能是旧学期）；
+ * 2. 不含自己且只有一位他人 → 这位他人实际被选中那份课表的 term_name；
+ * 3. 不含自己且多位他人 → 不显示；
+ * 4. 自己列不可用 → 不显示（不拿别的学期名冒充）。
+ */
+export function multiTermLabelOf(
+  domain: DomainData,
+  columns: ReadonlyArray<ParticipantColumn>,
+  ownerId: string,
+): string | null {
+  const self = columns.find((c) => c.userId === ownerId);
+  if (self) {
+    if (!self.available) return null;
+    return scheduleOfColumn(domain, self)?.term_name ?? null;
+  }
+  if (columns.length !== 1) return null;
+  const only = columns[0];
+  if (!only.available) return null;
+  return scheduleOfColumn(domain, only)?.term_name ?? null;
+}
+
+export type DiscussionTarget =
+  | { kind: "route"; scheduleId: string; logicalEntryId: string; entryDate: string }
+  | { kind: "no-date" }
+  | { kind: "none" };
+
+/**
+ * 讨论深链的目标解析（§4.8）：只有单列显示时可点，被点条目必须属于那一列的课表，
+ * 日期必须用该条目所属 schedule 自己的 term_start_date 计算——不借用本人课表的月份。
+ * 找不到条目/课表返回 none（静默），日期算不出返回 no-date（提示不跳转）。
+ */
+export function resolveDiscussionTarget(
+  domain: DomainData,
+  columns: ReadonlyArray<ParticipantColumn>,
+  logicalEntryId: string,
+  weekNo: number,
+): DiscussionTarget {
+  if (columns.length !== 1) return { kind: "none" };
+  const schedule = columns[0].available ? scheduleOfColumn(domain, columns[0]) : null;
+  if (!schedule) return { kind: "none" };
+  const entry = domain.entries.find(
+    (e) => e.schedule_id === schedule.id && e.logical_entry_id === logicalEntryId,
+  );
+  if (!entry) return { kind: "none" };
+  const weeks = domain.weeks
+    .filter((w) => w.entry_id === entry.id)
+    .map((w) => w.week_no)
+    .sort((a, b) => a - b);
+  const instanceWeek = weeks.includes(weekNo) ? weekNo : (weeks[0] ?? weekNo);
+  const entryDate = resolveEntryDate(schedule.term_start_date ?? "", instanceWeek, entry.weekday);
+  if (!entryDate) return { kind: "no-date" };
+  return {
+    kind: "route",
+    scheduleId: schedule.id,
+    logicalEntryId: entry.logical_entry_id,
+    entryDate,
+  };
 }
